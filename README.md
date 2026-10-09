@@ -6,12 +6,11 @@ Este repositorio se utiliza exclusivamente para el desarrollo del software. La e
 
 ## Problema y contexto
 
-VIEX aborda la dispersión de herramientas e información durante la planificación turística, la dificultad para personalizar itinerarios según preferencias, tiempo y presupuesto, y el control del gasto durante el viaje. También busca atender la limitada visibilidad de experiencias y comercios locales. La definición funcional todavía está en desarrollo, por lo que las capacidades planificadas no deben interpretarse como requisitos técnicos terminados ni como funcionalidades implementadas.
+VIEX aborda la dispersión de herramientas e información durante la planificación turística, la dificultad para personalizar itinerarios según preferencias, tiempo y presupuesto, y el control del gasto durante el viaje. También busca atender la limitada visibilidad de experiencias y comercios locales. La definición funcional todavía está en desarrollo
 
 ## Objetivo
 
-Construir de manera incremental una plataforma turística con una aplicación móvil en Flutter como componente principal para viajeros. Las integraciones con servicios externos y el portal web B2B se incorporarán únicamente cuando el equipo defina sus requisitos y correspondan al sprint activo.
-
+Construir de manera incremental una plataforma turística con una aplicación móvil en Flutter como componente principal para viajeros.
 ## Alcance del producto
 
 El alcance general propuesto contempla:
@@ -24,7 +23,6 @@ El alcance general propuesto contempla:
 - Stripe en modo de pruebas para funciones de pago que se definan posteriormente.
 - Capacidades futuras relacionadas con itinerarios, presupuesto, misiones, geofencing y cupones QR.
 
-Estas integraciones y capacidades forman parte de la planeación general. Su inclusión aquí no confirma que estén implementadas ni que sus contratos técnicos hayan sido definidos.
 
 ## Estado actual
 
@@ -76,7 +74,6 @@ Antes de modificar un componente, revisar al menos su estado actual, la arquitec
 - Next.js y Tailwind CSS para el portal web B2B.
 - Stripe en modo de pruebas.
 
-La selección general de estas tecnologías forma parte de la propuesta del proyecto. Su configuración, alcance y contratos de integración siguen pendientes hasta que sean definidos e implementados.
 
 ## Estructura actual del repositorio
 
