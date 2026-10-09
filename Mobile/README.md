@@ -8,18 +8,19 @@ Este documento describe la línea base técnica actualmente versionable en el m�
 
 ## Estado actual
 
-El módulo todavía corresponde a la línea base inicial generada por Flutter.
+El módulo cuenta con una integración técnica base de Mapbox verificada en Android. Esta base permite iniciar `MapWidget` y visualizar cartografía, pero no representa la pantalla final de mapas de VIEX.
 
 | Elemento | Estado verificable en `Mobile/` |
 | --- | --- |
-| Aplicación | `lib/main.dart` conserva la aplicación de contador predeterminada de Flutter. |
-| Pruebas | `test/widget_test.dart` conserva la prueba predeterminada del contador. |
-| Arquitectura académica | Las carpetas `models/`, `views/`, `controllers/` y `services/` existen sin implementación propia; cada una conserva únicamente `.gitkeep` para preservar la carpeta en Git. |
+| Aplicación | `lib/main.dart` configura el token público local de Mapbox e inicia la vista técnica `MapView`. |
+| Pruebas | `test/widget_test.dart` comprueba únicamente que `MapView` es un widget de Flutter; no prueba red ni carga cartográfica. |
+| Arquitectura académica | `views/` contiene la vista técnica `map_view.dart`; `models/`, `controllers/` y `services/` continúan sin implementación propia y conservan únicamente `.gitkeep`. |
 | Navegación | `go_router` está instalado, pero no se utiliza en el código actual. |
 | Consumo HTTP | `http` está instalado, pero no existe una integración de API en el código actual. |
-| Funcionalidades de VIEX | No hay pantallas funcionales propias de VIEX implementadas en el código actual. |
+| Mapbox | La integración base con `MapWidget` está implementada y fue verificada manualmente en un emulador Android. |
+| Funcionalidades de VIEX | No existen todavía itinerarios, GPS ni un diseño final de la pantalla de mapa. |
 
-El código actual de `Mobile/` no contiene integraciones de autenticación, Supabase, Gemini, Mapbox o Stripe. Tampoco contiene implementación de GPS, geofencing, presupuesto, misiones o cupones QR.
+El código actual de `Mobile/` no contiene integraciones de autenticación, Supabase, Gemini o Stripe. Tampoco contiene implementación de itinerarios, GPS, geofencing, presupuesto, misiones o cupones QR.
 
 ## Entorno probado
 
@@ -34,6 +35,7 @@ La línea base ha sido verificada en el siguiente entorno:
 | Android Platform | 36 |
 | Android Build Tools | 36.0.0 |
 | Android NDK | 28.2.13676358 |
+| Verificación Mapbox | Emulador Pixel 7 con Android 16 / API 36 |
 | Editor principal | Visual Studio Code |
 | Herramientas Android | Android Studio para administrar el SDK, las herramientas, los emuladores y el JDK |
 
@@ -75,7 +77,7 @@ Responsabilidades generales:
 - `services/`: acceso a APIs, servicios externos y fuentes de datos.
 - `main.dart`: punto de entrada de Flutter.
 
-Las cuatro carpetas existen actualmente sin implementación propia. Cada una contiene únicamente `.gitkeep` para preservar su presencia en Git; estos archivos no son código ni implican que exista funcionalidad. Esta descripción define su responsabilidad prevista.
+Las cuatro carpetas existen actualmente. `views/` contiene `map_view.dart` como vista técnica mínima de Mapbox; `models/`, `controllers/` y `services/` conservan únicamente `.gitkeep`. Estos archivos de preservación no son código ni implican que exista funcionalidad.
 
 ## Dependencias actuales
 
@@ -87,7 +89,8 @@ Las versiones siguientes están resueltas en `pubspec.lock`:
 | `cupertino_icons` | 1.0.9 | Dependencia directa de iconos; está declarada con la restricción `^1.0.8`. |
 | `go_router` | 18.0.1 | Preparada para navegación; todavía no se utiliza en el código actual. |
 | `http` | 1.6.0 | Preparada para consumo HTTP; todavía no existe una integración de API. |
-| `flutter_test` | Incluida con Flutter | Marco de pruebas; actualmente se usa únicamente en la prueba predeterminada del contador. |
+| `mapbox_maps_flutter` | 2.26.0 | Integración técnica base de mapas; la versión permanece fijada exactamente por compatibilidad con el entorno Android actual. |
+| `flutter_test` | Incluida con Flutter | Marco de pruebas; comprueba la construcción de `MapView` como widget, sin acceder a red ni utilizar tokens. |
 | `flutter_lints` | 6.0.0 | Reglas de análisis estático activadas mediante `analysis_options.yaml`. |
 
 La presencia de una dependencia no demuestra que la funcionalidad correspondiente esté implementada.
@@ -120,7 +123,7 @@ Ejecutar desde la carpeta `Mobile/`:
 flutter test
 ```
 
-Actualmente solo existe la prueba predeterminada del contador en `test/widget_test.dart`. Superarla verifica esa línea base, no funcionalidades propias de VIEX.
+Actualmente existe una prueba pequeña que comprueba que `MapView` es un widget de Flutter. Superarla no demuestra que la cartografía cargue por red; esa comprobación se realizó manualmente en un emulador Android.
 
 ## Dispositivos y emuladores
 
@@ -135,13 +138,13 @@ flutter emulators
 
 ## Ejecutar la aplicación
 
-Con un dispositivo o emulador Android disponible, ejecutar desde la carpeta `Mobile/`:
+Con un dispositivo o emulador Android disponible y un token público de Mapbox proporcionado localmente, ejecutar desde la carpeta `Mobile/`:
 
 ```powershell
-flutter run
+flutter run --dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO>
 ```
 
-El comando compila e inicia la aplicación en un destino compatible. El desarrollo actual está orientado a Android.
+El comando compila e inicia la aplicación en un destino compatible. `<TOKEN_PUBLICO>` debe sustituirse localmente y nunca debe escribirse en el repositorio. El desarrollo actual está orientado a Android.
 
 ## Generar APK de depuración
 
@@ -174,7 +177,7 @@ El repositorio incluye `../scripts/verify-mobile.ps1` para ejecutar la secuencia
 .\scripts\verify-mobile.ps1
 ```
 
-Este harness local ejecuta la restauración de dependencias, el análisis, las pruebas y la compilación del APK debug. La ejecución verificada del 2026-10-08 finalizó con `PASS`; `flutter run` no se ejecutó y continúa siendo una comprobación manual cuando exista un destino Android disponible.
+Este harness local ejecuta la restauración de dependencias, el análisis, las pruebas y la compilación del APK debug. Su verificación documentada de la línea base del 2026-10-08 finalizó con `PASS`; para el cierre de Mapbox, esas cuatro comprobaciones se ejecutaron individualmente. `flutter run` no forma parte del harness; la integración base de Mapbox fue verificada manualmente en un emulador Pixel 7 con Android 16 / API 36.
 
 Las verificaciones individuales anteriores permanecen disponibles para revisar pasos concretos. El harness no constituye CI/CD.
 
@@ -182,21 +185,21 @@ Las verificaciones individuales anteriores permanecen disponibles para revisar p
 
 - No introducir secretos, tokens o claves privadas dentro del código Dart.
 - No incrustar credenciales privadas en el APK.
+- Proporcionar el token público de Mapbox únicamente de forma local mediante `--dart-define=ACCESS_TOKEN=...`.
+- No versionar el valor real del token público de Mapbox ni imprimirlo en salidas o documentación.
 - Distinguir la configuración pública permitida para el cliente de los secretos que deben permanecer en servicios del lado servidor.
 - No versionar archivos de credenciales, keystores privados ni claves de firma.
-- No asumir variables de entorno que todavía no hayan sido definidas para el módulo.
 
 ## Limitaciones actuales
 
-- `main.dart` conserva la aplicación de contador predeterminada de Flutter.
-- Las carpetas de la arquitectura académica no contienen implementación propia; conservan únicamente `.gitkeep` para preservar su estructura en Git.
+- `MapView` es una base técnica verificada, no el diseño final de la pantalla de mapa de VIEX.
+- `models/`, `controllers/` y `services/` no contienen implementación propia; conservan únicamente `.gitkeep` para preservar su estructura en Git.
 - `go_router` está instalado, pero no se utiliza.
 - `http` está instalado, pero no existe una integración de API.
-- La única prueba actual corresponde al contador predeterminado.
-- No hay pantallas funcionales propias de VIEX en el código actual.
-- No hay autenticación ni integraciones con Supabase, Gemini, Mapbox o Stripe en el código actual de `Mobile/`.
-- No hay implementación de GPS, geofencing, presupuesto, misiones o cupones QR en el código actual de `Mobile/`.
-- `flutter run` no forma parte del harness local y continúa pendiente de comprobación manual con un destino Android disponible.
+- La prueba automatizada no realiza solicitudes de red ni demuestra la carga de cartografía real.
+- No hay autenticación ni integraciones con Supabase, Gemini o Stripe en el código actual de `Mobile/`.
+- No hay implementación de itinerarios, GPS, geofencing, presupuesto, misiones o cupones QR en el código actual de `Mobile/`.
+- Existen advertencias de compatibilidad relacionadas con el plugin Kotlin clásico y componentes Android de Mapbox; no provocaron un cierre durante la verificación y deben reevaluarse antes de actualizar Flutter, AGP o Mapbox.
 
 ## Próximos pasos
 
