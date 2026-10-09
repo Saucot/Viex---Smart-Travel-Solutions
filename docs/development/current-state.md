@@ -13,6 +13,7 @@ Se utilizan las siguientes clasificaciones:
 | Estado | Significado |
 | --- | --- |
 | **VERIFICADO** | Existe evidencia directa y actual en el repositorio o en una consulta de lectura ejecutada durante esta revisión. |
+| **CONFIRMADO** | Existe una decisión explícita del equipo que debe aplicarse. |
 | **PREPARADO** | Existe una estructura o dependencia destinada a un uso posterior, pero la funcionalidad asociada aún no está implementada. |
 | **PLANIFICADO** | Forma parte del alcance o propuesta documentada, pero no existe implementación verificable actual en el repositorio. |
 | **PENDIENTE DE DEFINIR** | Hace falta una decisión o no existe una definición técnica suficiente. |
@@ -33,7 +34,7 @@ Una dependencia instalada no demuestra una integración funcional. Una carpeta e
 | Integraciones externas | **PLANIFICADO** | Supabase, Gemini, Mapbox y Stripe aparecen en el alcance, sin implementación verificable actual. |
 | Portal web B2B | **PLANIFICADO** | No existe un módulo Next.js/Tailwind versionado en el repositorio actual. |
 | Entorno técnico de referencia | **VERIFICADO** | Las versiones de Flutter, Dart y Git se consultaron durante esta revisión; la cadena Android está documentada y configurada para la línea base indicada. |
-| Estado Git | **VERIFICADO** | Repositorio local en `main` con historial publicado en `origin/main`; después del primer push, ambas referencias estaban sincronizadas y el working tree y el staging estaban limpios. |
+| Estado Git | **VERIFICADO** | `main` es la rama integrada y rastrea `origin/main`; el flujo colaborativo mediante ramas temporales y Pull Requests está confirmado. |
 | Verificación ejecutable actual | **VERIFICADO** | El harness local obtuvo `PASS` el 2026-10-08 para restauración de dependencias, análisis, pruebas y compilación APK debug. `flutter run` no fue ejecutado. |
 
 ## Mobile
@@ -133,15 +134,15 @@ Estado obtenido mediante consultas de lectura durante esta fase:
 | Elemento | Estado | Evidencia |
 | --- | --- | --- |
 | Repositorio local | **VERIFICADO** | Git está inicializado en la raíz. |
-| Rama actual | **VERIFICADO** | `git branch --show-current` devuelve `main`. |
+| Rama integrada | **CONFIRMADO** | `main` es la línea integrada del proyecto y no se utiliza para desarrollo ordinario directo. |
 | Commits | **VERIFICADO** | `HEAD` resuelve correctamente y existen commits que proporcionan una línea base histórica. |
-| Ramas adicionales | **VERIFICADO** | No existen referencias locales adicionales. |
 | Remoto | **VERIFICADO** | `origin` utiliza `https://github.com/Saucot/Viex---Smart-Travel-Solutions.git` para fetch y push. |
 | `origin/main` | **VERIFICADO** | La referencia remota existe. |
 | Tracking | **VERIFICADO** | La rama local `main` rastrea `origin/main`. |
-| Sincronización | **VERIFICADO** | Después del primer push, `main` y `origin/main` apuntaban al mismo commit. |
-| Staging | **VERIFICADO** | `git diff --cached --name-only` no devuelve archivos. |
-| Working tree | **VERIFICADO** | `git status` confirma que está limpio, sin cambios versionables pendientes ni archivos no rastreados. |
+| Ramas de trabajo | **CONFIRMADO** | Cada cambio se prepara en una rama temporal asociada a una tarea; no existen ramas personales permanentes. |
+| Prefijos de rama | **CONFIRMADO** | Son obligatorios `feature/`, `fix/`, `docs/`, `test/` y `chore/`, según el tipo real del cambio. |
+| Integración en `main` | **CONFIRMADO** | Todo cambio destinado a `main` pasa mediante Pull Request y requiere al menos una aprobación de otro integrante. |
+| Retiro de ramas | **CONFIRMADO** | Después del merge, una rama temporal se elimina tras comprobar que `main` contiene el cambio y que no queda trabajo pendiente. |
 
 Esta sección debe actualizarse cuando cambie el historial local, el remoto, el tracking o el flujo real de colaboración.
 
@@ -153,7 +154,7 @@ Los siguientes documentos existen actualmente:
 - [README de Mobile](../../Mobile/README.md): estado y operación del módulo Flutter.
 - [Guía de contribución](../../CONTRIBUTING.md): restricciones confirmadas y prácticas de colaboración.
 - [Preparación del entorno en Windows](setup-windows.md): configuración didáctica del entorno Flutter/Android.
-- [Flujo de trabajo con Git y GitHub](git-workflow.md): explicación del flujo Git propuesto.
+- [Flujo de trabajo con Git y GitHub](git-workflow.md): explicación de la política Git confirmada.
 - [Arquitectura](architecture.md): organización actual y restricciones arquitectónicas confirmadas.
 - [Decisiones técnicas](decisions.md): decisiones confirmadas, propuestas y pendientes de definición.
 - [Scripts de desarrollo](../../scripts/README.md): uso y alcance de las herramientas locales de verificación.
@@ -194,26 +195,32 @@ La verificación confirma la línea base actual de Mobile. No demuestra que exis
 - El repositorio se utiliza exclusivamente para desarrollo; la documentación académica completa se conserva fuera.
 - No deben introducirse secretos privados en el repositorio ni incrustarse dentro del APK.
 - Las dependencias o integraciones deben incorporarse solo cuando exista necesidad y correspondan al alcance aprobado.
+- `main` es la rama integrada y el desarrollo ordinario se realiza en ramas temporales por tarea.
+- Los prefijos de rama obligatorios son `feature/`, `fix/`, `docs/`, `test/` y `chore/`; no existen ramas personales permanentes.
+- Todo cambio destinado a `main` se integra mediante Pull Request con al menos una aprobación de otro integrante.
+- Las ramas integradas se eliminan después de comprobar que `main` contiene el cambio y que no queda trabajo pendiente.
 
-## Propuestas vigentes
+## Política Git confirmada
 
-El flujo Git documentado continúa como propuesta pendiente de aprobación formal del equipo:
+El flujo colaborativo confirmado es:
 
 ```text
 main
   ↑
-Pull Request
+Pull Request + mínimo 1 aprobación
   ↑
 feature/*  fix/*  docs/*  test/*  chore/*
+  ↑
+rama temporal por tarea
 ```
 
-La propuesta contempla ramas temporales por tarea, Pull Requests y revisión por otro integrante cuando sea posible. No constituye todavía una política oficial.
+No se realiza desarrollo ordinario directamente sobre `main`, no se mantienen ramas personales permanentes y los cinco prefijos indicados son obligatorios.
 
 ## Pendientes de definir
 
 | Pendiente | Evidencia |
 | --- | --- |
-| Estrategia Git formal | El flujo está documentado únicamente como propuesta. |
+| Reglas Git adicionales | Cualquier nuevo prefijo o requisito adicional requiere una decisión posterior. |
 | Identidad Android definitiva | `namespace` y `applicationId` continúan como `com.example.viex`, acompañados por un comentario de plantilla que solicita definir un identificador propio. |
 | Firma release | La configuración `release` utiliza actualmente la firma debug y contiene un pendiente generado por Flutter. |
 | Contratos de APIs futuras | No existen contratos versionados y verificables en el repositorio. |
@@ -224,7 +231,6 @@ La propuesta contempla ramas temporales por tarea, Pull Requests y revisión por
 - `com.example.viex` es un identificador provisional de plantilla; requiere una decisión antes de una distribución definitiva, pero no bloquea la documentación de la línea base.
 - La configuración `release` todavía usa firma debug; no representa una configuración final de publicación.
 - Existe una verificación reproducible reciente de análisis, pruebas y compilación APK debug; `flutter run` no fue reproducido porque no había un destino Android disponible.
-- El historial local está publicado en `origin/main`; después del primer push, `main` y `origin/main` estaban sincronizadas.
 - La documentación deberá actualizarse si cambia la URL oficial, el tracking o el estado de sincronización del repositorio.
 - La presencia de dependencias preparadas puede confundirse con funcionalidad implementada si no se conserva la clasificación de este documento.
 

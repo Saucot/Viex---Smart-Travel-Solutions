@@ -51,7 +51,7 @@ Los documentos del repositorio cumplen funciones diferentes y deben consultarse 
 3. [Arquitectura actual](docs/development/architecture.md): explica **cómo está organizado el repositorio, por qué se organiza así y cómo puede evolucionar** sin presentar componentes futuros como existentes.
 4. [Decisiones técnicas](docs/development/decisions.md): distingue **qué se decidió**, qué sigue como propuesta y qué permanece pendiente de definir.
 5. [Guía de contribución](CONTRIBUTING.md): establece **qué debe respetarse al realizar cambios**.
-6. [Flujo de trabajo con Git y GitHub](docs/development/git-workflow.md): explica **cómo colaborar** y cuál es el flujo Git actualmente propuesto, todavía no aprobado como política formal.
+6. [Flujo de trabajo con Git y GitHub](docs/development/git-workflow.md): explica **cómo colaborar** mediante el flujo Git confirmado por el equipo.
 7. [Preparación del entorno en Windows](docs/development/setup-windows.md): indica **cómo preparar una computadora Windows** para trabajar con VIEX.
 8. [README de Mobile](Mobile/README.md): documenta **cómo trabajar con el componente Flutter actual**. Los componentes futuros deberán contar con documentación propia cuando realmente existan.
 9. [Scripts de desarrollo](scripts/README.md): describe **qué automatizaciones locales existen** y cuál es su alcance.
@@ -185,9 +185,7 @@ Una tarea solo debe considerarse completada cuando exista evidencia reproducible
 
 ## Colaboración
 
-La estrategia formal de ramas todavía está pendiente de acuerdo por parte del equipo. Como flujo conceptual para una etapa posterior, los cambios pueden prepararse en ramas temporales con nombres descriptivos, revisarse por otro integrante y después integrarse en `main`. Este planteamiento no establece todavía Git Flow, trunk-based development ni una convención definitiva.
-
-Las guías de contribución, revisión y nomenclatura ya están documentadas; el flujo descrito continúa como propuesta y deberá revisarse con el equipo antes de convertirse en una política formal. Hasta entonces, los cambios deben mantenerse pequeños, verificables y limitados al objetivo del sprint correspondiente.
+El flujo Git del equipo está definido: el trabajo ordinario se prepara en ramas temporales con los prefijos obligatorios `feature/`, `fix/`, `docs/`, `test/` o `chore/`; no se mantienen ramas personales permanentes. Todo cambio destinado a `main` debe integrarse mediante Pull Request y contar con al menos una aprobación de otro integrante. El procedimiento completo se describe en la [guía de flujo Git](docs/development/git-workflow.md) y está registrado en las [decisiones técnicas](docs/development/decisions.md).
 
 ## Alcance de la documentación
 
@@ -202,5 +200,4 @@ La ruta de lectura anterior reúne la documentación técnica necesaria para ent
 - No existe portal web B2B en el repositorio.
 - No existe en el repositorio evidencia verificable de integraciones implementadas con Supabase, Gemini, Mapbox o Stripe.
 - No existen actualmente contratos de API versionados y verificables en el repositorio, no hay modelos de dominio implementados en `Mobile/` y no existen flujos funcionales completos verificables en código. Esta observación no niega la existencia de diseños o documentación académica fuera del repositorio.
-- La estrategia de ramas y el proceso formal de revisión siguen pendientes de decisión del equipo.
 - Existe un harness local de verificación para Mobile; todavía no existe CI/CD.

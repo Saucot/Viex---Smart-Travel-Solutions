@@ -4,23 +4,23 @@
 
 Esta guía explica un flujo inicial y seguro para colaborar en VIEX mediante Git y su repositorio remoto oficial en GitHub. Está dirigida especialmente a integrantes con experiencia limitada en control de versiones.
 
-Los comandos son ejemplos para ejecutar manualmente después de revisar el estado del repositorio. Incluirlos aquí no significa que hayan sido ejecutados ni que el equipo haya aprobado formalmente una estrategia definitiva.
+Los comandos son ejemplos para ejecutar manualmente después de revisar el estado del repositorio. Incluirlos aquí no significa que hayan sido ejecutados. La política de ramas, Pull Requests y revisión descrita en esta guía fue confirmada por el equipo; la convención de mensajes de commit continúa como propuesta.
 
 ## Estado actual del repositorio
 
-El estado verificado durante la preparación de esta guía es:
+El estado verificado al comenzar esta actualización es:
 
-- Git está inicializado en la raíz de `Viex/`.
-- La rama actual es `main`.
-- Existe un primer commit local que establece la línea base inicial.
-- El staging está vacío.
-- El working tree está limpio.
-- No existen ramas adicionales.
+- Git está inicializado en la raíz del repositorio.
+- `main` existe como rama integrada y rastrea `origin/main`.
+- La rama de trabajo activa es `docs/confirmar-flujo-git`.
+- Existen commits que proporcionan una línea base histórica.
+- El staging estaba vacío.
+- El working tree estaba limpio.
 - `origin` está configurado con `https://github.com/Saucot/Viex---Smart-Travel-Solutions.git` para fetch y push.
 - La referencia `origin/main` existe y la rama local `main` la rastrea.
-- Después del primer push, `main` y `origin/main` estaban sincronizadas.
+- Al iniciar esta fase, `main` y `origin/main` apuntaban al mismo commit.
 
-La existencia del remoto no convierte el flujo de ramas propuesto en una política formal. Antes de utilizar `pull`, `push` o ramas remotas debe revisarse el estado del repositorio y respetarse el alcance autorizado del cambio.
+Antes de utilizar `pull`, `push` o ramas remotas debe revisarse el estado del repositorio y respetarse el alcance autorizado del cambio.
 
 ## Conceptos básicos
 
@@ -58,7 +58,7 @@ Una branch, o rama, es una línea de trabajo. Permite desarrollar una tarea de f
 
 ### main
 
-`main` es la rama inicial del repositorio. En el flujo propuesto representaría la línea integrada del proyecto. No se recomienda desarrollar directamente en ella cuando ya exista un flujo colaborativo acordado.
+`main` es la rama integrada del proyecto. No es una rama de desarrollo ordinario: el trabajo comienza en una rama temporal y se integra mediante Pull Request.
 
 ### origin
 
@@ -123,50 +123,65 @@ Set-Location Viex---Smart-Travel-Solutions
 
 Si la visibilidad o las reglas de acceso del repositorio requieren autorización, el integrante deberá autenticarse con una cuenta que tenga acceso. Esta guía no afirma si el repositorio es público o privado.
 
-## Flujo propuesto para el repositorio
+## Flujo confirmado para el repositorio
 
-La siguiente organización es una propuesta de trabajo para VIEX; todavía no constituye una política formal aprobada por todo el equipo:
+La siguiente organización constituye la política confirmada de VIEX:
 
 ```text
 main
   ↑
-Pull Request
+Pull Request + mínimo 1 aprobación
   ↑
 feature/*  fix/*  docs/*  test/*  chore/*
+  ↑
+rama temporal por tarea
 ```
 
-Prefijos propuestos:
+Prefijos obligatorios:
 
-| Prefijo | Uso propuesto |
+| Prefijo | Uso obligatorio |
 | --- | --- |
-| `feature/` | Nueva funcionalidad. |
-| `fix/` | Corrección de errores. |
-| `docs/` | Cambios exclusivamente documentales. |
-| `test/` | Incorporación o corrección de pruebas. |
-| `chore/` | Mantenimiento, configuración o tareas internas. |
+| `feature/` | Nueva funcionalidad o capacidad del producto. |
+| `fix/` | Corrección de un defecto o comportamiento incorrecto. |
+| `docs/` | Cambios exclusivamente o principalmente documentales. |
+| `test/` | Trabajo enfocado en pruebas. |
+| `chore/` | Mantenimiento, configuración o tareas técnicas que no constituyen una funcionalidad del producto. |
 
 Ejemplos de nombres descriptivos:
 
 ```text
-feature/mobile-mapbox
-feature/gemini-itineraries
-feature/b2b-dashboard
-fix/map-rendering
-docs/update-mobile-setup
-test/itinerary-parser
-chore/configure-repository
+feature/login-ui
+feature/supabase-auth
+fix/navigation-error
+docs/update-git-workflow
+test/login-controller
+chore/update-gitignore
 ```
 
-Son ejemplos de nomenclatura basada en tareas; no confirman que esas tareas estén aprobadas o implementadas.
+El sufijo debe describir brevemente la tarea o el cambio. El prefijo debe corresponder al tipo real de trabajo. Estos nombres son ejemplos de nomenclatura; no confirman que las tareas representadas estén aprobadas o implementadas. Cualquier prefijo obligatorio adicional requiere una nueva decisión del equipo.
 
 ### Sin ramas personales permanentes
 
-El flujo propuesto no pretende mantener una rama permanente por integrante. Las ramas se asociarían a una tarea o cambio concreto porque esto:
+No se mantienen ramas permanentes por integrante. Cada rama representa una tarea o cambio concreto, no a la persona que la realiza. Por tanto, no deben crearse ramas como `saul`, `diego`, `paola`, `salma`, `jose` ni equivalentes personales permanentes. Esta regla:
 
 - Reduce la mezcla de trabajos no relacionados.
 - Facilita Pull Requests pequeños y enfocados.
 - Permite eliminar una rama temporal cuando la tarea termina.
 - Mantiene la autoría de cada persona en los commits.
+
+## Flujo normal de una contribución
+
+1. Actualizar `main` desde el remoto.
+2. Crear una rama temporal con el prefijo obligatorio que corresponda al cambio real.
+3. Realizar el cambio sin ampliar innecesariamente su alcance.
+4. Ejecutar las verificaciones pertinentes.
+5. Revisar y registrar commits coherentes.
+6. Publicar la rama temporal.
+7. Abrir un Pull Request hacia `main`.
+8. Obtener al menos una aprobación de otro integrante.
+9. Realizar el merge una vez atendida la revisión.
+10. Comprobar que `main` contiene el cambio integrado.
+11. Eliminar la rama temporal local y remota cuando se confirme que no conserva trabajo pendiente.
 
 ## Antes de comenzar una tarea
 
@@ -180,13 +195,22 @@ git pull origin main
 - `git switch main` cambia la rama activa a `main`.
 - `git pull origin main` obtiene e integra en la `main` local los cambios de la `main` remota.
 
-Después se crearía una rama de tarea desde la `main` actualizada:
+Después se crea una rama de tarea desde la `main` actualizada:
 
 ```powershell
-git switch -c feature/mobile-mapbox
+git switch -c feature/login-ui
 ```
 
-`git switch -c` crea la rama y cambia a ella. El nombre es solo un ejemplo; debe corresponder a la tarea real.
+Según el tipo real de trabajo, también pueden utilizarse:
+
+```powershell
+git switch -c fix/navigation-error
+git switch -c docs/update-readme
+git switch -c test/login-controller
+git switch -c chore/update-gitignore
+```
+
+`git switch -c` crea la rama y cambia a ella. El prefijo es obligatorio y el sufijo debe describir la tarea real.
 
 Antes de cambiar de rama, revisar `git status` y resolver conscientemente cualquier cambio local pendiente.
 
@@ -302,13 +326,21 @@ El comando solo debe ejecutarse desde la rama correcta, después de revisar camb
 
 ## Pull Requests y revisión
 
-El flujo conceptual propuesto es:
+Todo cambio destinado a `main` debe integrarse mediante Pull Request:
 
 ```text
-rama de tarea → Pull Request → revisión → decisión de integración → main
+rama temporal → Pull Request → mínimo 1 aprobación → merge → main
 ```
 
-Un Pull Request debe permitir:
+Cada Pull Request debe describir, según corresponda:
+
+- El objetivo del cambio.
+- Los cambios principales.
+- La verificación realizada.
+- Los riesgos o limitaciones conocidos.
+- La relación con la tarea correspondiente.
+
+Además, debe permitir:
 
 - Revisar diferencias.
 - Discutir decisiones.
@@ -317,7 +349,7 @@ Un Pull Request debe permitir:
 - Solicitar ajustes.
 - Decidir si el cambio está listo para integrarse.
 
-Se propone que los cambios lleguen a `main` mediante Pull Request, que otra persona los revise cuando sea posible y que cada cambio sea pequeño y enfocado. No se establece un aprobador obligatorio ni se asigna esa responsabilidad a una persona específica.
+Todo Pull Request hacia `main` requiere al menos una aprobación de otro integrante con contexto suficiente. Una aprobación satisface la política actual. No se asigna esta responsabilidad permanentemente a una persona específica ni se establece un gatekeeper personal.
 
 ## Revisar la rama de otra persona sin hacer merge
 
@@ -372,6 +404,17 @@ git pull origin main
 ```
 
 Esta secuencia cambia a la rama `main` local y la actualiza desde la `main` remota.
+
+`main` no es una rama de desarrollo ordinario. No debe utilizarse como flujo normal esta secuencia:
+
+```text
+git switch main
+# editar archivos
+git commit
+git push origin main
+```
+
+El trabajo debe comenzar en una rama temporal con un prefijo válido y llegar a `main` mediante Pull Request.
 
 ## Actualizar una feature con cambios de main
 
@@ -434,21 +477,26 @@ Una rama temporal puede eliminarse únicamente después de confirmar que:
 - `main` contiene el cambio.
 - No queda trabajo pendiente en la rama.
 
-Eliminar la rama local integrada:
+Actualizar `main` después del merge:
 
 ```powershell
-git branch -d feature/nombre-de-tarea
+git switch main
+git pull origin main
 ```
 
-La opción `-d` normalmente evita eliminar una rama que Git no reconoce como integrada.
-
-Cuando corresponda eliminar también la rama remota:
+Eliminar la rama remota cuando ya no conserve trabajo pendiente:
 
 ```powershell
-git push origin --delete feature/nombre-de-tarea
+git push origin --delete <rama>
 ```
 
-No eliminar ninguna rama antes de verificar su integración y el estado del trabajo.
+Eliminar después la rama local integrada:
+
+```powershell
+git branch -d <rama>
+```
+
+La opción `-d` normalmente evita eliminar una rama que Git no reconoce como integrada. No debe utilizarse `git branch -D` como procedimiento normal. No eliminar ninguna rama antes de verificar el merge, confirmar que `main` contiene el cambio y comprobar que no queda trabajo pendiente.
 
 ## Archivos que no deben subirse
 
@@ -529,7 +577,7 @@ git log --oneline -n 10
 
 ### Trabajar accidentalmente en main
 
-Comprobar la rama antes de editar. Si ya existen cambios locales, revisar `git status` y solicitar ayuda antes de intentar moverlos o cambiar de rama.
+Comprobar la rama antes de editar. El desarrollo ordinario directo en `main` no está permitido. Si ya existen cambios locales en `main`, revisar `git status` y solicitar ayuda antes de intentar moverlos o cambiar de rama.
 
 ### Usar `git add .` sin revisar
 
@@ -588,4 +636,4 @@ Esta guía no define ni enseña:
 - Force push.
 - Git Flow.
 
-Estas materias no son necesarias para el flujo básico actual. La propuesta de ramas y mensajes deberá revisarse con el equipo antes de convertirse en una política formal.
+Estas materias no son necesarias para el flujo básico actual. La política de ramas está confirmada. La convención de mensajes de commit continúa como propuesta y deberá aprobarse mediante una decisión independiente si el equipo desea hacerla obligatoria.

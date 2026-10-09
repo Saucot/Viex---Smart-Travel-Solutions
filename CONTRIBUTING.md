@@ -4,7 +4,7 @@
 
 Esta guía reúne los criterios básicos para preparar, desarrollar, verificar y entregar cambios en VIEX. Su objetivo es mantener contribuciones pequeñas, comprensibles, seguras y coherentes con el estado real del proyecto.
 
-Los procedimientos detallados de Git se encuentran en la [guía de flujo de trabajo](docs/development/git-workflow.md). Este documento no los repite ni convierte el flujo Git propuesto en una política formal ya aprobada.
+Los procedimientos detallados de la política Git confirmada se encuentran en la [guía de flujo de trabajo](docs/development/git-workflow.md).
 
 ## Antes de comenzar
 
@@ -15,13 +15,13 @@ Antes de modificar archivos:
 3. Confirmar que el trabajo corresponde al sprint, requisito o decisión vigente.
 4. Identificar qué archivos necesitan cambiar y evitar ampliar el alcance.
 5. Revisar el estado del repositorio.
-6. Si se utilizará el flujo colaborativo de Git, consultar la [guía detallada](docs/development/git-workflow.md).
+6. Consultar la [guía detallada del flujo Git](docs/development/git-workflow.md) antes de iniciar una rama de trabajo.
 
 No convertir una idea, propuesta o posibilidad en un requisito implementado sin aprobación. Si falta información necesaria, documentar la incertidumbre y solicitar una decisión antes de asumirla.
 
 ### Antes de la primera contribución
 
-Un integrante nuevo debe comprender el [estado técnico actual](docs/development/current-state.md), la [arquitectura del repositorio](docs/development/architecture.md), las [decisiones vigentes](docs/development/decisions.md), el [flujo Git propuesto](docs/development/git-workflow.md) y las restricciones de esta guía antes de preparar su primera contribución. Esta lectura no convierte el flujo propuesto en una política formal ni sustituye la revisión del alcance concreto de la tarea.
+Un integrante nuevo debe comprender el [estado técnico actual](docs/development/current-state.md), la [arquitectura del repositorio](docs/development/architecture.md), las [decisiones vigentes](docs/development/decisions.md), el [flujo Git confirmado](docs/development/git-workflow.md) y las restricciones de esta guía antes de preparar su primera contribución. Esta lectura no sustituye la revisión del alcance concreto de la tarea.
 
 ## Principios de contribución
 
@@ -127,32 +127,32 @@ Nunca contribuir:
 
 No incrustar secretos privados dentro de Dart ni del APK. `.gitignore` reduce riesgos, pero cada persona debe revisar el estado y los cambios preparados antes de compartirlos.
 
-## Flujo Git propuesto
+## Flujo Git confirmado
 
-El flujo recomendado actualmente es una propuesta pendiente de aprobación formal del equipo:
+El equipo confirmó el siguiente flujo de colaboración:
 
 ```text
 main
   ↑
-Pull Request
+Pull Request + mínimo 1 aprobación
   ↑
 feature/*  fix/*  docs/*  test/*  chore/*
+  ↑
+rama temporal por tarea
 ```
 
-Se propone:
+- `main` es la rama integrada y no se utiliza para desarrollo ordinario directo.
+- Cada tarea o cambio concreto se prepara en una rama temporal; no existen ramas personales permanentes.
+- Toda rama temporal utiliza obligatoriamente `feature/`, `fix/`, `docs/`, `test/` o `chore/`, según el tipo real del cambio.
+- Todo cambio destinado a `main` se integra mediante Pull Request.
+- Cada Pull Request hacia `main` requiere al menos una aprobación de otro integrante con contexto suficiente.
+- Después del merge, la rama temporal se elimina cuando se haya comprobado que `main` contiene el cambio y que no queda trabajo pendiente.
 
-- Utilizar `main` como línea integrada.
-- Crear ramas temporales asociadas a una tarea, no ramas personales permanentes.
-- Usar los prefijos `feature/`, `fix/`, `docs/`, `test/` y `chore/` según el tipo de cambio.
-- Integrar hacia `main` mediante Pull Request cuando el flujo colaborativo propuesto sea aprobado y esté activo.
-- Solicitar revisión de otro integrante con contexto suficiente cuando sea posible.
-- Eliminar ramas temporales únicamente después de verificar su integración y confirmar que no queda trabajo pendiente.
-
-Este esquema no es todavía una política oficial del equipo. Los comandos, precauciones y ejemplos se explican en [Flujo de trabajo con Git y GitHub](docs/development/git-workflow.md).
+La rama representa una unidad de trabajo, no a la persona que la realiza. Los comandos, precauciones y ejemplos se explican en [Flujo de trabajo con Git y GitHub](docs/development/git-workflow.md).
 
 ## Pull Requests y revisión
 
-Existe un remoto oficial configurado en GitHub. El flujo de Pull Requests continúa como propuesta pendiente de aprobación; cuando esté activo, cada solicitud debería incluir, según corresponda:
+Existe un remoto oficial configurado en GitHub. Todo cambio destinado a `main` debe pasar mediante Pull Request. Cada solicitud debe incluir, según corresponda:
 
 - Propósito del cambio.
 - Cambios principales.
@@ -171,7 +171,7 @@ Una revisión debe comprobar, en función del cambio:
 - Que las dependencias nuevas estén justificadas.
 - Que se haya considerado el impacto sobre otras partes del proyecto.
 
-No existe un aprobador obligatorio definido. La revisión puede realizarla otro integrante con contexto suficiente sobre el área afectada.
+Cada Pull Request hacia `main` requiere al menos una aprobación de otro integrante con contexto suficiente sobre el área afectada. Ninguna persona específica es un gatekeeper obligatorio.
 
 ## Commits
 
