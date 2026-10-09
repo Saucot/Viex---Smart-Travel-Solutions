@@ -42,6 +42,22 @@ Estas integraciones y capacidades forman parte de la planeación general. Su inc
 | Stripe | Planificado | No hay integración de pagos implementada. |
 | Autenticación, GPS, itinerarios, presupuesto, misiones, geofencing y cupones QR | Planificado | No existe implementación comprobable en el estado actual. |
 
+## Cómo orientarse en el repositorio
+
+Los documentos del repositorio cumplen funciones diferentes y deben consultarse como un recorrido, no como copias de la misma información. Para una primera lectura se recomienda este orden:
+
+1. `README.md`: presenta la visión general del proyecto y sirve como entrada al repositorio.
+2. [Estado técnico actual](docs/development/current-state.md): responde **qué existe ahora**, qué está preparado y qué continúa planificado.
+3. [Arquitectura actual](docs/development/architecture.md): explica **cómo está organizado el repositorio, por qué se organiza así y cómo puede evolucionar** sin presentar componentes futuros como existentes.
+4. [Decisiones técnicas](docs/development/decisions.md): distingue **qué se decidió**, qué sigue como propuesta y qué permanece pendiente de definir.
+5. [Guía de contribución](CONTRIBUTING.md): establece **qué debe respetarse al realizar cambios**.
+6. [Flujo de trabajo con Git y GitHub](docs/development/git-workflow.md): explica **cómo colaborar** y cuál es el flujo Git actualmente propuesto, todavía no aprobado como política formal.
+7. [Preparación del entorno en Windows](docs/development/setup-windows.md): indica **cómo preparar una computadora Windows** para trabajar con VIEX.
+8. [README de Mobile](Mobile/README.md): documenta **cómo trabajar con el componente Flutter actual**. Los componentes futuros deberán contar con documentación propia cuando realmente existan.
+9. [Scripts de desarrollo](scripts/README.md): describe **qué automatizaciones locales existen** y cuál es su alcance.
+
+Antes de modificar un componente, revisar al menos su estado actual, la arquitectura aplicable, las decisiones relacionadas y las reglas de contribución. Si una estructura o integración figura únicamente como planificada o pendiente, su mención no autoriza implementarla ni crear carpetas por anticipado.
+
 ## Tecnologías verificadas en el repositorio
 
 - Flutter 3.47.5, canal stable.
@@ -64,8 +80,10 @@ La selección general de estas tecnologías forma parte de la propuesta del proy
 
 ## Estructura actual del repositorio
 
+`<repo-root>` representa la carpeta raíz del checkout local; su nombre puede variar entre equipos y no forma parte de la arquitectura del proyecto.
+
 ```text
-Viex/
+<repo-root>/
 ├── Mobile/
 │   ├── android/
 │   ├── lib/
@@ -171,20 +189,9 @@ La estrategia formal de ramas todavía está pendiente de acuerdo por parte del 
 
 Las guías de contribución, revisión y nomenclatura ya están documentadas; el flujo descrito continúa como propuesta y deberá revisarse con el equipo antes de convertirse en una política formal. Hasta entonces, los cambios deben mantenerse pequeños, verificables y limitados al objetivo del sprint correspondiente.
 
-## Estado de la documentación
+## Alcance de la documentación
 
-La documentación técnica disponible incluye:
-
-- [Guía de contribución](CONTRIBUTING.md).
-- [README de Mobile](Mobile/README.md).
-- [Preparación del entorno en Windows](docs/development/setup-windows.md).
-- [Flujo de trabajo con Git y GitHub](docs/development/git-workflow.md).
-- [Estado técnico actual](docs/development/current-state.md).
-- [Arquitectura actual](docs/development/architecture.md).
-- [Registro de decisiones técnicas](docs/development/decisions.md).
-- [Scripts de desarrollo](scripts/README.md), incluido el harness local `scripts/verify-mobile.ps1`.
-
-Los documentos académicos, evidencias de sprint, minutas y materiales administrativos se gestionan fuera de este repositorio de desarrollo.
+La ruta de lectura anterior reúne la documentación técnica necesaria para entender, configurar, verificar, mantener y modificar el software. Los documentos académicos, evidencias de sprint, minutas y materiales administrativos se gestionan fuera de este repositorio de desarrollo.
 
 ## Limitaciones actuales
 

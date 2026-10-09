@@ -25,21 +25,35 @@ En este documento se aplican las siguientes distinciones:
 
 | Clasificación | Significado |
 | --- | --- |
+| **EXISTENTE / CONFIRMADO** | Existe físicamente en el repositorio o corresponde a una restricción vigente respaldada por la documentación. |
 | **IMPLEMENTADO** | Existe código o configuración verificable que cumple una función actual. |
-| **ESTRUCTURA PREPARADA** | Existe una carpeta o dependencia destinada a trabajo posterior, pero no contiene una funcionalidad propia de VIEX. |
-| **RESTRICCIÓN CONFIRMADA** | Es una condición vigente que debe respetarse durante el desarrollo. |
-| **CONTEMPLADO** | Forma parte del alcance general, pero no existe implementación verificable actual. |
+| **PREPARADO** | Existe una carpeta o dependencia destinada a trabajo posterior, pero no contiene una funcionalidad propia de VIEX. |
+| **PLANIFICADO** | Forma parte del alcance general, pero no existe implementación verificable actual. |
+| **PROPUESTO** | Hay una alternativa documentada que todavía requiere aprobación formal. |
 | **PENDIENTE DE DEFINIR** | No hay suficiente base para establecer una decisión o relación técnica. |
 
 Los nombres de las carpetas no establecen por sí mismos un patrón arquitectónico formal. Las responsabilidades previstas tampoco deben interpretarse como evidencia de clases, contratos o flujos ya implementados.
 
 ## Arquitectura actual del repositorio
 
-Después de incorporar este documento, la estructura relevante de la raíz es:
+La estructura física relevante y versionada actualmente es:
+
+`<repo-root>` representa la carpeta raíz del checkout local; su nombre puede variar entre equipos y no forma parte de la arquitectura del proyecto.
 
 ```text
-Viex/
+<repo-root>/
 ├── Mobile/
+│   ├── android/
+│   ├── lib/
+│   │   ├── controllers/
+│   │   ├── models/
+│   │   ├── services/
+│   │   ├── views/
+│   │   └── main.dart
+│   ├── test/
+│   ├── README.md
+│   ├── pubspec.yaml
+│   └── pubspec.lock
 ├── docs/
 │   └── development/
 │       ├── architecture.md
@@ -57,36 +71,57 @@ Viex/
 
 | Elemento | Función comprobable | Clasificación |
 | --- | --- | --- |
-| `Mobile/` | Contiene la aplicación Flutter y su configuración Android. | **IMPLEMENTADO** como línea base Flutter; las funciones propias de VIEX no están implementadas. |
-| `docs/development/` | Contiene documentación para el desarrollo. | Documentación; no es un componente de ejecución. |
-| `scripts/` | Contiene documentación y el harness local de verificación de Mobile. | Herramientas de desarrollo; no es un componente de ejecución del producto ni un sistema de CI/CD. |
-| `.gitignore` | Define exclusiones aplicables al repositorio. | Configuración del repositorio. |
-| `README.md` | Presenta el proyecto, su alcance y estado general. | Documentación. |
-| `CONTRIBUTING.md` | Registra criterios para preparar y revisar contribuciones. | Documentación. |
+| `Mobile/` | Contiene la aplicación Flutter orientada al viajero y su configuración Android. Es el único módulo de aplicación actualmente versionado. | **EXISTENTE**; línea base Flutter **IMPLEMENTADA**, sin funcionalidades propias de VIEX. |
+| `Mobile/android/` | Contiene la configuración y los recursos nativos Android generados para el proyecto Flutter. | **EXISTENTE**. |
+| `Mobile/lib/` | Contiene el punto de entrada y la estructura académica obligatoria del código Dart. | **EXISTENTE**; cuatro carpetas están **PREPARADAS**. |
+| `Mobile/test/` | Contiene las pruebas Flutter; actualmente conserva la prueba predeterminada del contador. | **EXISTENTE**. |
+| `Mobile/README.md` | Explica el estado técnico y la operación del módulo Flutter. | Documentación del componente. |
+| `Mobile/pubspec.yaml` y `Mobile/pubspec.lock` | Declaran y fijan las dependencias del módulo. | Configuración Flutter **EXISTENTE**. |
+| `docs/` | Agrupa documentación técnica compartida del desarrollo. | **EXISTENTE**; no contiene lógica del producto. |
+| `docs/development/` | Contiene documentación viva sobre arquitectura, estado, decisiones, entorno y colaboración. | **EXISTENTE**. |
+| `scripts/` | Contiene documentación y el harness local de verificación de Mobile. | Herramientas auxiliares; no es lógica del producto ni CI/CD. |
+| `.gitignore` | Excluye archivos generados, locales o que no deben versionarse. | Configuración del repositorio. |
+| `README.md` | Es la puerta de entrada, presenta el proyecto y orienta la ruta de lectura. | Documentación. |
+| `CONTRIBUTING.md` | Registra los criterios que deben respetarse al preparar y revisar contribuciones. | Documentación. |
 
 No existen módulos versionados para un portal web o un backend. La estructura anterior no incluye carpetas futuras como si ya estuvieran implementadas.
+
+## Principio de organización por componentes
+
+La estructura representa componentes del software y responsabilidades técnicas, no personas. No deben crearse carpetas raíz por integrante ni asignarse propiedad exclusiva de un componente mediante la jerarquía de directorios.
+
+Esta organización se mantiene porque:
+
+- Las responsabilidades humanas pueden cambiar entre sprints.
+- Varias personas pueden colaborar sobre un mismo componente.
+- Un componente debe poder entenderse y mantenerse independientemente de quién lo implemente.
+- Git conserva la autoría y el historial mediante commits y ramas.
+- La arquitectura no debe depender del organigrama del equipo.
+
+Las asignaciones académicas o de sprint se gestionan fuera de la arquitectura física del repositorio.
 
 ## Arquitectura Mobile confirmada
 
 La organización obligatoria bajo `Mobile/lib/` es:
 
 ```text
-lib/
-├── models/
-├── views/
-├── controllers/
-├── services/
-└── main.dart
+Mobile/
+└── lib/
+    ├── models/
+    ├── views/
+    ├── controllers/
+    ├── services/
+    └── main.dart
 ```
 
 Estado verificable:
 
 | Elemento | Estado actual |
 | --- | --- |
-| `models/` | **ESTRUCTURA PREPARADA**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
-| `views/` | **ESTRUCTURA PREPARADA**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
-| `controllers/` | **ESTRUCTURA PREPARADA**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
-| `services/` | **ESTRUCTURA PREPARADA**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
+| `models/` | **PREPARADO**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
+| `views/` | **PREPARADO**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
+| `controllers/` | **PREPARADO**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
+| `services/` | **PREPARADO**; sin implementación propia. Contiene únicamente `.gitkeep` para preservar la carpeta en Git; este archivo no constituye implementación. |
 | `main.dart` | Conserva la aplicación de contador generada por Flutter. |
 
 La estructura es una restricción académica vigente. No hay suficiente base para asignarle una etiqueta de patrón arquitectónico formal.
@@ -99,10 +134,10 @@ Las responsabilidades previstas son:
 
 | Elemento | Responsabilidad prevista | Estado de implementación |
 | --- | --- | --- |
-| `models/` | Representaciones y estructuras de datos. | **ESTRUCTURA PREPARADA**; no contiene modelos implementados. |
-| `views/` | Interfaces y pantallas. | **ESTRUCTURA PREPARADA**; no contiene vistas propias de VIEX. |
-| `controllers/` | Coordinación entre interfaz, datos y lógica de interacción. | **ESTRUCTURA PREPARADA**; no contiene controladores. |
-| `services/` | Acceso a APIs, servicios externos y fuentes de datos. | **ESTRUCTURA PREPARADA**; no contiene servicios. |
+| `models/` | Lugar destinado a representaciones y estructuras de datos cuando sean necesarias. | **PREPARADO**; no contiene modelos implementados. |
+| `views/` | Lugar destinado a interfaces y pantallas Flutter. | **PREPARADO**; no contiene vistas propias de VIEX. |
+| `controllers/` | Lugar destinado a coordinar la interfaz, los datos y la lógica de interacción dentro de la arquitectura académica requerida. | **PREPARADO**; no contiene controladores. |
+| `services/` | Lugar destinado al acceso a servicios externos o capacidades compartidas cuando sean implementadas. | **PREPARADO**; no contiene servicios. |
 | `main.dart` | Punto de entrada de Flutter. | **IMPLEMENTADO** como punto de entrada de la plantilla inicial. |
 
 Estas responsabilidades orientan dónde ubicar trabajo futuro cuando exista un requisito aprobado. No definen clases, interfaces, modelos ni relaciones que todavía no hayan sido diseñados.
@@ -120,57 +155,122 @@ Estas responsabilidades orientan dónde ubicar trabajo futuro cuando exista un r
 
 | Dependencia | Uso previsto | Estado actual |
 | --- | --- | --- |
-| `go_router` 18.0.1 | Navegación dentro de la aplicación Flutter. | **ESTRUCTURA PREPARADA**; está declarada y resuelta, pero no se utiliza en el código actual. |
-| `http` 1.6.0 | Consumo HTTP. | **ESTRUCTURA PREPARADA**; está declarada y resuelta, pero no existe una integración de API. |
+| `go_router` 18.0.1 | Navegación dentro de la aplicación Flutter. | **PREPARADO**; está declarada y resuelta, pero no se utiliza en el código actual. |
+| `http` 1.6.0 | Consumo HTTP. | **PREPARADO**; está declarada y resuelta, pero no existe una integración de API. |
 
 La declaración de estas dependencias no define rutas, clientes, endpoints, contratos ni flujos de datos.
 
-## Componentes contemplados
+## Evolución esperada del repositorio
 
-Los siguientes componentes forman parte del alcance general documentado. La tabla no representa una arquitectura desplegada ni establece conexiones entre ellos.
+> **Esta sección no representa carpetas implementadas.** Los nombres entre ángulos son referencias conceptuales, no directorios existentes ni nombres aprobados. No debe crearse ninguna de estas carpetas únicamente porque aparezca en este esquema.
 
-| Componente | Rol previsto | Estado | Relación técnica definida |
-| --- | --- | --- | --- |
-| Aplicación Flutter | Interfaz móvil para viajeros. | Línea base Flutter **IMPLEMENTADA**; funcionalidades propias de VIEX pendientes. | No hay suficiente base para definir su comunicación con servicios externos. |
-| Supabase | Backend/BaaS contemplado con PostgreSQL, Auth y Storage. | **CONTEMPLADO**. | **PENDIENTE DE DEFINIR**. |
-| PostgreSQL | Persistencia contemplada como parte de Supabase. | **CONTEMPLADO**. | **PENDIENTE DE DEFINIR**. |
-| Auth | Autenticación contemplada como capacidad de Supabase. | **CONTEMPLADO**. | **PENDIENTE DE DEFINIR**. |
-| Storage | Almacenamiento contemplado como capacidad de Supabase. | **CONTEMPLADO**. | **PENDIENTE DE DEFINIR**. |
-| Gemini | Funciones relacionadas con inteligencia artificial. | **CONTEMPLADO**. | **PENDIENTE DE DEFINIR**. |
-| Mapbox | Mapas y rutas. | **CONTEMPLADO**. | **PENDIENTE DE DEFINIR**. |
-| Portal B2B | Portal web contemplado con Next.js y Tailwind CSS. | **CONTEMPLADO**; no existe módulo web versionado. | **PENDIENTE DE DEFINIR**. |
-| Stripe | Funciones de pago en modo de pruebas. | **CONTEMPLADO**. | **PENDIENTE DE DEFINIR**. |
+```text
+<repo-root>/
+├── Mobile/                         [EXISTENTE]
+│   └── Aplicación Flutter para viajeros.
+├── <portal-web>/                   [PLANIFICADO / NOMBRE PENDIENTE]
+│   └── Portal comercial B2B contemplado con Next.js y Tailwind CSS.
+├── <artefactos-supabase>/          [PENDIENTE DE DEFINIR]
+│   └── Posibles artefactos versionables, solo si el flujo técnico aprobado los requiere.
+├── docs/                           [EXISTENTE]
+│   └── Documentación técnica compartida.
+└── scripts/                        [EXISTENTE]
+    └── Herramientas auxiliares del repositorio.
+```
 
-No se presenta un diagrama de conexiones porque el repositorio no contiene evidencia suficiente para afirmar cómo se relacionarán técnicamente estos componentes.
+`<portal-web>/` y `<artefactos-supabase>/` comunican una posible separación conceptual. No confirman su nombre, existencia futura ni estructura interna.
 
-## Estado de las integraciones
+| Componente o capacidad | Clasificación actual | Definición disponible |
+| --- | --- | --- |
+| Aplicación Flutter | **EXISTENTE**; línea base **IMPLEMENTADA**. | `Mobile/` es el único módulo de aplicación versionado. |
+| Portal web B2B | **PLANIFICADO**. | Se contemplan Next.js y Tailwind CSS; no existe un módulo web. |
+| Supabase | **PLANIFICADO**. | Se contempla como backend/BaaS con PostgreSQL, Auth y Storage; no existe integración ni estructura versionada. |
+| Gemini | **PLANIFICADO**. | Se contempla para funciones relacionadas con IA; su integración está pendiente de definir. |
+| Mapbox | **PLANIFICADO**. | Se contempla para mapas y rutas; su integración está pendiente de definir. |
+| Stripe | **PLANIFICADO**. | Se contempla en modo de pruebas; su ubicación y flujo están pendientes de definir. |
+| Itinerarios, presupuesto, misiones, GPS, geofencing y cupones QR | **PLANIFICADO**. | No hay suficiente base para definir su estructura o implementación. |
 
-No existe evidencia verificable en el repositorio de integraciones implementadas con Supabase, Gemini, Mapbox o Stripe. Tampoco existe un módulo Next.js/Tailwind versionado.
+### Portal web B2B
 
-En particular:
+Está confirmado dentro del alcance general que se planea un frente comercial B2B con Next.js y Tailwind CSS. No existe actualmente una carpeta ni un proyecto web versionado.
 
-- Supabase no cuenta con un esquema, tablas, políticas, funciones, contratos o configuración versionados.
-- Gemini no cuenta con un modelo, prompts, contrato de respuesta o flujo de consumo definido.
-- Mapbox no cuenta con un SDK, token, estilo, capas o flujo de rutas configurado.
-- Stripe no cuenta con un mecanismo de pago, webhooks, contratos o endpoints definidos.
-- El portal B2B no cuenta con páginas, rutas, autenticación, estructura o despliegue versionados.
+Permanecen **PENDIENTES DE DEFINIR** el nombre de carpeta, la estructura interna, App Router o Pages Router, librerías adicionales, componentes, autenticación, contratos, despliegue y estrategia de pruebas. Por ello no se documenta todavía un árbol interno de Next.js.
 
-Estas afirmaciones se limitan a la evidencia del repositorio y no niegan la existencia de propuestas o diseños externos.
+### Supabase y backend
 
-## Flujos todavía no definidos
+Supabase está **PLANIFICADO** como backend/BaaS con PostgreSQL, Auth y Storage. Esto no implica que VIEX necesite una carpeta tradicional `Backend/` ni que exista una arquitectura backend propia.
 
-No hay suficiente base para describir flujos técnicos de datos. Permanecen pendientes de definir:
+Permanecen **PENDIENTES DE DEFINIR** el esquema de datos, migraciones, seeds, políticas RLS, funciones, configuración versionable, contratos y organización física dentro del repositorio. Si en el futuro se versionan artefactos relacionados con Supabase, su existencia, nombre y contenido deberán responder al flujo técnico que se apruebe.
 
-- La comunicación entre Flutter y un backend.
-- El mecanismo y flujo de autenticación.
-- La persistencia y recuperación de datos.
-- El almacenamiento de archivos.
-- El consumo de funciones relacionadas con Gemini.
-- La integración de mapas y rutas mediante Mapbox.
-- La comunicación del portal B2B con otros componentes.
-- El flujo de pagos en modo de pruebas.
+### Gemini
 
-No se asumen protocolos, endpoints, formatos, secuencias ni responsabilidades intermedias.
+Gemini está **PLANIFICADO** para funciones relacionadas con inteligencia artificial. No existe una integración, carpeta dedicada, modelo, prompt ni contrato de respuesta versionado. La ubicación de esos elementos se definirá cuando exista una integración técnica suficientemente especificada.
+
+### Mapbox
+
+Mapbox está **PLANIFICADO** para mapas y rutas. No existe una carpeta raíz, SDK, token, estilo, capa ni flujo de rutas configurado. Cuando se implemente, deberá ubicarse dentro del componente que realmente consuma la integración y respetar la arquitectura vigente.
+
+### Stripe
+
+Stripe está **PLANIFICADO** en modo de pruebas. No se ha definido si su integración pertenecerá al portal web, a capacidades gestionadas mediante Supabase o a otro componente. Tampoco existen mecanismos de pago, webhooks, contratos o endpoints versionados.
+
+## Relaciones conceptuales entre componentes
+
+Los componentes no deben entenderse como silos. Dentro del alcance general, Mobile puede consumir autenticación o datos proporcionados mediante Supabase; el portal B2B podría compartir datos gestionados mediante ese servicio; y Mobile podría consumir funciones relacionadas con IA o mapas cuando esas integraciones sean definidas.
+
+```text
+Mobile --------\
+                > datos y capacidades compartidas
+Portal B2B ----/                 |
+                                 v
+                            Supabase
+```
+
+El diagrama es conceptual. No confirma protocolos, endpoints, rutas REST, RPC, DTO, tablas, modelos, nombres de servicios, formatos ni contratos. La ubicación concreta de Gemini, Mapbox y Stripe continúa **PENDIENTE DE DEFINIR**.
+
+También permanecen pendientes los flujos de autenticación, persistencia, almacenamiento, comunicación entre componentes y pagos. No hay suficiente base para describir sus secuencias o responsabilidades intermedias.
+
+## Documentación técnica
+
+`docs/` contiene documentación útil para desarrollar, entender, configurar, verificar, mantener y colaborar sobre el software. No debe convertirse automáticamente en un almacén de entregas académicas completas, minutas, evidencias administrativas, PDF de clase, presentaciones o materiales que no ayuden al desarrollo.
+
+`docs/development/` distribuye la información de la siguiente manera:
+
+| Documento | Pregunta que responde |
+| --- | --- |
+| `architecture.md` | ¿Cómo está organizado el repositorio, qué restricciones existen y cómo puede evolucionar? |
+| `current-state.md` | ¿Qué existe y puede verificarse ahora? |
+| `decisions.md` | ¿Qué está confirmado, qué se propuso y qué sigue pendiente? |
+| `git-workflow.md` | ¿Cómo se utiliza Git/GitHub y cuál es el flujo colaborativo propuesto? |
+| `setup-windows.md` | ¿Cómo se prepara de forma reproducible el entorno Windows? |
+
+Esta separación evita duplicar información extensa y mantiene cada tema en su fuente correspondiente.
+
+## Herramientas auxiliares
+
+`scripts/` contiene herramientas auxiliares reproducibles para el desarrollo. Actualmente incluye `verify-mobile.ps1`, el harness local de Mobile, y su documentación en `scripts/README.md`.
+
+La carpeta no representa un backend, lógica de negocio, CI/CD ni una arquitectura futura de automatización. La existencia del harness actual tampoco autoriza asumir qué otras herramientas se agregarán.
+
+## Regla para crear nuevas carpetas
+
+Que un componente aparezca como planificado en este documento no autoriza por sí solo la creación de su carpeta. Una nueva carpeta raíz debe incorporarse únicamente cuando:
+
+- Exista trabajo real correspondiente.
+- Su propósito esté suficientemente definido.
+- Exista evidencia de que el contenido necesita versionarse.
+- Su ubicación no contradiga decisiones o restricciones vigentes.
+
+Antes de crear un módulo importante:
+
+1. Revisar [Estado actual](current-state.md).
+2. Revisar [Decisiones técnicas](decisions.md).
+3. Revisar este documento de arquitectura.
+4. Confirmar que el trabajo corresponde al alcance y sprint vigentes.
+5. Definir únicamente la estructura mínima necesaria.
+6. Actualizar la documentación si el cambio altera la arquitectura real.
+
+No deben crearse carpetas “por si acaso”.
 
 ## Seguridad arquitectónica
 

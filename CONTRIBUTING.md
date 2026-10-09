@@ -19,6 +19,10 @@ Antes de modificar archivos:
 
 No convertir una idea, propuesta o posibilidad en un requisito implementado sin aprobación. Si falta información necesaria, documentar la incertidumbre y solicitar una decisión antes de asumirla.
 
+### Antes de la primera contribución
+
+Un integrante nuevo debe comprender el [estado técnico actual](docs/development/current-state.md), la [arquitectura del repositorio](docs/development/architecture.md), las [decisiones vigentes](docs/development/decisions.md), el [flujo Git propuesto](docs/development/git-workflow.md) y las restricciones de esta guía antes de preparar su primera contribución. Esta lectura no convierte el flujo propuesto en una política formal ni sustituye la revisión del alcance concreto de la tarea.
+
 ## Principios de contribución
 
 ### Restricciones y criterios confirmados
