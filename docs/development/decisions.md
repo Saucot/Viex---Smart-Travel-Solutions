@@ -150,6 +150,18 @@ lib/
 
 D-009 sustituye íntegramente la propuesta P-001. La convención de mensajes de commit permanece como recomendación o propuesta independiente y no queda confirmada por esta decisión.
 
+### D-010 — Versión compatible de Mapbox para Mobile
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** `mapbox_maps_flutter` 3.0.0 fue evaluado con AGP 9.1.0, Gradle 9.3.1 y `android.builtInKotlin=false`. La compilación Android falló porque el plugin intentó utilizar el bloque `kotlin {}` sin aplicar `kotlin-android`. La versión 2.26.0 compiló y su integración base fue verificada manualmente en Android.
+
+**Decisión:** Para el entorno actual de VIEX, `mapbox_maps_flutter` se fija temporalmente y sin operador de rango en la versión 2.26.0. No se modificarán AGP, Gradle o Kotlin únicamente para adoptar Mapbox 3.
+
+**Consecuencias:** Esta selección no declara 2.26.0 como versión permanente. Cualquier actualización futura de Mapbox, Flutter, AGP o Kotlin requiere una nueva verificación de compatibilidad, compilación y ejecución Android. Las advertencias observadas relacionadas con Kotlin clásico y componentes Android de Mapbox deben reevaluarse durante esa revisión.
+
 ## Propuestas vigentes
 
 No existen actualmente propuestas registradas en esta sección. La convención de mensajes de commit continúa documentada como recomendación en las guías de colaboración, pero no constituye una decisión confirmada.
@@ -166,23 +178,23 @@ No existen actualmente propuestas registradas en esta sección. La convención d
 | Esquema de datos | **PENDIENTE** | No existe un esquema ejecutable o versionado en el repositorio. |
 | Configuración técnica de Supabase | **PENDIENTE** | No existe integración o configuración versionada. |
 | Integración técnica de Gemini | **PENDIENTE** | No existen contrato, modelo, prompts ni flujo técnico definidos en el repositorio. |
-| Integración técnica de Mapbox | **PENDIENTE** | No existe SDK, configuración o flujo técnico versionado. |
+| Capacidades posteriores de Mapbox | **PENDIENTE** | La integración base está verificada, pero siguen sin definirse itinerarios, GPS, geofencing y el diseño final de la pantalla de mapa. |
 | Arquitectura del portal B2B | **PENDIENTE** | No existe un módulo Next.js/Tailwind versionado. |
 | Flujo de pagos con Stripe | **PENDIENTE** | No existe integración o contrato de pagos versionado. |
 
 ## Tecnologías contempladas que aún requieren definición técnica
 
-Estas tecnologías forman parte del alcance general documentado. Su presencia en esta tabla no equivale a una decisión técnica detallada ni a una integración implementada.
+Estas tecnologías forman parte del alcance general documentado. La tabla distingue la base técnica ya decidida para Mapbox de las definiciones que continúan pendientes en cada integración.
 
 | Tecnología | Rol general contemplado | Qué sigue sin definir |
 | --- | --- | --- |
 | Supabase | Backend/BaaS con PostgreSQL, Auth y Storage. | Configuración, esquema, contratos, políticas y flujos de integración. |
 | Gemini | Funciones relacionadas con inteligencia artificial. | Modelo, contratos, prompts, consumo y manejo seguro de credenciales. |
-| Mapbox | Mapas y rutas. | SDK, configuración, capacidades concretas y flujo de integración. |
+| Mapbox | Mapas y rutas. | La base técnica utiliza temporalmente `mapbox_maps_flutter` 2.26.0; siguen pendientes las capacidades concretas, los flujos funcionales y el diseño final. |
 | Next.js y Tailwind CSS | Portal web B2B. | Arquitectura, estructura, páginas, autenticación, comunicación y despliegue. |
 | Stripe | Funciones de pago en modo de pruebas. | Mecanismo, contratos, flujo, endpoints y tratamiento de credenciales. |
 
-No hay suficiente base para registrar decisiones más específicas sobre estas tecnologías.
+No hay suficiente base para registrar decisiones más específicas que las ya incluidas en este documento.
 
 ## Criterio de actualización
 
