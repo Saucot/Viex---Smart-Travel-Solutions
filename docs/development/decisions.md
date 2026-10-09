@@ -113,6 +113,18 @@ lib/
 
 **Consecuencias:** Las versiones actuales son una línea base, no valores permanentemente inmutables. Cualquier actualización debe estar justificada y verificarse de acuerdo con su alcance.
 
+### D-008 — Repositorio remoto oficial
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** VIEX cuenta con un repositorio remoto oficial configurado en GitHub. La fecha indicada registra esta actualización y no pretende establecer cuándo fue tomada históricamente la decisión.
+
+**Decisión:** El repositorio remoto oficial utiliza el nombre elegido y descriptivo `Viex - Smart Travel Solutions`, el slug técnico `Viex---Smart-Travel-Solutions` y la URL oficial `https://github.com/Saucot/Viex---Smart-Travel-Solutions.git`.
+
+**Consecuencias:** La URL puede utilizarse para clonar y configurar el remoto del proyecto. Esta decisión no establece la visibilidad del repositorio, no aprueba una estrategia de ramas y no implica la existencia de branch protection, CODEOWNERS, CI/CD ni revisores obligatorios.
+
 ## Propuestas vigentes
 
 ### P-001 — Flujo Git propuesto
@@ -121,7 +133,7 @@ lib/
 
 **Fecha de registro:** 2026-10-08
 
-**Contexto:** Existe una guía para colaborar cuando se configure un remoto, pero la estrategia formal todavía no ha sido aprobada.
+**Contexto:** Existe una guía para colaborar con el repositorio remoto, pero la estrategia formal todavía no ha sido aprobada.
 
 **Propuesta:** Utilizar `main` como línea integrada, ramas temporales con prefijos `feature/`, `fix/`, `docs/`, `test/` y `chore/`, integración mediante Pull Request y revisión por otro integrante cuando sea posible.
 
@@ -132,8 +144,6 @@ lib/
 | Tema | Estado actual | Evidencia |
 | --- | --- | --- |
 | Estrategia Git formal | **PENDIENTE** | El flujo existente está documentado como propuesta pendiente de aprobación. |
-| Remoto oficial de GitHub | **PENDIENTE** | No existe remoto configurado. |
-| Nombre o slug del repositorio remoto | **PENDIENTE** | No existe una definición formal verificable. |
 | Identidad Android definitiva | **PENDIENTE** | `namespace` y `applicationId` conservan el valor provisional `com.example.viex`. |
 | Firma release Android | **PENDIENTE** | La configuración release utiliza actualmente la firma debug. |
 | Contratos de API | **PENDIENTE** | No existen contratos versionados y verificables. |

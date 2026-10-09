@@ -140,7 +140,7 @@ Se propone:
 - Utilizar `main` como línea integrada.
 - Crear ramas temporales asociadas a una tarea, no ramas personales permanentes.
 - Usar los prefijos `feature/`, `fix/`, `docs/`, `test/` y `chore/` según el tipo de cambio.
-- Integrar hacia `main` mediante Pull Request cuando exista el remoto.
+- Integrar hacia `main` mediante Pull Request cuando el flujo colaborativo propuesto sea aprobado y esté activo.
 - Solicitar revisión de otro integrante con contexto suficiente cuando sea posible.
 - Eliminar ramas temporales únicamente después de verificar su integración y confirmar que no queda trabajo pendiente.
 
@@ -148,7 +148,7 @@ Este esquema no es todavía una política oficial del equipo. Los comandos, prec
 
 ## Pull Requests y revisión
 
-Todavía no existe un remoto oficial configurado. Cuando el flujo de Pull Requests esté activo, cada solicitud debería incluir, según corresponda:
+Existe un remoto oficial configurado en GitHub. El flujo de Pull Requests continúa como propuesta pendiente de aprobación; cuando esté activo, cada solicitud debería incluir, según corresponda:
 
 - Propósito del cambio.
 - Cambios principales.

@@ -41,13 +41,13 @@ Para reducir problemas de detección entre herramientas, se recomienda seguir es
 8. Revisar y aceptar las licencias Android requeridas.
 9. Crear o preparar un dispositivo Android físico o virtual.
 10. Verificar el entorno completo.
-11. Obtener VIEX cuando exista un remoto oficial.
+11. Obtener VIEX desde el repositorio remoto oficial.
 
 Los pasos describen acciones que debe realizar una persona al preparar su equipo. No deben ejecutarse de forma automática sin revisar primero su impacto y las rutas seleccionadas.
 
 ## Git para Windows
 
-Git se utiliza para obtener el repositorio, registrar cambios y colaborar con el equipo. El flujo de colaboración se documentará por separado; esta sección solo prepara la herramienta.
+Git se utiliza para obtener el repositorio, registrar cambios y colaborar con el equipo. El flujo de colaboración se documenta por separado en la [guía de trabajo con Git y GitHub](git-workflow.md); esta sección solo prepara la herramienta.
 
 La versión comprobada inicialmente fue `2.55.0.windows.3`. Este dato no establece una versión mínima obligatoria ni autoriza una actualización automática. El instalador debe obtenerse desde el sitio oficial de Git.
 
@@ -70,7 +70,7 @@ git config --global user.name "<NOMBRE_DEL_INTEGRANTE>"
 git config --global user.email "<CORREO_DEL_INTEGRANTE>"
 ```
 
-Los valores entre ángulos son placeholders y deben sustituirse por datos reales del integrante. Esta guía no define todavía ramas, commits, remotos o Pull Requests.
+Los valores entre ángulos son placeholders y deben sustituirse por datos reales del integrante. El flujo de ramas, commits y Pull Requests se explica por separado en la guía de trabajo con Git y GitHub.
 
 ## Visual Studio Code
 
@@ -282,17 +282,15 @@ Comprobar que:
 
 ## Obtener el proyecto
 
-Actualmente no existe un remoto oficial configurado para VIEX. Por esa razón no debe utilizarse una URL inventada.
-
-Cuando el equipo configure el repositorio privado, el procedimiento conceptual será:
+El repositorio remoto oficial de VIEX está disponible en GitHub. Para obtenerlo:
 
 ```powershell
-git clone "<URL_DEL_REPOSITORIO>"
-Set-Location "<CARPETA_DEL_REPOSITORIO>\Mobile"
+git clone https://github.com/Saucot/Viex---Smart-Travel-Solutions.git
+Set-Location Viex---Smart-Travel-Solutions\Mobile
 flutter pub get
 ```
 
-`<URL_DEL_REPOSITORIO>` y `<CARPETA_DEL_REPOSITORIO>` son placeholders. La URL está pendiente hasta que el remoto oficial sea configurado.
+Si la visibilidad o las reglas de acceso del repositorio requieren autorización, el integrante deberá autenticarse con una cuenta que tenga acceso. Esta guía no afirma si el repositorio es público o privado.
 
 ## Verificar Mobile después de obtenerlo
 

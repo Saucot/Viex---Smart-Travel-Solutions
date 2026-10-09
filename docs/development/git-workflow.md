@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Esta guía explica un flujo inicial y seguro para colaborar en VIEX mediante Git y, cuando exista el repositorio remoto oficial, GitHub. Está dirigida especialmente a integrantes con experiencia limitada en control de versiones.
+Esta guía explica un flujo inicial y seguro para colaborar en VIEX mediante Git y su repositorio remoto oficial en GitHub. Está dirigida especialmente a integrantes con experiencia limitada en control de versiones.
 
 Los comandos son ejemplos para ejecutar manualmente después de revisar el estado del repositorio. Incluirlos aquí no significa que hayan sido ejecutados ni que el equipo haya aprobado formalmente una estrategia definitiva.
 
@@ -16,11 +16,11 @@ El estado verificado durante la preparación de esta guía es:
 - El staging está vacío.
 - El working tree está limpio.
 - No existen ramas adicionales.
-- No existe un remoto configurado.
-- El nombre `origin` todavía no está configurado.
-- No existe una URL oficial de GitHub disponible para documentar.
+- `origin` está configurado con `https://github.com/Saucot/Viex---Smart-Travel-Solutions.git` para fetch y push.
+- La referencia `origin/main` existe y la rama local `main` la rastrea.
+- Después del primer push, `main` y `origin/main` estaban sincronizadas.
 
-Los comandos que utilizan `origin`, `pull`, `push` o ramas remotas aplicarán únicamente después de que el equipo configure el repositorio remoto oficial.
+La existencia del remoto no convierte el flujo de ramas propuesto en una política formal. Antes de utilizar `pull`, `push` o ramas remotas debe revisarse el estado del repositorio y respetarse el alcance autorizado del cambio.
 
 ## Conceptos básicos
 
@@ -38,7 +38,7 @@ Es la copia del proyecto y su historial Git en la computadora de cada integrante
 
 ### Repositorio remoto
 
-Es una copia compartida del repositorio alojada en un servicio como GitHub. Permite intercambiar commits entre integrantes. VIEX todavía no tiene un remoto configurado.
+Es una copia compartida del repositorio alojada en un servicio como GitHub. Permite intercambiar commits entre integrantes. VIEX utiliza actualmente el remoto oficial `origin`.
 
 ### Working tree
 
@@ -62,7 +62,7 @@ Una branch, o rama, es una línea de trabajo. Permite desarrollar una tarea de f
 
 ### origin
 
-`origin` es el nombre convencional que Git suele asignar al remoto principal al clonar un repositorio. No es una palabra especial ni garantiza que el remoto exista. Actualmente VIEX no tiene un remoto llamado `origin`.
+`origin` es el nombre convencional que Git suele asignar al remoto principal al clonar un repositorio. No es una palabra especial ni garantiza por sí solo que el remoto exista. En VIEX, `origin` está configurado con la URL oficial del proyecto.
 
 ### Fetch
 
@@ -114,14 +114,14 @@ Los valores entre ángulos son placeholders. Deben sustituirse por la identidad 
 
 ## Clonar VIEX
 
-Actualmente no existe un remoto oficial. Cuando el equipo configure el repositorio en GitHub, el procedimiento conceptual será:
+El repositorio oficial puede clonarse con:
 
 ```powershell
-git clone "<URL_DEL_REPOSITORIO>"
-Set-Location "<CARPETA_DEL_REPOSITORIO>"
+git clone https://github.com/Saucot/Viex---Smart-Travel-Solutions.git
+Set-Location Viex---Smart-Travel-Solutions
 ```
 
-`<URL_DEL_REPOSITORIO>` y `<CARPETA_DEL_REPOSITORIO>` son placeholders. No deben copiarse literalmente ni sustituirse por una URL inventada.
+Si la visibilidad o las reglas de acceso del repositorio requieren autorización, el integrante deberá autenticarse con una cuenta que tenga acceso. Esta guía no afirma si el repositorio es público o privado.
 
 ## Flujo propuesto para el repositorio
 
@@ -170,7 +170,7 @@ El flujo propuesto no pretende mantener una rama permanente por integrante. Las 
 
 ## Antes de comenzar una tarea
 
-Cuando exista `origin`, actualizar primero la copia local de `main`:
+Con `origin` configurado, actualizar primero la copia local de `main`:
 
 ```powershell
 git switch main
@@ -287,7 +287,7 @@ Esta es una convención propuesta y reducida. No significa que el equipo haya ad
 
 ## Subir una rama por primera vez
 
-Cuando exista el remoto oficial, una rama nueva podría publicarse con:
+Con el remoto oficial configurado, una rama nueva podría publicarse con:
 
 ```powershell
 git push -u origin feature/mobile-mapbox
@@ -364,7 +364,7 @@ git status
 
 ## Actualizar main
 
-Cuando exista `origin`:
+Con `origin` configurado:
 
 ```powershell
 git switch main
@@ -442,7 +442,7 @@ git branch -d feature/nombre-de-tarea
 
 La opción `-d` normalmente evita eliminar una rama que Git no reconoce como integrada.
 
-Cuando exista el remoto y corresponda eliminar también la rama remota:
+Cuando corresponda eliminar también la rama remota:
 
 ```powershell
 git push origin --delete feature/nombre-de-tarea
