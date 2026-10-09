@@ -1,0 +1,181 @@
+# Registro de decisiones técnicas de VIEX
+
+## Propósito
+
+Este documento registra decisiones técnicas confirmadas, propuestas todavía abiertas y temas que requieren una decisión para el desarrollo de VIEX. Su objetivo es evitar que una recomendación, una tecnología contemplada o una posibilidad futura se interpreten como un acuerdo ya adoptado.
+
+No es un backlog, roadmap, cronograma, historial de sprint, minuta ni repositorio de requisitos. El estado verificable del proyecto se mantiene en [Estado actual](current-state.md) y su organización se describe en [Arquitectura](architecture.md).
+
+## Cómo interpretar este registro
+
+| Estado | Significado |
+| --- | --- |
+| **CONFIRMADA** | Existe evidencia explícita en la documentación vigente de que el criterio debe aplicarse. |
+| **PROPUESTA** | Existe una alternativa documentada, pero todavía requiere aprobación formal. |
+| **PENDIENTE** | El tema está identificado, pero no hay suficiente base para registrar una decisión. |
+
+Todas las entradas existentes utilizan `Fecha de registro: 2026-10-08`. Esta fecha indica cuándo se incorporó el punto a este documento; no representa necesariamente la fecha histórica en que fue discutido o decidido.
+
+La descripción de una decisión no atribuye autoridad ni aprobación a una persona concreta. Las tecnologías incluidas en el alcance general tampoco se consideran, por sí solas, decisiones detalladas de implementación.
+
+## Decisiones confirmadas
+
+### D-001 — Estructura académica de Mobile
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** El proyecto académico exige una organización base específica para el código Flutter.
+
+**Decisión:** Mobile debe conservar esta estructura:
+
+```text
+lib/
+├── models/
+├── views/
+├── controllers/
+├── services/
+└── main.dart
+```
+
+**Consecuencias:** No debe sustituirse unilateralmente por otra organización. Un cambio requiere identificar un problema real, proponer una alternativa, explicar sus consecuencias y esperar aprobación. Las buenas prácticas pueden aplicarse dentro de las carpetas base sin alterar esta restricción.
+
+### D-002 — Plataforma objetivo actual
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** La línea base de Mobile y el entorno de trabajo están orientados actualmente a Android.
+
+**Decisión:** El esfuerzo actual de desarrollo móvil se enfoca en Android.
+
+**Consecuencias:** Las verificaciones de plataforma pertinentes deben priorizar Android. Esta decisión describe el objetivo actual y no establece que Flutter nunca pueda utilizarse con otra plataforma.
+
+### D-003 — Entregable Android
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** La documentación vigente identifica un APK como parte del entregable de Mobile.
+
+**Decisión:** El entregable actual contempla un APK Android.
+
+**Consecuencias:** Los cambios que afecten el empaquetado deberán verificarse para Android cuando corresponda. La identidad definitiva de la aplicación y la firma release siguen pendientes.
+
+### D-004 — Herramientas principales de desarrollo
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** El proyecto cuenta con un entorno de referencia común para el desarrollo móvil.
+
+**Decisión:** Visual Studio Code es el editor principal. Android Studio se utiliza principalmente para gestionar el SDK, el JDK, las herramientas y los emuladores Android.
+
+**Consecuencias:** La documentación de preparación puede centrarse en ese flujo. Android Studio no está prohibido como editor y el entorno de desarrollo no constituye la arquitectura de ejecución del producto.
+
+### D-005 — Alcance del repositorio de desarrollo
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** El código y la documentación técnica necesitan permanecer separados del material de gestión académica.
+
+**Decisión:** El repositorio se utiliza para el desarrollo del software. La documentación académica completa, minutas, evidencias y materiales administrativos se mantienen fuera.
+
+**Consecuencias:** Solo debe incorporarse documentación que ayude a construir, verificar, mantener o colaborar sobre el software. El material académico externo no debe duplicarse automáticamente en el repositorio.
+
+### D-006 — Manejo de secretos
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** Una aplicación cliente y su APK no son lugares adecuados para custodiar secretos privados.
+
+**Decisión:** Los secretos privados, credenciales y material privado de firma no deben incorporarse al repositorio ni incrustarse en Flutter o el APK. Debe distinguirse entre configuración pública permitida para el cliente y secretos que deban permanecer del lado servidor.
+
+**Consecuencias:** Cada contribución debe revisarse para evitar exposición de secretos. El mecanismo futuro para gestionarlos del lado servidor permanece pendiente de definir; esta decisión no implica que ya exista una solución implementada.
+
+### D-007 — Control de cambios de la línea base técnica
+
+**Estado:** CONFIRMADA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** Actualizar herramientas o dependencias puede afectar compatibilidad, compilación y trabajo compartido.
+
+**Decisión:** Flutter, Dart, Gradle, Android SDK, NDK y las dependencias no deben actualizarse únicamente porque exista una versión nueva. Primero debe existir una necesidad técnica y revisarse el impacto y la compatibilidad.
+
+**Consecuencias:** Las versiones actuales son una línea base, no valores permanentemente inmutables. Cualquier actualización debe estar justificada y verificarse de acuerdo con su alcance.
+
+## Propuestas vigentes
+
+### P-001 — Flujo Git propuesto
+
+**Estado:** PROPUESTA
+
+**Fecha de registro:** 2026-10-08
+
+**Contexto:** Existe una guía para colaborar cuando se configure un remoto, pero la estrategia formal todavía no ha sido aprobada.
+
+**Propuesta:** Utilizar `main` como línea integrada, ramas temporales con prefijos `feature/`, `fix/`, `docs/`, `test/` y `chore/`, integración mediante Pull Request y revisión por otro integrante cuando sea posible.
+
+**Consecuencias si se aprueba:** El equipo deberá aplicar una convención común para crear, revisar, integrar y retirar ramas temporales. Hasta entonces, este flujo no constituye una política oficial.
+
+## Pendientes de decisión
+
+| Tema | Estado actual | Evidencia |
+| --- | --- | --- |
+| Estrategia Git formal | **PENDIENTE** | El flujo existente está documentado como propuesta pendiente de aprobación. |
+| Remoto oficial de GitHub | **PENDIENTE** | No existe remoto configurado. |
+| Nombre o slug del repositorio remoto | **PENDIENTE** | No existe una definición formal verificable. |
+| Identidad Android definitiva | **PENDIENTE** | `namespace` y `applicationId` conservan el valor provisional `com.example.viex`. |
+| Firma release Android | **PENDIENTE** | La configuración release utiliza actualmente la firma debug. |
+| Contratos de API | **PENDIENTE** | No existen contratos versionados y verificables. |
+| Modelos de dominio | **PENDIENTE** | No hay modelos implementados en Mobile ni una definición versionada suficiente. |
+| Esquema de datos | **PENDIENTE** | No existe un esquema ejecutable o versionado en el repositorio. |
+| Configuración técnica de Supabase | **PENDIENTE** | No existe integración o configuración versionada. |
+| Integración técnica de Gemini | **PENDIENTE** | No existen contrato, modelo, prompts ni flujo técnico definidos en el repositorio. |
+| Integración técnica de Mapbox | **PENDIENTE** | No existe SDK, configuración o flujo técnico versionado. |
+| Arquitectura del portal B2B | **PENDIENTE** | No existe un módulo Next.js/Tailwind versionado. |
+| Flujo de pagos con Stripe | **PENDIENTE** | No existe integración o contrato de pagos versionado. |
+
+## Tecnologías contempladas que aún requieren definición técnica
+
+Estas tecnologías forman parte del alcance general documentado. Su presencia en esta tabla no equivale a una decisión técnica detallada ni a una integración implementada.
+
+| Tecnología | Rol general contemplado | Qué sigue sin definir |
+| --- | --- | --- |
+| Supabase | Backend/BaaS con PostgreSQL, Auth y Storage. | Configuración, esquema, contratos, políticas y flujos de integración. |
+| Gemini | Funciones relacionadas con inteligencia artificial. | Modelo, contratos, prompts, consumo y manejo seguro de credenciales. |
+| Mapbox | Mapas y rutas. | SDK, configuración, capacidades concretas y flujo de integración. |
+| Next.js y Tailwind CSS | Portal web B2B. | Arquitectura, estructura, páginas, autenticación, comunicación y despliegue. |
+| Stripe | Funciones de pago en modo de pruebas. | Mecanismo, contratos, flujo, endpoints y tratamiento de credenciales. |
+
+No hay suficiente base para registrar decisiones más específicas sobre estas tecnologías.
+
+## Criterio de actualización
+
+Actualizar este registro cuando:
+
+- Una propuesta sea aprobada, rechazada o sustituida.
+- Un pendiente reciba una decisión suficientemente documentada.
+- Una decisión confirmada cambie mediante aprobación explícita.
+- Una tecnología contemplada obtenga una definición técnica verificable.
+
+Cuando cambie un estado, conservar la distinción entre la fecha histórica de la decisión, si llega a estar documentada, y la fecha en que se actualiza este registro.
+
+## Documentos relacionados
+
+- [Estado actual](current-state.md): evidencia de lo que existe en el repositorio.
+- [Arquitectura](architecture.md): organización y restricciones arquitectónicas confirmadas.
+- [Flujo Git](git-workflow.md): propuesta detallada de colaboración con Git y GitHub.
+- [Preparación Windows](setup-windows.md): entorno local de referencia.
+- [README principal](../../README.md): alcance y estado general de VIEX.
+- [README Mobile](../../Mobile/README.md): línea base técnica del módulo Flutter.
+- [Contribuir](../../CONTRIBUTING.md): criterios vigentes y prácticas recomendadas.

@@ -1,0 +1,48 @@
+# Flutter and Dart generated files
+**/build/
+**/.dart_tool/
+**/.flutter-plugins-dependencies
+**/.pub/
+**/.pub-cache/
+**/coverage/
+
+# Android and Gradle local files
+**/.gradle/
+**/local.properties
+**/key.properties
+**/.cxx/
+
+# IDE and editor-local files
+**/.idea/
+**/*.iml
+**/*.ipr
+**/*.iws
+
+# Node.js and Next.js generated files
+**/node_modules/
+**/.next/
+
+# Local environment variables
+**/.env
+**/.env.*
+!**/.env.example
+
+# Private keys, signing material, and certificates
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pfx
+**/*.pem
+**/*.key
+
+# Service account credentials
+**/service-account*.json
+**/service_account*.json
+**/serviceAccount*.json
+**/*-service-account.json
+**/*_service_account.json
+
+# Operating system and transient files
+**/.DS_Store
+**/Thumbs.db
+**/*.log
