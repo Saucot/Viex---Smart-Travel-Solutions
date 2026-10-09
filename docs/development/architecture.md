@@ -241,7 +241,7 @@ También permanecen pendientes los flujos de autenticación, persistencia, almac
 | `architecture.md` | ¿Cómo está organizado el repositorio, qué restricciones existen y cómo puede evolucionar? |
 | `current-state.md` | ¿Qué existe y puede verificarse ahora? |
 | `decisions.md` | ¿Qué está confirmado, qué se propuso y qué sigue pendiente? |
-| `git-workflow.md` | ¿Cómo se utiliza Git/GitHub y cuál es el flujo colaborativo propuesto? |
+| `git-workflow.md` | ¿Cómo se utiliza Git/GitHub y cuál es el flujo colaborativo vigente? |
 | `setup-windows.md` | ¿Cómo se prepara de forma reproducible el entorno Windows? |
 
 Esta separación evita duplicar información extensa y mantiene cada tema en su fuente correspondiente.
@@ -309,7 +309,7 @@ No hay suficiente base para completar estas decisiones en el estado actual.
 - [Estado actual](current-state.md): evidencia de lo que existe hoy en el repositorio.
 - [Decisiones técnicas](decisions.md): decisiones confirmadas, propuestas y pendientes.
 - [Preparación del entorno](setup-windows.md): instalación y configuración del entorno local.
-- [Flujo Git](git-workflow.md): propuesta de colaboración con Git y GitHub.
+- [Flujo Git](git-workflow.md): guía del flujo de colaboración con Git y GitHub.
 - [Scripts de desarrollo](../../scripts/README.md): herramientas locales de verificación.
 - [README principal](../../README.md): presentación, alcance y estado general de VIEX.
 - [README Mobile](../../Mobile/README.md): línea base técnica y operación del módulo Flutter.

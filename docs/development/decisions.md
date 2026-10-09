@@ -123,27 +123,42 @@ lib/
 
 **Decisión:** El repositorio remoto oficial utiliza el nombre elegido y descriptivo `Viex - Smart Travel Solutions`, el slug técnico `Viex---Smart-Travel-Solutions` y la URL oficial `https://github.com/Saucot/Viex---Smart-Travel-Solutions.git`.
 
-**Consecuencias:** La URL puede utilizarse para clonar y configurar el remoto del proyecto. Esta decisión no establece la visibilidad del repositorio, no aprueba una estrategia de ramas y no implica la existencia de branch protection, CODEOWNERS, CI/CD ni revisores obligatorios.
+**Consecuencias:** La URL puede utilizarse para clonar y configurar el remoto del proyecto. Esta decisión no establece la visibilidad del repositorio. La política de ramas se registra por separado en D-009.
 
-## Propuestas vigentes
+### D-009 — Flujo Git colaborativo
 
-### P-001 — Flujo Git propuesto
-
-**Estado:** PROPUESTA
+**Estado:** CONFIRMADA
 
 **Fecha de registro:** 2026-10-08
 
-**Contexto:** Existe una guía para colaborar con el repositorio remoto, pero la estrategia formal todavía no ha sido aprobada.
+**Contexto:** VIEX necesita un flujo común que mantenga `main` como línea integrada, permita aislar tareas, facilite la revisión y evite ramas personales permanentes.
 
-**Propuesta:** Utilizar `main` como línea integrada, ramas temporales con prefijos `feature/`, `fix/`, `docs/`, `test/` y `chore/`, integración mediante Pull Request y revisión por otro integrante cuando sea posible.
+**Decisión:**
 
-**Consecuencias si se aprueba:** El equipo deberá aplicar una convención común para crear, revisar, integrar y retirar ramas temporales. Hasta entonces, este flujo no constituye una política oficial.
+- `main` es la rama integrada.
+- No se realiza desarrollo ordinario directamente sobre `main`.
+- Cada cambio se prepara en una rama temporal.
+- No existen ramas personales permanentes.
+- Las ramas temporales deben utilizar obligatoriamente uno de estos prefijos: `feature/`, `fix/`, `docs/`, `test/` o `chore/`.
+- El sufijo de la rama debe describir brevemente la tarea o el cambio.
+- La rama representa una unidad de trabajo, no a la persona que la realiza.
+- Todo cambio destinado a `main` debe integrarse mediante Pull Request.
+- Cada Pull Request hacia `main` requiere al menos una aprobación de otro integrante.
+- Después del merge y de comprobar que no existe trabajo pendiente, la rama temporal debe eliminarse.
+
+**Consecuencias:** Una persona utilizará múltiples ramas durante el proyecto y varias personas podrán colaborar sobre una misma tarea cuando sea necesario. Ningún componente pertenece a una persona mediante una rama. `main` contiene trabajo ya integrado y no se mantienen ramas individuales durante todo el proyecto.
+
+D-009 sustituye íntegramente la propuesta P-001. La convención de mensajes de commit permanece como recomendación o propuesta independiente y no queda confirmada por esta decisión.
+
+## Propuestas vigentes
+
+No existen actualmente propuestas registradas en esta sección. La convención de mensajes de commit continúa documentada como recomendación en las guías de colaboración, pero no constituye una decisión confirmada.
 
 ## Pendientes de decisión
 
 | Tema | Estado actual | Evidencia |
 | --- | --- | --- |
-| Estrategia Git formal | **PENDIENTE** | El flujo existente está documentado como propuesta pendiente de aprobación. |
+| Reglas Git adicionales | **PENDIENTE** | Cualquier prefijo, requisito o regla adicional debe registrarse mediante una nueva decisión. |
 | Identidad Android definitiva | **PENDIENTE** | `namespace` y `applicationId` conservan el valor provisional `com.example.viex`. |
 | Firma release Android | **PENDIENTE** | La configuración release utiliza actualmente la firma debug. |
 | Contratos de API | **PENDIENTE** | No existen contratos versionados y verificables. |
@@ -184,7 +199,7 @@ Cuando cambie un estado, conservar la distinción entre la fecha histórica de l
 
 - [Estado actual](current-state.md): evidencia de lo que existe en el repositorio.
 - [Arquitectura](architecture.md): organización y restricciones arquitectónicas confirmadas.
-- [Flujo Git](git-workflow.md): propuesta detallada de colaboración con Git y GitHub.
+- [Flujo Git](git-workflow.md): política confirmada de colaboración con Git y GitHub.
 - [Preparación Windows](setup-windows.md): entorno local de referencia.
 - [README principal](../../README.md): alcance y estado general de VIEX.
 - [README Mobile](../../Mobile/README.md): línea base técnica del módulo Flutter.
