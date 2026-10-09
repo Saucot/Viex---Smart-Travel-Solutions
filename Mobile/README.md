@@ -13,14 +13,15 @@ El módulo cuenta con una integración técnica base de Mapbox verificada en And
 | Elemento | Estado verificable en `Mobile/` |
 | --- | --- |
 | Aplicación | `lib/main.dart` configura el token público local de Mapbox e inicia la vista técnica `MapView`. |
-| Pruebas | `test/widget_test.dart` comprueba únicamente que `MapView` es un widget de Flutter; no prueba red ni carga cartográfica. |
-| Arquitectura académica | `views/` contiene la vista técnica `map_view.dart`; `models/`, `controllers/` y `services/` continúan sin implementación propia y conservan únicamente `.gitkeep`. |
+| Pruebas | Existen pruebas del parsing provisional, la validación de coordenadas y la estructura de `MapView`; no prueban red ni carga cartográfica. |
+| Arquitectura académica | `models/` contiene `Activity` y `ActivityLocation`; `views/` contiene `map_view.dart`; `controllers/` y `services/` continúan sin implementación propia. |
 | Navegación | `go_router` está instalado, pero no se utiliza en el código actual. |
 | Consumo HTTP | `http` está instalado, pero no existe una integración de API en el código actual. |
 | Mapbox | La integración base con `MapWidget` está implementada y fue verificada manualmente en un emulador Android. |
-| Funcionalidades de VIEX | No existen todavía itinerarios, GPS ni un diseño final de la pantalla de mapa. |
+| Marcadores provisionales | **PASS MANUAL (2026-10-09):** en Android 16 / API 36 se observaron `Punto técnico A` y `Punto técnico B` sobre cartografía real. |
+| Funcionalidades de VIEX | Existe parsing local provisional de actividades, pero no un itinerario funcional, GPS, rutas ni un diseño final de la pantalla de mapa. |
 
-El código actual de `Mobile/` no contiene integraciones de autenticación, Supabase, Gemini o Stripe. Tampoco contiene implementación de itinerarios, GPS, geofencing, presupuesto, misiones o cupones QR.
+El código actual de `Mobile/` no contiene integraciones de autenticación, Supabase, Gemini o Stripe. Tampoco contiene implementación de itinerarios completos, rutas, GPS, geofencing, presupuesto, misiones o cupones QR.
 
 ## Entorno probado
 
@@ -36,6 +37,7 @@ La línea base ha sido verificada en el siguiente entorno:
 | Android Build Tools | 36.0.0 |
 | Android NDK | 28.2.13676358 |
 | Verificación Mapbox | Emulador Pixel 7 con Android 16 / API 36 |
+| Marcadores provisionales | Verificación manual `PASS` el 2026-10-09 en Android 16 / API 36 |
 | Editor principal | Visual Studio Code |
 | Herramientas Android | Android Studio para administrar el SDK, las herramientas, los emuladores y el JDK |
 
@@ -77,7 +79,7 @@ Responsabilidades generales:
 - `services/`: acceso a APIs, servicios externos y fuentes de datos.
 - `main.dart`: punto de entrada de Flutter.
 
-Las cuatro carpetas existen actualmente. `views/` contiene `map_view.dart` como vista técnica mínima de Mapbox; `models/`, `controllers/` y `services/` conservan únicamente `.gitkeep`. Estos archivos de preservación no son código ni implican que exista funcionalidad.
+Las cuatro carpetas existen actualmente. `models/` contiene los modelos provisionales `Activity` y `ActivityLocation`; `views/` contiene `map_view.dart`; `controllers/` y `services/` conservan únicamente `.gitkeep`. Estos archivos de preservación no son código ni implican que exista funcionalidad.
 
 ## Dependencias actuales
 
@@ -94,6 +96,14 @@ Las versiones siguientes están resueltas en `pubspec.lock`:
 | `flutter_lints` | 6.0.0 | Reglas de análisis estático activadas mediante `analysis_options.yaml`. |
 
 La presencia de una dependencia no demuestra que la funcionalidad correspondiente esté implementada.
+
+## Parsing provisional y marcadores de prueba
+
+`Activity.fromJson` y `ActivityLocation.fromJson` interpretan localmente el ejemplo de actividad disponible. Los nombres de los campos JSON son provisionales y permanecen pendientes de confirmación final por Backend; no constituyen todavía un contrato definitivo.
+
+`MapView` utiliza dos actividades locales identificadas expresamente como puntos técnicos de prueba. Solo las ubicaciones dentro de los rangos de latitud `[-90, 90]` y longitud `[-180, 180]` se convierten en `PointAnnotation`. Mapbox recibe las coordenadas en orden longitud, latitud. Las anotaciones usan texto y halo del SDK, sin assets nuevos.
+
+Esta fase no conecta Supabase, Gemini ni una Edge Function y no implementa rutas entre actividades. El análisis, las siete pruebas y la compilación APK debug están verificados. De forma separada, el usuario ejecutó la aplicación el 2026-10-09 con un token público local y confirmó cartografía real, `Punto técnico A` y `Punto técnico B` en Android 16 / API 36.
 
 ## Restaurar dependencias
 
@@ -123,7 +133,7 @@ Ejecutar desde la carpeta `Mobile/`:
 flutter test
 ```
 
-Actualmente existe una prueba pequeña que comprueba que `MapView` es un widget de Flutter. Superarla no demuestra que la cartografía cargue por red; esa comprobación se realizó manualmente en un emulador Android.
+Las pruebas comprueban el ejemplo JSON provisional, la conversión segura de números, los rangos de coordenadas, el rechazo de datos esenciales ausentes y la estructura de `MapView`. Estas pruebas no demuestran carga visual por red; esa evidencia corresponde a la verificación manual realizada por el usuario el 2026-10-09.
 
 ## Dispositivos y emuladores
 
@@ -193,12 +203,13 @@ Las verificaciones individuales anteriores permanecen disponibles para revisar p
 ## Limitaciones actuales
 
 - `MapView` es una base técnica verificada, no el diseño final de la pantalla de mapa de VIEX.
-- `models/`, `controllers/` y `services/` no contienen implementación propia; conservan únicamente `.gitkeep` para preservar su estructura en Git.
+- `controllers/` y `services/` no contienen implementación propia; conservan únicamente `.gitkeep` para preservar su estructura en Git.
 - `go_router` está instalado, pero no se utiliza.
 - `http` está instalado, pero no existe una integración de API.
-- La prueba automatizada no realiza solicitudes de red ni demuestra la carga de cartografía real.
+- La prueba automatizada no realiza solicitudes de red ni demuestra por sí misma la carga visual; la cartografía y los dos marcadores provisionales cuentan con verificación manual separada del 2026-10-09.
 - No hay autenticación ni integraciones con Supabase, Gemini o Stripe en el código actual de `Mobile/`.
-- No hay implementación de itinerarios, GPS, geofencing, presupuesto, misiones o cupones QR en el código actual de `Mobile/`.
+- El contrato JSON de actividades es provisional y puede cambiar cuando Backend confirme su formato.
+- No hay implementación de itinerarios completos, rutas, GPS, geofencing, presupuesto, misiones o cupones QR en el código actual de `Mobile/`.
 - Existen advertencias de compatibilidad relacionadas con el plugin Kotlin clásico y componentes Android de Mapbox; no provocaron un cierre durante la verificación y deben reevaluarse antes de actualizar Flutter, AGP o Mapbox.
 
 ## Próximos pasos
