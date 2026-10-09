@@ -33,7 +33,7 @@ Una dependencia instalada no demuestra una integración funcional. Una carpeta e
 | Integraciones externas | **PLANIFICADO** | Supabase, Gemini, Mapbox y Stripe aparecen en el alcance, sin implementación verificable actual. |
 | Portal web B2B | **PLANIFICADO** | No existe un módulo Next.js/Tailwind versionado en el repositorio actual. |
 | Entorno técnico de referencia | **VERIFICADO** | Las versiones de Flutter, Dart y Git se consultaron durante esta revisión; la cadena Android está documentada y configurada para la línea base indicada. |
-| Estado Git | **VERIFICADO** | Repositorio local en `main`, sin commits, remoto, ramas adicionales ni staging. |
+| Estado Git | **VERIFICADO** | Repositorio local en `main` con un primer commit; el working tree está limpio y no existen staging pendiente, ramas adicionales ni remotos. |
 | Verificación ejecutable actual | **VERIFICADO** | El harness local obtuvo `PASS` el 2026-10-08 para restauración de dependencias, análisis, pruebas y compilación APK debug. `flutter run` no fue ejecutado. |
 
 ## Mobile
@@ -133,15 +133,15 @@ Estado obtenido mediante consultas de lectura durante esta fase:
 | Elemento | Estado | Evidencia |
 | --- | --- | --- |
 | Repositorio local | **VERIFICADO** | Git está inicializado en la raíz. |
-| Rama inicial | **VERIFICADO** | `git branch --show-current` devuelve `main`. |
-| Commits | **VERIFICADO** | `HEAD` todavía no resuelve; no existen commits. |
+| Rama actual | **VERIFICADO** | `git branch --show-current` devuelve `main`. |
+| Commits | **VERIFICADO** | `HEAD` resuelve correctamente y existe un primer commit local que establece una línea base histórica. |
 | Ramas adicionales | **VERIFICADO** | No existen referencias locales adicionales. |
 | Remoto | **VERIFICADO** | `git remote -v` no devuelve remotos. |
 | `origin` | **VERIFICADO** | No está configurado. |
 | Staging | **VERIFICADO** | `git diff --cached --name-only` no devuelve archivos. |
-| Archivos candidatos | **VERIFICADO** | La línea base completa continúa como contenido no rastreado. |
+| Working tree | **VERIFICADO** | `git status` confirma que está limpio, sin cambios versionables pendientes ni archivos no rastreados. |
 
-Esta sección debe actualizarse cuando exista el primer commit, se configure un remoto o cambie el flujo real de colaboración.
+Esta sección debe actualizarse cuando cambie el historial local, se configure un remoto o cambie el flujo real de colaboración.
 
 ## Documentación disponible
 
@@ -223,7 +223,7 @@ La propuesta contempla ramas temporales por tarea, Pull Requests y revisión por
 - `com.example.viex` es un identificador provisional de plantilla; requiere una decisión antes de una distribución definitiva, pero no bloquea la documentación de la línea base.
 - La configuración `release` todavía usa firma debug; no representa una configuración final de publicación.
 - Existe una verificación reproducible reciente de análisis, pruebas y compilación APK debug; `flutter run` no fue reproducido porque no había un destino Android disponible.
-- Al no existir commits, Git todavía no proporciona una línea base histórica contra la cual comparar cambios.
+- El primer commit proporciona una línea base histórica local; mientras no exista un remoto, ese historial permanece únicamente en este repositorio local.
 - La documentación que menciona un remoto deberá actualizarse cuando se configure el repositorio oficial.
 - La presencia de dependencias preparadas puede confundirse con funcionalidad implementada si no se conserva la clasificación de este documento.
 
@@ -235,7 +235,7 @@ Actualizar este documento cuando cambie el estado técnico real, por ejemplo cua
 
 - Una funcionalidad pase de planificada a implementada y exista evidencia verificable.
 - Se agregue o configure una integración.
-- Se cree el primer commit o se configure el remoto oficial.
+- Cambie el historial local o se configure el remoto oficial.
 - Cambie una decisión técnica confirmada.
 - Cambie la arquitectura académica mediante una decisión aprobada.
 - Cambie la línea base de herramientas.

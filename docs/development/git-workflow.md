@@ -11,9 +11,10 @@ Los comandos son ejemplos para ejecutar manualmente después de revisar el estad
 El estado verificado durante la preparación de esta guía es:
 
 - Git está inicializado en la raíz de `Viex/`.
-- La rama inicial es `main`.
-- Todavía no existen commits.
+- La rama actual es `main`.
+- Existe un primer commit local que establece la línea base inicial.
 - El staging está vacío.
+- El working tree está limpio.
 - No existen ramas adicionales.
 - No existe un remoto configurado.
 - El nombre `origin` todavía no está configurado.
