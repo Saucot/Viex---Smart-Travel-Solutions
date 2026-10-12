@@ -27,10 +27,10 @@ Una dependencia instalada no demuestra una integración funcional. Una carpeta e
 | --- | --- | --- |
 | Proyecto Flutter en `Mobile/` | **VERIFICADO** | Existe un proyecto Flutter de tipo aplicación con plataforma Android. |
 | Aplicación móvil | **VERIFICADO** | `lib/main.dart` configura Mapbox mediante un token público proporcionado localmente e inicia `MapView`. |
-| Arquitectura académica | **PREPARADO** | `views/` contiene la vista técnica `map_view.dart`; `models/`, `controllers/` y `services/` continúan sin implementación propia y conservan únicamente `.gitkeep`. |
+| Arquitectura académica | **VERIFICADO / PREPARADO** | `models/` contiene modelos provisionales de actividad y ubicación; `views/` contiene `map_view.dart`; `controllers/` y `services/` continúan sin implementación propia. |
 | Navegación | **PREPARADO** | `go_router` 18.0.1 está declarado y resuelto; no se utiliza en el código actual. |
 | Consumo HTTP | **PREPARADO** | `http` 1.6.0 está declarado y resuelto; no existe una integración de API en el código actual. |
-| Funcionalidades propias de VIEX | **PLANIFICADO** | La vista técnica de Mapbox no constituye todavía un diseño final ni un flujo funcional completo de VIEX. |
+| Funcionalidades propias de VIEX | **VERIFICADO / PLANIFICADO** | Existe parsing provisional local y creación de marcadores de prueba; no existe todavía un itinerario funcional completo ni un diseño final. |
 | Integraciones externas | **VERIFICADO / PLANIFICADO** | La integración base de Mapbox está implementada y verificada; Supabase, Gemini y Stripe continúan sin implementación verificable actual. |
 | Portal web B2B | **PLANIFICADO** | No existe un módulo Next.js/Tailwind versionado en el repositorio actual. |
 | Entorno técnico de referencia | **VERIFICADO** | Las versiones de Flutter, Dart y Git se consultaron durante esta revisión; la cadena Android está documentada y configurada para la línea base indicada. |
@@ -44,8 +44,9 @@ Estado verificable de `Mobile/`:
 - Es un proyecto Flutter de tipo aplicación.
 - La configuración y los archivos de plataforma presentes están orientados a Android.
 - `lib/main.dart` valida el token público recibido mediante `String.fromEnvironment('ACCESS_TOKEN')`, configura Mapbox e inicia `MapView`.
-- `lib/views/map_view.dart` contiene una vista técnica mínima basada en `MapWidget`.
-- `test/widget_test.dart` comprueba únicamente que `MapView` es un widget de Flutter; no utiliza tokens ni prueba la carga de cartografía por red.
+- `lib/views/map_view.dart` contiene una vista técnica basada en `MapWidget` y crea anotaciones de punto para dos actividades locales identificadas como datos técnicos de prueba.
+- `lib/models/activity.dart` y `activity_location.dart` aíslan el parsing del contrato JSON provisional y validan los rangos básicos de coordenadas.
+- Las pruebas cubren el parsing provisional, tipos numéricos, rangos geográficos, datos esenciales ausentes y la estructura de `MapView`; no utilizan tokens ni red.
 - La pantalla final de mapa y los flujos funcionales completos de VIEX todavía no están definidos en código.
 - No se encontraron usos de `go_router` ni de `package:http` bajo `lib/` o `test/`.
 
@@ -66,7 +67,7 @@ lib/
 
 | Elemento | Estado | Evidencia |
 | --- | --- | --- |
-| `models/` | **PREPARADO** | La carpeta no contiene implementación propia; conserva únicamente `.gitkeep` para preservarse en Git. |
+| `models/` | **VERIFICADO** | Contiene `Activity` y `ActivityLocation` para el parsing provisional y la validación básica de coordenadas. |
 | `views/` | **VERIFICADO** | Contiene `map_view.dart`, la vista técnica mínima de Mapbox, además del archivo `.gitkeep` previamente utilizado para preservar la carpeta. |
 | `controllers/` | **PREPARADO** | La carpeta no contiene implementación propia; conserva únicamente `.gitkeep` para preservarse en Git. |
 | `services/` | **PREPARADO** | La carpeta no contiene implementación propia; conserva únicamente `.gitkeep` para preservarse en Git. |
@@ -99,10 +100,12 @@ La revisión del código, la configuración y la evidencia de ejecución permite
 | Supabase | **PLANIFICADO** | Aparece en el alcance general; no existe evidencia verificable en el repositorio de una integración. |
 | Gemini | **PLANIFICADO** | Aparece en el alcance general; no existe evidencia verificable en el repositorio de una integración. |
 | Mapbox base | **VERIFICADO** | `MapWidget` está integrado con `mapbox_maps_flutter` 2.26.0. En un emulador Pixel 7 con Android 16 / API 36 se verificaron inicio, cartografía cargada, pan, zoom y estabilidad sin cierre inmediato. |
+| Parsing provisional de actividades | **VERIFICADO** | Los modelos interpretan localmente el ejemplo disponible y concentran el acceso a sus claves. El formato continúa pendiente de confirmación final por Backend. |
+| Marcadores de actividades | **VERIFICADO** | **PASS MANUAL (2026-10-09):** el usuario observó `Punto técnico A` y `Punto técnico B` sobre cartografía real en Android 16 / API 36. |
 | Stripe | **PLANIFICADO** | Aparece en el alcance general; no existe evidencia verificable en el repositorio de pagos integrados. |
 | Autenticación | **PLANIFICADO** | No existe evidencia verificable en el código actual de un flujo de autenticación. |
 | GPS y geofencing | **PLANIFICADO** | No existe evidencia verificable en el código actual de acceso GPS o geofencing. |
-| Itinerarios | **PLANIFICADO** | No existe evidencia verificable en el código actual de generación o gestión de itinerarios. |
+| Itinerarios funcionales | **PLANIFICADO** | El parsing local y los puntos de prueba no implementan generación, gestión, rutas ni conexión con Backend. |
 | Presupuesto | **PLANIFICADO** | No existe evidencia verificable en el código actual de control u optimización de presupuesto. |
 | Misiones | **PLANIFICADO** | No existe evidencia verificable en el código actual de misiones. |
 | Cupones QR | **PLANIFICADO** | No existe evidencia verificable en el código actual de cupones o lectura QR. |
@@ -170,23 +173,24 @@ La documentación académica completa, evidencias de sprint, minutas y materiale
 
 ### Estado del código actual
 
-La inspección de archivos confirma la configuración base de Mapbox, la vista técnica `MapView`, su prueba estructural y las dependencias declaradas. `models/`, `controllers/` y `services/` conservan únicamente `.gitkeep`; `views/` ya contiene implementación. Esta es evidencia estática actual.
+La inspección de archivos confirma los modelos provisionales, la validación de coordenadas, dos actividades locales de prueba y la creación de anotaciones en `MapView`. `controllers/` y `services/` conservan únicamente `.gitkeep`; `models/` y `views/` ya contienen implementación. Esta es evidencia estática actual.
 
 ### Evidencia de ejecución actual
 
-Fecha de verificación documentada: `2026-10-08`.
+Fecha de verificación documentada: `2026-10-09`.
 
 | Comprobación | Resultado | Evidencia |
 | --- | --- | --- |
 | `flutter pub get` | **PASS** | Finalizó con exit code 0 y resolvió `mapbox_maps_flutter` 2.26.0. |
 | `flutter analyze` | **PASS** | Finalizó con exit code 0 y reportó `No issues found`. |
-| `flutter test` | **PASS** | Finalizó con exit code 0; la prueba disponible fue superada. |
+| `flutter test` | **PASS** | Finalizó con exit code 0; las siete pruebas disponibles fueron superadas. |
 | `flutter build apk --debug` | **PASS** | Finalizó con exit code 0 y generó `app-debug.apk`. |
 | Harness local | **NO EJECUTADO EN ESTA FASE** | Las mismas cuatro comprobaciones se ejecutaron individualmente desde `Mobile/`. |
-| `flutter run` | **PASS MANUAL** | El usuario verificó la integración en un emulador Pixel 7 con Android 16 / API 36 usando un token público proporcionado localmente. |
+| `flutter run` | **PASS MANUAL** | El 2026-10-09 el usuario inició la aplicación en Android 16 / API 36 usando un token público proporcionado localmente. |
 | Mapbox visual | **PASS MANUAL** | `MapWidget` mostró cartografía real; pan y zoom funcionaron y la aplicación permaneció abierta. |
+| Marcadores provisionales en Android | **PASS MANUAL** | El 2026-10-09 el usuario confirmó visualmente `Punto técnico A` y `Punto técnico B` sobre cartografía real en Android 16 / API 36. |
 
-La verificación confirma únicamente la integración técnica base de Mapbox. No demuestra que existan itinerarios, GPS, geofencing, una pantalla final de mapa u otros flujos funcionales completos de VIEX.
+El análisis, las siete pruebas y la compilación verifican el parsing provisional y la construcción técnica de las anotaciones. De forma separada, la ejecución manual del 2026-10-09 verifica visualmente los dos marcadores provisionales. Esta evidencia no demuestra que existan itinerarios completos, rutas, GPS, geofencing, integración Supabase-Mobile o una pantalla final de mapa.
 
 ## Decisiones confirmadas
 
@@ -227,14 +231,16 @@ No se realiza desarrollo ordinario directamente sobre `main`, no se mantienen ra
 | Reglas Git adicionales | Cualquier nuevo prefijo o requisito adicional requiere una decisión posterior. |
 | Identidad Android definitiva | `namespace` y `applicationId` continúan como `com.example.viex`, acompañados por un comentario de plantilla que solicita definir un identificador propio. |
 | Firma release | La configuración `release` utiliza actualmente la firma debug y contiene un pendiente generado por Flutter. |
-| Contratos de APIs futuras | No existen contratos versionados y verificables en el repositorio. |
-| Detalles de integraciones planificadas | No hay suficiente base para definir configuración, contratos, modelos o flujos de Supabase, Gemini, Stripe y demás capacidades futuras. En Mapbox siguen pendientes los itinerarios, GPS, geofencing y el diseño final de la pantalla. |
+| Contratos de APIs futuras | Existe un ejemplo JSON provisional para actividades, pero no un contrato definitivo confirmado por Backend. |
+| Detalles de integraciones planificadas | No hay suficiente base para definir configuración, contratos o flujos de Supabase, Gemini, Stripe y demás capacidades futuras. En Mapbox siguen pendientes los itinerarios completos, rutas, GPS, geofencing y el diseño final de la pantalla. |
 
 ## Riesgos y observaciones
 
 - `com.example.viex` es un identificador provisional de plantilla; requiere una decisión antes de una distribución definitiva, pero no bloquea la documentación de la línea base.
 - La configuración `release` todavía usa firma debug; no representa una configuración final de publicación.
 - Existe una verificación reproducible reciente de análisis, pruebas y compilación APK debug. La ejecución visual de Mapbox fue verificada manualmente en un emulador Android.
+- El parsing usa nombres de campos provisionales proporcionados como ejemplo; una confirmación posterior de Backend puede requerir modificar los modelos y las pruebas.
+- Los marcadores provisionales fueron observados manualmente el 2026-10-09; esta evidencia no convierte el ejemplo JSON en contrato definitivo ni valida rutas o integraciones de Backend.
 - La ejecución mostró advertencias relacionadas con el Kotlin Gradle Plugin clásico, `ClassNotFoundException` de clases `com.mapbox.common` y widgets AppCompat de Mapbox. No produjeron un cierre y deben reevaluarse si se actualiza Flutter, AGP o Mapbox.
 - La documentación deberá actualizarse si cambia la URL oficial, el tracking o el estado de sincronización del repositorio.
 - La presencia de dependencias preparadas puede confundirse con funcionalidad implementada si no se conserva la clasificación de este documento.
