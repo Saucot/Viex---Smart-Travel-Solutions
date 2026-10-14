@@ -93,7 +93,7 @@ Las altas y modificaciones de `comercios` permanecen en backend. Si el equipo ne
 
 - El entrypoint versionado es `supabase/functions/generar-itinerarios/index.ts`.
 - `supabase/config.toml` declara `[functions.generar-itinerarios]` con `verify_jwt = true`.
-- La función se desplegó correctamente y aparece como `ACTIVE`.
+- La función se desplegó correctamente y aparece como `ACTIVE`. El commit `969a80f` corrigió un error de tipado detectado por Deno en la validación de días; ese commit todavía debe desplegarse en Supabase después de renovar la sesión del CLI.
 - El archivo `validation_test.ts` contiene pruebas unitarias de la validación de JSON.
 
 Los avisos del editor sobre `Deno`, `req` o imports `npm:` son de configuración del lenguaje en VS Code; no indican un fallo del despliegue remoto.
@@ -144,7 +144,7 @@ El remoto conserva una cuenta de prueba de comercio sin fila en `usuarios`. Si e
 - Ejecutar `validation_test.ts` con Deno o en CI; el equipo local no tiene Deno y el daemon de Docker no estuvo disponible durante esta auditoría.
 - Guardar los códigos HTTP y resultados sin incluir tokens.
 
-Para hacer reproducible la validación, `.github/workflows/supabase-validation.yml` ejecuta `validation_test.ts` en GitHub Actions cuando cambian las funciones, migraciones o la configuración de Supabase. La primera ejecución de ese workflow debe revisarse desde la pestaña **Actions** del repositorio.
+Para hacer reproducible la validación, `.github/workflows/supabase-validation.yml` ejecuta `validation_test.ts` en GitHub Actions cuando cambian las funciones, migraciones o la configuración de Supabase. La prueba local ejecutada con Deno 2.9.7 pasó: **5 pruebas, 0 fallos**. La primera ejecución del workflow debe revisarse desde la pestaña **Actions** del repositorio.
 
 ## 8. Seguridad del proyecto
 
