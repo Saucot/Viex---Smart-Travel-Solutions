@@ -184,9 +184,9 @@ La declaración de estas dependencias no define rutas, clientes, endpoints, cont
 | --- | --- | --- |
 | Aplicación Flutter | **EXISTENTE**; línea base **IMPLEMENTADA**. | `Mobile/` es el único módulo de aplicación versionado. |
 | Portal web B2B | **PLANIFICADO**. | Se contemplan Next.js y Tailwind CSS; no existe un módulo web. |
-| Supabase | **PLANIFICADO**. | Se contempla como backend/BaaS con PostgreSQL, Auth y Storage; no existe integración ni estructura versionada. |
-| Gemini | **PLANIFICADO**. | Se contempla para funciones relacionadas con IA; su integración está pendiente de definir. |
-| Mapbox | **PLANIFICADO**. | Se contempla para mapas y rutas; su integración está pendiente de definir. |
+| Supabase | **PREPARADO**. | El repositorio contiene configuración, migraciones y la Edge Function `generar-itinerarios`; la aplicación remota y sus pruebas de seguridad todavía requieren verificación. |
+| Gemini | **PREPARADO**. | `generar-itinerarios` consulta Gemini y valida el contrato JSON; faltan pruebas remotas reproducibles y decisiones operativas finales. |
+| Mapbox | **EXISTENTE**; línea base **IMPLEMENTADA**. | Mobile contiene la integración base de Mapbox; el contrato de coordenadas para itinerarios todavía es una propuesta. |
 | Stripe | **PLANIFICADO**. | Se contempla en modo de pruebas; su ubicación y flujo están pendientes de definir. |
 | Itinerarios, presupuesto, misiones, GPS, geofencing y cupones QR | **PLANIFICADO**. | No hay suficiente base para definir su estructura o implementación. |
 
@@ -198,17 +198,17 @@ Permanecen **PENDIENTES DE DEFINIR** el nombre de carpeta, la estructura interna
 
 ### Supabase y backend
 
-Supabase está **PLANIFICADO** como backend/BaaS con PostgreSQL, Auth y Storage. Esto no implica que VIEX necesite una carpeta tradicional `Backend/` ni que exista una arquitectura backend propia.
+Supabase está **PREPARADO** como backend/BaaS con PostgreSQL, Auth y Storage. Esto no implica que VIEX necesite una carpeta tradicional `Backend/` ni que exista una arquitectura backend propia.
 
-Permanecen **PENDIENTES DE DEFINIR** el esquema de datos, migraciones, seeds, políticas RLS, funciones, configuración versionable, contratos y organización física dentro del repositorio. Si en el futuro se versionan artefactos relacionados con Supabase, su existencia, nombre y contenido deberán responder al flujo técnico que se apruebe.
+El repositorio ya contiene el esquema base, migraciones, seed explícito, políticas RLS propuestas, configuración y la Edge Function. Permanecen pendientes la aplicación remota, la reconciliación del historial de migraciones, las pruebas y la confirmación del contrato de acceso.
 
 ### Gemini
 
-Gemini está **PLANIFICADO** para funciones relacionadas con inteligencia artificial. No existe una integración, carpeta dedicada, modelo, prompt ni contrato de respuesta versionado. La ubicación de esos elementos se definirá cuando exista una integración técnica suficientemente especificada.
+Gemini está **PREPARADO** para funciones relacionadas con inteligencia artificial. La Edge Function, el modelo, el prompt y el contrato JSON están versionados dentro de la integración de Supabase. Las pruebas remotas y la operación definitiva siguen pendientes.
 
 ### Mapbox
 
-Mapbox está **PLANIFICADO** para mapas y rutas. No existe una carpeta raíz, SDK, token, estilo, capa ni flujo de rutas configurado. Cuando se implemente, deberá ubicarse dentro del componente que realmente consuma la integración y respetar la arquitectura vigente.
+Mapbox tiene una **línea base implementada** en Mobile para mapas. La resolución de coordenadas de actividades, rutas, GPS y geofencing continúa fuera del alcance implementado y requiere un contrato posterior.
 
 ### Stripe
 
