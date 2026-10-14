@@ -93,10 +93,20 @@ export function validateGeneratedItinerary(
   const dayNumbers = new Set<number>();
 
   for (const day of dias) {
-    if (!isRecord(day) || !Number.isInteger(day.dia) || day.dia < 1 || dayNumbers.has(day.dia)) {
+    if (!isRecord(day)) {
       return { ok: false, reason: "Los días no son válidos o están repetidos" };
     }
-    dayNumbers.add(day.dia);
+
+    const dayNumber = day.dia;
+    if (
+      typeof dayNumber !== "number" ||
+      !Number.isInteger(dayNumber) ||
+      dayNumber < 1 ||
+      dayNumbers.has(dayNumber)
+    ) {
+      return { ok: false, reason: "Los días no son válidos o están repetidos" };
+    }
+    dayNumbers.add(dayNumber);
 
     if (!Array.isArray(day.actividades)) {
       return { ok: false, reason: "Un día no contiene una lista de actividades" };
