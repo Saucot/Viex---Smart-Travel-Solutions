@@ -9,7 +9,121 @@ function jsonResponse(body: Record<string, unknown>, status: number) {
   });
 }
 
-Deno.serve(async (req) => {
+type GeneratedItinerary = {
+  destino: string;
+  presupuesto_maximo: number;
+  dias: Array<{
+    dia: number;
+    actividades: Array<{
+      nombre: string;
+      categoria: string;
+      costo_estimado: number;
+      descripcion: string;
+      ubicacion: {
+        nombre_lugar: string;
+        direccion: string;
+      };
+    }>;
+  }>;
+  costo_total_estimado: number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizedText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+export function validateGeneratedItinerary(
+  value: unknown,
+  sourceItinerary: Record<string, any>,
+): { ok: true; value: GeneratedItinerary } | { ok: false; reason: string } {
+  if (!isRecord(value)) {
+    return { ok: false, reason: "La respuesta no es un objeto" };
+  }
+
+  const { destino, presupuesto_maximo, dias, costo_total_estimado } = value;
+
+  if (
+    typeof destino !== "string" ||
+    !destino.trim() ||
+    typeof presupuesto_maximo !== "number" ||
+    !Number.isFinite(presupuesto_maximo) ||
+    presupuesto_maximo < 0 ||
+    !Array.isArray(dias) ||
+    typeof costo_total_estimado !== "number" ||
+    !Number.isFinite(costo_total_estimado) ||
+    costo_total_estimado < 0
+  ) {
+    return { ok: false, reason: "Faltan campos principales o tienen un tipo inválido" };
+  }
+
+  const requestedBudget = Number(sourceItinerary.presupuesto ?? 0);
+  if (presupuesto_maximo > requestedBudget || costo_total_estimado > requestedBudget) {
+    return { ok: false, reason: "El itinerario excede el presupuesto solicitado" };
+  }
+
+  if (normalizedText(destino) !== normalizedText(String(sourceItinerary.destino))) {
+    return { ok: false, reason: "El destino no coincide con el itinerario solicitado" };
+  }
+
+  let activityCostTotal = 0;
+  const dayNumbers = new Set<number>();
+
+  for (const day of dias) {
+    if (!isRecord(day) || !Number.isInteger(day.dia) || day.dia < 1 || dayNumbers.has(day.dia)) {
+      return { ok: false, reason: "Los días no son válidos o están repetidos" };
+    }
+    dayNumbers.add(day.dia);
+
+    if (!Array.isArray(day.actividades)) {
+      return { ok: false, reason: "Un día no contiene una lista de actividades" };
+    }
+
+    for (const activity of day.actividades) {
+      if (!isRecord(activity)) {
+        return { ok: false, reason: "Una actividad no es un objeto válido" };
+      }
+
+      const location = activity.ubicacion;
+      if (
+        typeof activity.nombre !== "string" ||
+        !activity.nombre.trim() ||
+        typeof activity.categoria !== "string" ||
+        typeof activity.descripcion !== "string" ||
+        typeof activity.costo_estimado !== "number" ||
+        !Number.isFinite(activity.costo_estimado) ||
+        activity.costo_estimado < 0 ||
+        !isRecord(location) ||
+        typeof location.nombre_lugar !== "string" ||
+        !location.nombre_lugar.trim() ||
+        typeof location.direccion !== "string" ||
+        !location.direccion.trim()
+      ) {
+        return { ok: false, reason: "Una actividad no cumple el contrato JSON" };
+      }
+
+      activityCostTotal += activity.costo_estimado;
+    }
+  }
+
+  if (Math.abs(activityCostTotal - costo_total_estimado) > 0.01) {
+    return { ok: false, reason: "El costo total no coincide con las actividades" };
+  }
+
+  return {
+    ok: true,
+    value: value as unknown as GeneratedItinerary,
+  };
+}
+
+export async function handler(req: Request) {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Método no permitido" }, 405);
   }
@@ -238,6 +352,13 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
       return jsonResponse({ error: "La respuesta de IA no contiene JSON válido" }, 502);
     }
 
+    const validation = validateGeneratedItinerary(itinerarioGenerado, itinerario);
+    if (!validation.ok) {
+      console.error("Itinerario generado rechazado", validation.reason);
+      return jsonResponse({ error: "La respuesta de IA no cumple el contrato esperado" }, 502);
+    }
+    itinerarioGenerado = validation.value;
+
     const { error: errorUpdate } = await supabase
       .from("itinerarios")
       .update({
@@ -262,4 +383,8 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
     console.error("Error interno de generar-itinerarios", error);
     return jsonResponse({ error: "Error interno" }, 500);
   }
-});
+}
+
+if (import.meta.main) {
+  Deno.serve(handler);
+}
