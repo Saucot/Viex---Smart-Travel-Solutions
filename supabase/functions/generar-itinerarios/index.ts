@@ -128,6 +128,8 @@ export async function handler(req: Request) {
     return jsonResponse({ error: "Método no permitido" }, 405);
   }
 
+  let resetGenerationState: (() => Promise<void>) | undefined;
+
   try {
     const authorization = req.headers.get("Authorization");
     const bearerToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -197,6 +199,46 @@ export async function handler(req: Request) {
     if (errorConsulta || !itinerario) {
       return jsonResponse({ error: "Itinerario no encontrado" }, 404);
     }
+
+    const previousStatus =
+      typeof itinerario.estado === "string" ? itinerario.estado : "planeado";
+
+    const { data: generationClaim, error: claimError } = await supabase
+      .from("itinerarios")
+      .update({ estado: "generando" })
+      .eq("id", itinerario_id)
+      .eq("usuario_id", perfil.id)
+      .neq("estado", "generando")
+      .select("id")
+      .maybeSingle();
+
+    if (claimError) {
+      console.error("No se pudo reservar el itinerario para generación", claimError);
+      return jsonResponse({ error: "No se pudo iniciar la generación" }, 500);
+    }
+
+    if (!generationClaim) {
+      return jsonResponse(
+        { error: "Ya existe una generación en curso para este itinerario" },
+        409,
+      );
+    }
+
+    let generationClaimed = true;
+    resetGenerationState = async () => {
+      if (!generationClaimed) return;
+
+      const { error: resetError } = await supabase
+        .from("itinerarios")
+        .update({ estado: previousStatus })
+        .eq("id", itinerario_id)
+        .eq("estado", "generando");
+
+      if (resetError) {
+        console.error("No se pudo restaurar el estado del itinerario", resetError);
+      }
+      generationClaimed = false;
+    };
 
     const prompt = `
 Genera un itinerario turístico para ${itinerario.destino}.
@@ -330,6 +372,7 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
         status: respuestaGemini.status,
         response: geminiJson,
       });
+      await resetGenerationState();
       return jsonResponse({ error: "Error al consultar el proveedor de IA" }, 502);
     }
 
@@ -341,6 +384,7 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
 
     if (!textoJson) {
       console.error("Gemini no devolvió contenido JSON", geminiJson);
+      await resetGenerationState();
       return jsonResponse({ error: "La respuesta de IA no contiene un itinerario válido" }, 502);
     }
 
@@ -349,12 +393,14 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
       itinerarioGenerado = JSON.parse(textoJson);
     } catch (error) {
       console.error("Gemini devolvió JSON inválido", error);
+      await resetGenerationState();
       return jsonResponse({ error: "La respuesta de IA no contiene JSON válido" }, 502);
     }
 
     const validation = validateGeneratedItinerary(itinerarioGenerado, itinerario);
     if (!validation.ok) {
       console.error("Itinerario generado rechazado", validation.reason);
+      await resetGenerationState();
       return jsonResponse({ error: "La respuesta de IA no cumple el contrato esperado" }, 502);
     }
     itinerarioGenerado = validation.value;
@@ -371,8 +417,11 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
 
     if (errorUpdate) {
       console.error("No se pudo guardar el itinerario generado", errorUpdate);
+      await resetGenerationState();
       return jsonResponse({ error: "No se pudo guardar el itinerario generado" }, 500);
     }
+
+    generationClaimed = false;
 
     return jsonResponse({
         mensaje: "Itinerario generado y guardado correctamente",
@@ -381,6 +430,7 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
       }, 200);
   } catch (error) {
     console.error("Error interno de generar-itinerarios", error);
+    await resetGenerationState?.();
     return jsonResponse({ error: "Error interno" }, 500);
   }
 }
