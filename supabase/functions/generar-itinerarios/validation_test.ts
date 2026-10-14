@@ -7,6 +7,8 @@ function assert(condition: boolean, message: string) {
 const sourceItinerary = {
   destino: "Torreón",
   presupuesto: 1500,
+  fecha_inicio: "2026-10-20",
+  fecha_fin: "2026-10-20",
 };
 
 const validGeneratedItinerary = {
@@ -59,4 +61,18 @@ Deno.test("rechaza un costo total que no coincide con las actividades", () => {
     sourceItinerary,
   );
   assert(!result.ok, "Se aceptó un total inconsistente");
+});
+
+Deno.test("rechaza una cantidad de días que no coincide con las fechas", () => {
+  const result = validateGeneratedItinerary(
+    {
+      ...validGeneratedItinerary,
+      dias: [
+        ...validGeneratedItinerary.dias,
+        { dia: 2, actividades: [] },
+      ],
+    },
+    sourceItinerary,
+  );
+  assert(!result.ok, "Se aceptó una cantidad de días incorrecta");
 });

@@ -73,6 +73,22 @@ export function validateGeneratedItinerary(
     return { ok: false, reason: "El destino no coincide con el itinerario solicitado" };
   }
 
+  const startDate = sourceItinerary.fecha_inicio
+    ? new Date(`${sourceItinerary.fecha_inicio}T00:00:00Z`)
+    : undefined;
+  const endDate = sourceItinerary.fecha_fin
+    ? new Date(`${sourceItinerary.fecha_fin}T00:00:00Z`)
+    : undefined;
+
+  if (startDate && endDate && !Number.isNaN(startDate.valueOf()) && !Number.isNaN(endDate.valueOf())) {
+    const expectedDayCount =
+      Math.floor((endDate.valueOf() - startDate.valueOf()) / 86_400_000) + 1;
+
+    if (expectedDayCount < 1 || dias.length !== expectedDayCount) {
+      return { ok: false, reason: "La cantidad de días no coincide con las fechas" };
+    }
+  }
+
   let activityCostTotal = 0;
   const dayNumbers = new Set<number>();
 
