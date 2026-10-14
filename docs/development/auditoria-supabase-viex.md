@@ -112,7 +112,7 @@ La función también distingue errores del proveedor, errores de validación y e
 
 El backend entrega a Gemini nombre y dirección del lugar, pero no inventa coordenadas. La propuesta documentada es que Mobile geocodifique con Mapbox y complete `latitud`/`longitud`.
 
-La decisión pendiente es hacer que el modelo de Mobile acepte coordenadas nulas mientras termina la geocodificación, o trasladar la geocodificación al backend. Se recomienda la primera opción porque mantiene Gemini independiente de Mapbox y evita guardar coordenadas inventadas. Esta modificación debe hacerse en una rama de Mobile y revisarse con el responsable de esa parte.
+La opción recomendada ya está implementada en la rama separada `fix/mobile-coordinate-contract` (commit `708aceb`), basada en `origin/main`: el modelo acepta coordenadas nulas o ausentes y `MapView` solo crea marcadores cuando ambas son válidas. La rama incluye pruebas para coordenadas pendientes y debe revisarse e integrarse por el responsable de Mobile. Flutter no está instalado en este entorno, por lo que esas pruebas aún no se ejecutaron aquí.
 
 ## 6. Migraciones, perfiles y seeds
 
