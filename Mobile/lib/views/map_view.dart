@@ -53,7 +53,7 @@ class _MapViewState extends State<MapView> {
           final location = activity.ubicacion;
           return PointAnnotationOptions(
             geometry: Point(
-              coordinates: Position(location.longitud, location.latitud),
+              coordinates: Position(location.longitud!, location.latitud!),
             ),
             textField: activity.nombre,
             textColor: Colors.deepPurple.toARGB32(),

@@ -99,9 +99,9 @@ La presencia de una dependencia no demuestra que la funcionalidad correspondient
 
 ## Parsing provisional y marcadores de prueba
 
-`Activity.fromJson` y `ActivityLocation.fromJson` interpretan localmente el ejemplo de actividad disponible. Los nombres de los campos JSON son provisionales y permanecen pendientes de confirmación final por Backend; no constituyen todavía un contrato definitivo.
+`Activity.fromJson` y `ActivityLocation.fromJson` interpretan localmente el ejemplo de actividad disponible. Los nombres de los campos JSON son provisionales y permanecen pendientes de confirmación final por Backend; no constituyen todavía un contrato definitivo. El backend puede entregar `nombre_lugar` y `direccion` antes de que Mobile termine la geocodificación, por lo que `latitud` y `longitud` son opcionales durante esa fase.
 
-`MapView` utiliza dos actividades locales identificadas expresamente como puntos técnicos de prueba. Solo las ubicaciones dentro de los rangos de latitud `[-90, 90]` y longitud `[-180, 180]` se convierten en `PointAnnotation`. Mapbox recibe las coordenadas en orden longitud, latitud. Las anotaciones usan texto y halo del SDK, sin assets nuevos.
+`MapView` utiliza dos actividades locales identificadas expresamente como puntos técnicos de prueba. Solo las ubicaciones con coordenadas presentes y dentro de los rangos de latitud `[-90, 90]` y longitud `[-180, 180]` se convierten en `PointAnnotation`; una actividad sin coordenadas permanece parseable mientras Mapbox resuelve el lugar. Mapbox recibe las coordenadas en orden longitud, latitud. Las anotaciones usan texto y halo del SDK, sin assets nuevos.
 
 Esta fase no conecta Supabase, Gemini ni una Edge Function y no implementa rutas entre actividades. El análisis, las siete pruebas y la compilación APK debug están verificados. De forma separada, el usuario ejecutó la aplicación el 2026-10-09 con un token público local y confirmó cartografía real, `Punto técnico A` y `Punto técnico B` en Android 16 / API 36.
 
@@ -133,7 +133,7 @@ Ejecutar desde la carpeta `Mobile/`:
 flutter test
 ```
 
-Las pruebas comprueban el ejemplo JSON provisional, la conversión segura de números, los rangos de coordenadas, el rechazo de datos esenciales ausentes y la estructura de `MapView`. Estas pruebas no demuestran carga visual por red; esa evidencia corresponde a la verificación manual realizada por el usuario el 2026-10-09.
+Las pruebas comprueban el ejemplo JSON provisional, la conversión segura de números, los rangos de coordenadas, la aceptación temporal de coordenadas ausentes, el rechazo de tipos inválidos y la estructura de `MapView`. Estas pruebas no demuestran carga visual por red; esa evidencia corresponde a la verificación manual realizada por el usuario el 2026-10-09.
 
 ## Dispositivos y emuladores
 

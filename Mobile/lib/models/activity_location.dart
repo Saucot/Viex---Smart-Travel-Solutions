@@ -8,23 +8,29 @@ class ActivityLocation {
 
   final String nombreLugar;
   final String direccion;
-  final double latitud;
-  final double longitud;
+  /// Coordinates are optional while Mobile is resolving the place with Mapbox.
+  final double? latitud;
+  final double? longitud;
 
-  bool get hasValidCoordinates =>
-      latitud.isFinite &&
-      longitud.isFinite &&
-      latitud >= -90 &&
-      latitud <= 90 &&
-      longitud >= -180 &&
-      longitud <= 180;
+  bool get hasValidCoordinates {
+    final lat = latitud;
+    final lon = longitud;
+    return lat != null &&
+        lon != null &&
+        lat.isFinite &&
+        lon.isFinite &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lon >= -180 &&
+        lon <= 180;
+  }
 
   factory ActivityLocation.fromJson(Map<String, dynamic> json) {
     return ActivityLocation(
       nombreLugar: _readRequiredString(json, 'nombre_lugar'),
       direccion: _readRequiredString(json, 'direccion'),
-      latitud: _readRequiredNumber(json, 'latitud'),
-      longitud: _readRequiredNumber(json, 'longitud'),
+      latitud: _readOptionalNumber(json, 'latitud'),
+      longitud: _readOptionalNumber(json, 'longitud'),
     );
   }
 
@@ -36,8 +42,11 @@ class ActivityLocation {
     return value;
   }
 
-  static double _readRequiredNumber(Map<String, dynamic> json, String key) {
+  static double? _readOptionalNumber(Map<String, dynamic> json, String key) {
     final value = json[key];
+    if (value == null) {
+      return null;
+    }
     if (value is! num) {
       throw FormatException('El campo "$key" debe ser numérico.');
     }

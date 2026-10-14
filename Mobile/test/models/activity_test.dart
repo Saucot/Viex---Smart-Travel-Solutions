@@ -39,4 +39,21 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('parsea una actividad del backend antes de geocodificar', () {
+    final activity = Activity.fromJson({
+      'nombre': 'Museo Arocena',
+      'categoria': 'cultura',
+      'costo_estimado': 30,
+      'descripcion': 'Recorrido por...',
+      'ubicacion': {
+        'nombre_lugar': 'Museo Arocena',
+        'direccion': 'Torreón, Coahuila',
+      },
+    });
+
+    expect(activity.ubicacion.latitud, isNull);
+    expect(activity.ubicacion.longitud, isNull);
+    expect(activity.ubicacion.hasValidCoordinates, isFalse);
+  });
 }

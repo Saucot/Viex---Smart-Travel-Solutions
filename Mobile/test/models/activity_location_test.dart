@@ -40,12 +40,34 @@ void main() {
       expect(location.hasValidCoordinates, isFalse);
     });
 
-    test('rechaza coordenadas esenciales ausentes', () {
+    test('acepta coordenadas ausentes mientras Mapbox resuelve el lugar', () {
+      final location = ActivityLocation.fromJson({
+        'nombre_lugar': 'Punto técnico',
+        'direccion': 'Dato local de prueba',
+      });
+
+      expect(location.latitud, isNull);
+      expect(location.longitud, isNull);
+      expect(location.hasValidCoordinates, isFalse);
+    });
+
+    test('acepta coordenadas explícitamente nulas', () {
+      final location = ActivityLocation.fromJson({
+        'nombre_lugar': 'Punto técnico',
+        'direccion': 'Dato local de prueba',
+        'latitud': null,
+        'longitud': null,
+      });
+
+      expect(location.hasValidCoordinates, isFalse);
+    });
+
+    test('rechaza un tipo inválido cuando una coordenada está presente', () {
       expect(
         () => ActivityLocation.fromJson({
           'nombre_lugar': 'Punto técnico',
           'direccion': 'Dato local de prueba',
-          'longitud': -103,
+          'latitud': '25.0',
         }),
         throwsFormatException,
       );
