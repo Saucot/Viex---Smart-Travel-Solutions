@@ -1,39 +1,87 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-Deno.serve(async (req) => {
-  try {
-    const { itinerario_id } = await req.json();
+const jsonHeaders = { "Content-Type": "application/json" };
 
-    if (!itinerario_id) {
-      return new Response(
-        JSON.stringify({ error: "Falta itinerario_id" }),
-        {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+function jsonResponse(body: Record<string, unknown>, status: number) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: jsonHeaders,
+  });
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Método no permitido" }, 405);
+  }
+
+  try {
+    const authorization = req.headers.get("Authorization");
+    const bearerToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+
+    if (!bearerToken) {
+      return jsonResponse({ error: "Autenticación requerida" }, 401);
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const geminiKey = Deno.env.get("GEMINI_API_KEY")!;
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    const geminiKey = Deno.env.get("GEMINI_API_KEY");
+
+    if (!supabaseUrl || !serviceRoleKey || !supabaseAnonKey || !geminiKey) {
+      console.error("Falta configuración requerida de la Edge Function");
+      return jsonResponse({ error: "Configuración incompleta del servidor" }, 500);
+    }
+
+    const authClient = createClient(supabaseUrl, supabaseAnonKey);
+    const {
+      data: { user },
+      error: authError,
+    } = await authClient.auth.getUser(bearerToken);
+
+    if (authError || !user) {
+      return jsonResponse({ error: "Sesión no válida" }, 401);
+    }
+
+    let requestBody: unknown;
+    try {
+      requestBody = await req.json();
+    } catch {
+      return jsonResponse({ error: "El cuerpo debe ser JSON válido" }, 400);
+    }
+
+    const itinerario_id =
+      typeof requestBody === "object" && requestBody !== null
+        ? (requestBody as { itinerario_id?: unknown }).itinerario_id
+        : undefined;
+
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+    if (typeof itinerario_id !== "string" || !uuidPattern.test(itinerario_id)) {
+      return jsonResponse({ error: "itinerario_id debe ser un UUID válido" }, 400);
+    }
 
     const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+    const { data: perfil, error: perfilError } = await supabase
+      .from("usuarios")
+      .select("id")
+      .eq("auth_id", user.id)
+      .single();
+
+    if (perfilError || !perfil) {
+      return jsonResponse({ error: "Usuario no autorizado" }, 403);
+    }
 
     const { data: itinerario, error: errorConsulta } = await supabase
       .from("itinerarios")
       .select("*")
       .eq("id", itinerario_id)
+      .eq("usuario_id", perfil.id)
       .single();
 
     if (errorConsulta || !itinerario) {
-      return new Response(
-        JSON.stringify({ error: "Itinerario no encontrado" }),
-        {
-          status: 404,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+      return jsonResponse({ error: "Itinerario no encontrado" }, 404);
     }
 
     const prompt = `
@@ -164,16 +212,11 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
     const geminiJson = await respuestaGemini.json();
 
     if (!respuestaGemini.ok) {
-      return new Response(
-        JSON.stringify({
-          error: "Error al consultar Gemini",
-          detalle: geminiJson,
-        }),
-        {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+      console.error("Error al consultar Gemini", {
+        status: respuestaGemini.status,
+        response: geminiJson,
+      });
+      return jsonResponse({ error: "Error al consultar el proveedor de IA" }, 502);
     }
 
     const textoJson =
@@ -183,18 +226,17 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
         ?.text;
 
     if (!textoJson) {
-      return new Response(
-        JSON.stringify({
-          error: "Gemini no devolvió contenido JSON",
-        }),
-        {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+      console.error("Gemini no devolvió contenido JSON", geminiJson);
+      return jsonResponse({ error: "La respuesta de IA no contiene un itinerario válido" }, 502);
     }
 
-    const itinerarioGenerado = JSON.parse(textoJson);
+    let itinerarioGenerado: unknown;
+    try {
+      itinerarioGenerado = JSON.parse(textoJson);
+    } catch (error) {
+      console.error("Gemini devolvió JSON inválido", error);
+      return jsonResponse({ error: "La respuesta de IA no contiene JSON válido" }, 502);
+    }
 
     const { error: errorUpdate } = await supabase
       .from("itinerarios")
@@ -207,39 +249,17 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
       .eq("id", itinerario_id);
 
     if (errorUpdate) {
-      return new Response(
-        JSON.stringify({
-          error: "Gemini respondió, pero no se pudo guardar",
-          detalle: errorUpdate.message,
-        }),
-        {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+      console.error("No se pudo guardar el itinerario generado", errorUpdate);
+      return jsonResponse({ error: "No se pudo guardar el itinerario generado" }, 500);
     }
 
-    return new Response(
-      JSON.stringify({
+    return jsonResponse({
         mensaje: "Itinerario generado y guardado correctamente",
         itinerario_id,
         itinerario_generado: itinerarioGenerado,
-      }),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
+      }, 200);
   } catch (error) {
-    return new Response(
-      JSON.stringify({
-        error: "Error interno",
-        detalle: String(error),
-      }),
-      {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
+    console.error("Error interno de generar-itinerarios", error);
+    return jsonResponse({ error: "Error interno" }, 500);
   }
 });
