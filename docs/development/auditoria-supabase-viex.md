@@ -144,6 +144,8 @@ El remoto conserva una cuenta de prueba de comercio sin fila en `usuarios`. Si e
 - Ejecutar `validation_test.ts` con Deno o en CI; el equipo local no tiene Deno y el daemon de Docker no estuvo disponible durante esta auditoría.
 - Guardar los códigos HTTP y resultados sin incluir tokens.
 
+Para hacer reproducible la validación, `.github/workflows/supabase-validation.yml` ejecuta `validation_test.ts` en GitHub Actions cuando cambian las funciones, migraciones o la configuración de Supabase. La primera ejecución de ese workflow debe revisarse desde la pestaña **Actions** del repositorio.
+
 ## 8. Seguridad del proyecto
 
 El asesor de Supabase reportó `auth_leaked_password_protection` como advertencia. La revisión visual del panel confirmó que **Prevent use of leaked passwords** está desactivado y que Supabase lo marca como disponible únicamente en el plan Pro.
