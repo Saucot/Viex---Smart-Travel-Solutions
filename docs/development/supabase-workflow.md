@@ -12,14 +12,16 @@ supabase/
 ├── seed.sql
 ├── migrations/
 │   ├── 20261012162316_remote_schema.sql
-│   └── 20261014130000_harden_rls_and_permissions.sql
+│   ├── 20261014130000_harden_rls_and_permissions.sql
+│   ├── 20261014140000_add_itinerarios_usuario_index.sql
+│   └── 20261014150000_create_profile_on_signup.sql
 └── functions/
     └── generar-itinerarios/
         ├── index.ts
         └── validation_test.ts
 ```
 
-La migración `20261012162316_remote_schema.sql` representa la línea base descargada del esquema remoto. La migración posterior agrega políticas RLS y privilegios mínimos para el acceso autenticado.
+La migración `20261012162316_remote_schema.sql` representa la línea base descargada del esquema remoto. La migración `20261014130000` agrega políticas RLS y privilegios mínimos para el acceso autenticado. Las migraciones siguientes agregan el índice de `itinerarios.usuario_id` y el perfil automático después de un registro en Auth.
 
 ## Variables y secretos
 
@@ -108,6 +110,8 @@ itinerarios.usuario_id
 ```
 
 Los usuarios autenticados solo pueden consultar y modificar sus propios perfiles e itinerarios. Los comercios se consultan desde Mobile cuando están activos; sus altas y cambios permanecen en backend hasta que el equipo defina un flujo para comerciantes.
+
+El proyecto remoto conserva una cuenta de prueba de comercio sin perfil en `usuarios`. Si el equipo habilita registros de comerciantes desde Auth, debe definir primero un rol o metadato explícito para no mezclar perfiles de comercio con perfiles de viajero.
 
 La clave `service_role` se utiliza únicamente dentro de la Edge Function y nunca en Mobile.
 

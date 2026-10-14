@@ -33,7 +33,7 @@ El alcance general propuesto contempla:
 | Navegación con `go_router` | Dependencia preparada | `go_router` está declarado y resuelto, pero todavía no se utiliza en el código. |
 | Consumo HTTP | Dependencia preparada | `http` está declarado y resuelto, pero todavía no existe una integración de API. |
 | Pruebas automatizadas | Base generada | Solo existe la prueba predeterminada del contador de Flutter. |
-| Supabase | Preparado | El repositorio contiene configuración, migraciones, políticas RLS propuestas y la Edge Function `generar-itinerarios`; faltan aplicar y verificar completamente el estado remoto. |
+| Supabase | Integrado con pendientes de prueba | El repositorio contiene configuración, migraciones, RLS, índice, creación de perfiles y la Edge Function `generar-itinerarios`; el remoto está alineado. Falta ejecutar las pruebas autenticadas y decidir el contrato final de coordenadas. |
 | Gemini | Preparado | La Edge Function consulta Gemini, valida el JSON generado y guarda el resultado; faltan pruebas remotas reproducibles. |
 | Mapbox | Verificado | La integración base de Mapbox está implementada en Mobile; el contrato de coordenadas para itinerarios todavía está pendiente. |
 | Next.js y Tailwind CSS | Planificado | El portal web B2B aún no existe en el repositorio. |

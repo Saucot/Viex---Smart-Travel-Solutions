@@ -184,8 +184,8 @@ La declaración de estas dependencias no define rutas, clientes, endpoints, cont
 | --- | --- | --- |
 | Aplicación Flutter | **EXISTENTE**; línea base **IMPLEMENTADA**. | `Mobile/` es el único módulo de aplicación versionado. |
 | Portal web B2B | **PLANIFICADO**. | Se contemplan Next.js y Tailwind CSS; no existe un módulo web. |
-| Supabase | **PREPARADO**. | El repositorio contiene configuración, migraciones y la Edge Function `generar-itinerarios`; la aplicación remota y sus pruebas de seguridad todavía requieren verificación. |
-| Gemini | **PREPARADO**. | `generar-itinerarios` consulta Gemini y valida el contrato JSON; faltan pruebas remotas reproducibles y decisiones operativas finales. |
+| Supabase | **INTEGRADO**. | El repositorio y el entorno remoto tienen migraciones alineadas, RLS, permisos mínimos, índice, trigger de perfil y la Edge Function `generar-itinerarios` desplegada; faltan pruebas autenticadas y el ajuste de seguridad de contraseñas filtradas. |
+| Gemini | **INTEGRADO**. | `generar-itinerarios` consulta Gemini y valida el contrato JSON antes de persistir; falta ejecutar la batería autenticada completa y cerrar el contrato final de coordenadas con Mobile. |
 | Mapbox | **EXISTENTE**; línea base **IMPLEMENTADA**. | Mobile contiene la integración base de Mapbox; el contrato de coordenadas para itinerarios todavía es una propuesta. |
 | Stripe | **PLANIFICADO**. | Se contempla en modo de pruebas; su ubicación y flujo están pendientes de definir. |
 | Itinerarios, presupuesto, misiones, GPS, geofencing y cupones QR | **PLANIFICADO**. | No hay suficiente base para definir su estructura o implementación. |
