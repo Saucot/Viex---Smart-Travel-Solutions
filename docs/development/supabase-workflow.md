@@ -136,3 +136,7 @@ El despliegue de migraciones debe hacerse únicamente después de reconciliar el
 | Respuesta de IA con JSON inválido | `502` |
 | Consulta de itinerario propio con RLS | Permitida |
 | Consulta de itinerario ajeno con RLS | Bloqueada |
+
+## Ajustes del panel de Supabase
+
+El asesor de seguridad remoto reportó que la protección contra contraseñas filtradas está desactivada. Debe activarse en **Authentication → Settings → Password Security → Leaked password protection**. Esta configuración pertenece al proyecto remoto y no se controla mediante una migración SQL.
