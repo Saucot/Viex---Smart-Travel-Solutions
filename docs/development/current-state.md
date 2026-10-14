@@ -96,7 +96,7 @@ La revisión del código, la configuración y la evidencia de ejecución permite
 
 | Elemento | Estado | Evidencia disponible |
 | --- | --- | --- |
-| Supabase | **INTEGRADO** | El repositorio y el entorno remoto tienen migraciones alineadas, RLS, permisos mínimos, índice, trigger de perfil y la Edge Function `generar-itinerarios` desplegada. Faltan pruebas autenticadas y activar la protección contra contraseñas filtradas desde el panel. |
+| Supabase | **INTEGRADO** | El repositorio y el entorno remoto tienen migraciones alineadas, RLS, permisos mínimos, índice, trigger de perfil y la Edge Function `generar-itinerarios` desplegada. Faltan pruebas autenticadas; la protección contra contraseñas filtradas está limitada al plan Pro. |
 | Gemini | **INTEGRADO** | `generar-itinerarios` consulta Gemini mediante una clave administrada por Supabase, valida destino, presupuesto, días, costos y fechas, y guarda el resultado. Falta ejecutar la batería autenticada completa. |
 | Mapbox base | **VERIFICADO** | `MapWidget` está integrado con `mapbox_maps_flutter` 2.26.0. En un emulador Pixel 7 con Android 16 / API 36 se verificaron inicio, cartografía cargada, pan, zoom y estabilidad sin cierre inmediato. |
 | Stripe | **PLANIFICADO** | Aparece en el alcance general; no existe evidencia verificable en el repositorio de pagos integrados. |

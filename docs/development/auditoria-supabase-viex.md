@@ -146,11 +146,9 @@ El remoto conserva una cuenta de prueba de comercio sin fila en `usuarios`. Si e
 
 ## 8. Seguridad del proyecto
 
-El asesor de Supabase reportó `auth_leaked_password_protection` como advertencia. Se debe activar manualmente en:
+El asesor de Supabase reportó `auth_leaked_password_protection` como advertencia. La revisión visual del panel confirmó que **Prevent use of leaked passwords** está desactivado y que Supabase lo marca como disponible únicamente en el plan Pro.
 
-**Authentication → Settings → Password Security → Leaked password protection**
-
-Esta opción pertenece al panel del proyecto y no se controla con una migración SQL. Hasta activarla, el punto de seguridad queda abierto.
+No se cambió la suscripción ni se intentó activar una función de pago. El hallazgo queda documentado como limitación del plan gratuito y como acción futura si el equipo decide actualizarlo. Esta configuración no se controla mediante una migración SQL.
 
 ## 9. Flujo de trabajo recomendado
 
@@ -178,4 +176,4 @@ Esta opción pertenece al panel del proyecto y no se controla con una migración
 
 ## Conclusión
 
-La base de Supabase quedó versionada, desplegada y protegida con autenticación, RLS, privilegios mínimos, validación de Gemini, control de concurrencia, migraciones alineadas y creación automática de perfiles. No se debe declarar la auditoría completamente cerrada hasta ejecutar las pruebas autenticadas, activar la protección de contraseñas filtradas y acordar el contrato de coordenadas con Mobile.
+La base de Supabase quedó versionada, desplegada y protegida con autenticación, RLS, privilegios mínimos, validación de Gemini, control de concurrencia, migraciones alineadas y creación automática de perfiles. Para cerrar la auditoría técnica faltan las pruebas autenticadas y acordar el contrato de coordenadas con Mobile. La protección contra contraseñas filtradas queda como limitación del plan gratuito, no como una migración pendiente.

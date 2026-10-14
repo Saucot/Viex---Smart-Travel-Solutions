@@ -143,4 +143,4 @@ El despliegue de migraciones debe hacerse únicamente después de reconciliar el
 
 ## Ajustes del panel de Supabase
 
-El asesor de seguridad remoto reportó que la protección contra contraseñas filtradas está desactivada. Debe activarse en **Authentication → Settings → Password Security → Leaked password protection**. Esta configuración pertenece al proyecto remoto y no se controla mediante una migración SQL.
+El asesor de seguridad remoto reportó que la protección contra contraseñas filtradas está desactivada. El panel actual indica que esta función solo está disponible en el plan Pro. No se cambió la suscripción ni se guardaron credenciales; el hallazgo queda registrado como limitación del plan gratuito y como acción futura si el equipo decide actualizarlo.

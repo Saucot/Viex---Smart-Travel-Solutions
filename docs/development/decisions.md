@@ -208,7 +208,7 @@ D-009 sustituye íntegramente la propuesta P-001. La convención de mensajes de 
 | Contratos de API | **PENDIENTE** | No existen contratos versionados y verificables. |
 | Modelos de dominio | **PENDIENTE** | No hay modelos implementados en Mobile ni una definición versionada suficiente. |
 | Esquema de datos | **IMPLEMENTADO** | Las tablas, relaciones, restricciones, RLS, permisos e índices están versionados en `supabase/migrations/` y alineados con el remoto. |
-| Configuración técnica de Supabase | **INTEGRADO** | Existen configuración, migraciones, trigger de perfiles, Edge Function y guía de flujo; faltan las pruebas autenticadas y activar la protección de contraseñas filtradas. |
+| Configuración técnica de Supabase | **INTEGRADO** | Existen configuración, migraciones, trigger de perfiles, Edge Function y guía de flujo; faltan las pruebas autenticadas. La protección de contraseñas filtradas está limitada al plan Pro. |
 | Integración técnica de Gemini | **INTEGRADO** | La Edge Function, las validaciones y el contrato JSON están versionados y desplegados; falta completar la evidencia de pruebas autenticadas. |
 | Capacidades posteriores de Mapbox | **PENDIENTE** | La integración base está verificada, pero siguen sin definirse itinerarios, GPS, geofencing y el diseño final de la pantalla de mapa. |
 | Arquitectura del portal B2B | **PENDIENTE** | No existe un módulo Next.js/Tailwind versionado. |
