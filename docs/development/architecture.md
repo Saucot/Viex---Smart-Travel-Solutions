@@ -200,11 +200,11 @@ Permanecen **PENDIENTES DE DEFINIR** el nombre de carpeta, la estructura interna
 
 Supabase está **PREPARADO** como backend/BaaS con PostgreSQL, Auth y Storage. Esto no implica que VIEX necesite una carpeta tradicional `Backend/` ni que exista una arquitectura backend propia.
 
-El repositorio ya contiene el esquema base, migraciones, seed explícito, políticas RLS propuestas, configuración y la Edge Function. Permanecen pendientes la aplicación remota, la reconciliación del historial de migraciones, las pruebas y la confirmación del contrato de acceso.
+El repositorio ya contiene el esquema base, migraciones, seed explícito, políticas RLS, configuración y la Edge Function desplegada. El historial remoto está reconciliado; permanecen pendientes las pruebas autenticadas y la confirmación del contrato de acceso con Mobile.
 
 ### Gemini
 
-Gemini está **PREPARADO** para funciones relacionadas con inteligencia artificial. La Edge Function, el modelo, el prompt y el contrato JSON están versionados dentro de la integración de Supabase. Las pruebas remotas y la operación definitiva siguen pendientes.
+Gemini está **INTEGRADO** para la generación de itinerarios. La Edge Function, el modelo, el prompt y el contrato JSON están versionados y desplegados dentro de Supabase. La prueba autenticada de extremo a extremo sigue pendiente.
 
 ### Mapbox
 
