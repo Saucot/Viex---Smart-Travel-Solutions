@@ -10,7 +10,7 @@ Se revisó el repositorio, el historial de migraciones, el esquema remoto, las p
 
 ## Estado ejecutivo
 
-La integración principal ya está versionada y desplegada. El repositorio y Supabase remoto tienen alineadas estas tres migraciones de base de datos:
+La integración principal ya está versionada y desplegada. El repositorio y Supabase remoto tienen alineadas estas cuatro migraciones de base de datos:
 
 - `20261012162316_remote_schema.sql`: línea base del esquema remoto.
 - `20261014130000_harden_rls_and_permissions.sql`: RLS y privilegios mínimos.
@@ -19,7 +19,7 @@ La integración principal ya está versionada y desplegada. El repositorio y Sup
 
 La Edge Function remota `generar-itinerarios` está activa en la versión 7, usa `index.ts` y tiene `verify_jwt = true`. La función exige autenticación, valida propiedad del itinerario, controla generaciones simultáneas y valida el JSON de Gemini antes de guardarlo.
 
-Quedan tres acciones externas o de decisión: ejecutar las pruebas con una sesión autenticada real, activar la protección contra contraseñas filtradas desde el panel de Supabase y acordar con Mobile el manejo definitivo de coordenadas.
+Quedan acciones externas o de decisión: desplegar en Supabase el último ajuste de la función, ejecutar las pruebas con una sesión autenticada real, activar la protección contra contraseñas filtradas desde el panel de Supabase si el equipo contrata Pro, y acordar con Mobile el manejo definitivo de coordenadas.
 
 ## Qué estaba bien desde el inicio
 
@@ -93,7 +93,7 @@ Las altas y modificaciones de `comercios` permanecen en backend. Si el equipo ne
 
 - El entrypoint versionado es `supabase/functions/generar-itinerarios/index.ts`.
 - `supabase/config.toml` declara `[functions.generar-itinerarios]` con `verify_jwt = true`.
-- La función se desplegó correctamente y aparece como `ACTIVE`. El commit `969a80f` corrigió un error de tipado detectado por Deno en la validación de días; ese commit todavía debe desplegarse en Supabase después de renovar la sesión del CLI.
+- La función desplegada aparece como `ACTIVE` en la versión 7. El commit `969a80f` corrigió un error de tipado detectado por Deno en la validación de días y ya está en GitHub, pero todavía debe desplegarse en Supabase después de renovar la sesión del CLI.
 - El archivo `validation_test.ts` contiene pruebas unitarias de la validación de JSON.
 
 Los avisos del editor sobre `Deno`, `req` o imports `npm:` son de configuración del lenguaje en VS Code; no indican un fallo del despliegue remoto.
@@ -144,7 +144,7 @@ El remoto conserva una cuenta de prueba de comercio sin fila en `usuarios`. Si e
 - Ejecutar `validation_test.ts` con Deno o en CI; el equipo local no tiene Deno y el daemon de Docker no estuvo disponible durante esta auditoría.
 - Guardar los códigos HTTP y resultados sin incluir tokens.
 
-Para hacer reproducible la validación, `.github/workflows/supabase-validation.yml` ejecuta `validation_test.ts` en GitHub Actions cuando cambian las funciones, migraciones o la configuración de Supabase. La prueba local ejecutada con Deno 2.9.7 pasó: **5 pruebas, 0 fallos**. La primera ejecución del workflow debe revisarse desde la pestaña **Actions** del repositorio.
+Para hacer reproducible la validación, `.github/workflows/supabase-validation.yml` ejecuta `validation_test.ts` en GitHub Actions cuando cambian las funciones, migraciones o la configuración de Supabase. La prueba local ejecutada con Deno 2.9.7 pasó: **5 pruebas, 0 fallos**. La primera ejecución del workflow debe revisarse desde la pestaña **Actions** del repositorio. La prueba autenticada de los tres casos está descrita en `scripts/supabase-auth-smoke.mjs` y sigue pendiente de ejecutarse con una sesión real.
 
 ## 8. Seguridad del proyecto
 
@@ -178,4 +178,4 @@ No se cambió la suscripción ni se intentó activar una función de pago. El ha
 
 ## Conclusión
 
-La base de Supabase quedó versionada, desplegada y protegida con autenticación, RLS, privilegios mínimos, validación de Gemini, control de concurrencia, migraciones alineadas y creación automática de perfiles. Para cerrar la auditoría técnica faltan las pruebas autenticadas y acordar el contrato de coordenadas con Mobile. La protección contra contraseñas filtradas queda como limitación del plan gratuito, no como una migración pendiente.
+La base de Supabase quedó versionada, con RLS, privilegios mínimos, validación de Gemini, control de concurrencia, migraciones alineadas y creación automática de perfiles. Para cerrar la auditoría técnica falta desplegar `969a80f`, ejecutar las pruebas autenticadas y acordar la integración del contrato de coordenadas con Mobile. La protección contra contraseñas filtradas queda como limitación del plan gratuito, no como una migración pendiente.

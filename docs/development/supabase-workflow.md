@@ -136,6 +136,21 @@ El despliegue de migraciones debe hacerse únicamente después de reconciliar el
 | UUID inválido | `400` |
 | Itinerario de otro usuario | `404` |
 | Itinerario propio | `200` |
+
+La batería reproducible para cerrar estos tres casos está en
+`scripts/supabase-auth-smoke.mjs`. Requiere una sesión de usuario creada en la aplicación y dos
+UUID de itinerarios; nunca imprime el token ni las respuestas completas del proveedor.
+
+```bash
+VIEX_SUPABASE_URL="https://<project-ref>.supabase.co" \\
+VIEX_ACCESS_TOKEN="<token-de-la-sesion-local>" \\
+VIEX_OWN_ITINERARIO_ID="<uuid-propio>" \\
+VIEX_OTHER_ITINERARIO_ID="<uuid-de-otro-usuario>" \\
+node scripts/supabase-auth-smoke.mjs
+```
+
+Sustituir los valores entre `< >` solo en la terminal local. No guardarlos en archivos ni en
+GitHub; registrar únicamente los códigos HTTP y el mensaje sanitizado.
 | Respuesta de IA con costo superior al presupuesto | `502` |
 | Respuesta de IA con JSON inválido | `502` |
 | Consulta de itinerario propio con RLS | Permitida |
