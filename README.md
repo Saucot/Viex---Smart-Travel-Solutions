@@ -33,9 +33,9 @@ El alcance general propuesto contempla:
 | Navegación con `go_router` | Dependencia preparada | `go_router` está declarado y resuelto, pero todavía no se utiliza en el código. |
 | Consumo HTTP | Dependencia preparada | `http` está declarado y resuelto, pero todavía no existe una integración de API. |
 | Pruebas automatizadas | Base generada | Solo existe la prueba predeterminada del contador de Flutter. |
-| Supabase | Integrado con pendientes de prueba | El repositorio contiene configuración, migraciones, RLS, índice, creación de perfiles y la Edge Function `generar-itinerarios`; el remoto está alineado. Falta ejecutar las pruebas autenticadas y decidir el contrato final de coordenadas. |
+| Supabase | Integrado con verificación pendiente | El repositorio contiene configuración, migraciones, RLS, índice, creación de perfiles, la Edge Function `generar-itinerarios` y un smoke test autenticado. El remoto está alineado; falta desplegar el último ajuste de la función y ejecutar la prueba con una sesión real. |
 | Gemini | Preparado | La Edge Function consulta Gemini, valida el JSON generado y guarda el resultado; faltan pruebas remotas reproducibles. |
-| Mapbox | Verificado | La integración base de Mapbox está implementada en Mobile; el contrato de coordenadas para itinerarios todavía está pendiente. |
+| Mapbox | Verificado con contrato en revisión | La integración base de Mapbox está implementada en Mobile. La rama `fix/mobile-coordinate-contract` permite coordenadas ausentes mientras se geocodifica y queda pendiente de revisión e integración por Mobile. |
 | Next.js y Tailwind CSS | Planificado | El portal web B2B aún no existe en el repositorio. |
 | Stripe | Planificado | No hay integración de pagos implementada. |
 | Autenticación, GPS, itinerarios, presupuesto, misiones, geofencing y cupones QR | Planificado | No existe implementación comprobable en el estado actual. |
