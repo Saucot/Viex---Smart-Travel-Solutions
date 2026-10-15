@@ -10,7 +10,7 @@ Se revisó el repositorio, el historial de migraciones, el esquema remoto, las p
 
 ## Estado ejecutivo
 
-La integración principal ya está versionada y desplegada. El repositorio y Supabase remoto tienen alineadas estas cuatro migraciones de base de datos:
+La integración principal está versionada y la base desplegada en Supabase. El repositorio y Supabase remoto tienen alineadas estas cuatro migraciones de base de datos; el último ajuste de la función todavía está pendiente de despliegue:
 
 - `20261012162316_remote_schema.sql`: línea base del esquema remoto.
 - `20261014130000_harden_rls_and_permissions.sql`: RLS y privilegios mínimos.
