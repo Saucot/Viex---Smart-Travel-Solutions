@@ -10,16 +10,16 @@ Se revisó el repositorio, el historial de migraciones, el esquema remoto, las p
 
 ## Estado ejecutivo
 
-La integración principal está versionada y la base desplegada en Supabase. El repositorio y Supabase remoto tienen alineadas estas cuatro migraciones de base de datos; el último ajuste de la función todavía está pendiente de despliegue:
+La integración principal está versionada y la base desplegada en Supabase. El repositorio y Supabase remoto tienen alineadas estas cuatro migraciones de base de datos.
 
 - `20261012162316_remote_schema.sql`: línea base del esquema remoto.
 - `20261014130000_harden_rls_and_permissions.sql`: RLS y privilegios mínimos.
 - `20261014140000_add_itinerarios_usuario_index.sql`: índice para `itinerarios.usuario_id`.
 - `20261014150000_create_profile_on_signup.sql`: perfil automático después de un registro en Auth.
 
-La Edge Function remota `generar-itinerarios` está activa en la versión 7, usa `index.ts` y tiene `verify_jwt = true`. La función exige autenticación, valida propiedad del itinerario, controla generaciones simultáneas y valida el JSON de Gemini antes de guardarlo.
+La Edge Function remota `generar-itinerarios` está activa en la versión 8, usa `index.ts` y tiene `verify_jwt = true`. La función exige autenticación, valida propiedad del itinerario, controla generaciones simultáneas y valida el JSON de Gemini antes de guardarlo.
 
-Quedan acciones externas o de decisión: desplegar en Supabase el último ajuste de la función, ejecutar las pruebas con una sesión autenticada real, activar la protección contra contraseñas filtradas desde el panel de Supabase si el equipo contrata Pro, y acordar con Mobile el manejo definitivo de coordenadas.
+Quedan acciones externas o de decisión: ejecutar las pruebas con una sesión autenticada real, activar la protección contra contraseñas filtradas desde el panel de Supabase si el equipo contrata Pro, y acordar con Mobile el manejo definitivo de coordenadas.
 
 ## Qué estaba bien desde el inicio
 
@@ -49,7 +49,7 @@ Quedan acciones externas o de decisión: desplegar en Supabase el último ajuste
 
 ### Evidencia remota
 
-- La función desplegada aparece activa en la versión 7.
+- La función desplegada aparece activa en la versión 8.
 - Una solicitud sin `Authorization` respondió `401 UNAUTHORIZED_NO_AUTH_HEADER`.
 - La relación del usuario de prueba fue verificada: un perfil, un `auth_id` coincidente y tres itinerarios propios.
 
@@ -93,7 +93,7 @@ Las altas y modificaciones de `comercios` permanecen en backend. Si el equipo ne
 
 - El entrypoint versionado es `supabase/functions/generar-itinerarios/index.ts`.
 - `supabase/config.toml` declara `[functions.generar-itinerarios]` con `verify_jwt = true`.
-- La función desplegada aparece como `ACTIVE` en la versión 7. El commit `969a80f` corrigió un error de tipado detectado por Deno en la validación de días y ya está en GitHub, pero todavía debe desplegarse en Supabase después de renovar la sesión del CLI.
+- La función desplegada aparece como `ACTIVE` en la versión 8. El commit `969a80f` corrigió un error de tipado detectado por Deno en la validación de días y ya fue desplegado en Supabase.
 - El archivo `validation_test.ts` contiene pruebas unitarias de la validación de JSON.
 
 Los avisos del editor sobre `Deno`, `req` o imports `npm:` son de configuración del lenguaje en VS Code; no indican un fallo del despliegue remoto.
@@ -178,4 +178,4 @@ No se cambió la suscripción ni se intentó activar una función de pago. El ha
 
 ## Conclusión
 
-La base de Supabase quedó versionada, con RLS, privilegios mínimos, validación de Gemini, control de concurrencia, migraciones alineadas y creación automática de perfiles. Para cerrar la auditoría técnica falta desplegar `969a80f`, ejecutar las pruebas autenticadas y acordar la integración del contrato de coordenadas con Mobile. La protección contra contraseñas filtradas queda como limitación del plan gratuito, no como una migración pendiente.
+La base de Supabase quedó versionada y desplegada, con RLS, privilegios mínimos, validación de Gemini, control de concurrencia, migraciones alineadas y creación automática de perfiles. Para cerrar la auditoría técnica falta ejecutar las pruebas autenticadas y acordar la integración del contrato de coordenadas con Mobile. La protección contra contraseñas filtradas queda como limitación del plan gratuito, no como una migración pendiente.

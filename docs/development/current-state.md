@@ -31,7 +31,7 @@ Una dependencia instalada no demuestra una integración funcional. Una carpeta e
 | Navegación | **PREPARADO** | `go_router` 18.0.1 está declarado y resuelto; no se utiliza en el código actual. |
 | Consumo HTTP | **PREPARADO** | `http` 1.6.0 está declarado y resuelto; no existe una integración de API en el código actual. |
 | Funcionalidades propias de VIEX | **PLANIFICADO** | La vista técnica de Mapbox no constituye todavía un diseño final ni un flujo funcional completo de VIEX. |
-| Integraciones externas | **VERIFICADO / PLANIFICADO** | Mapbox base está implementado y verificado; Supabase y Gemini cuentan ahora con artefactos versionados y una Edge Function preparada, aunque el despliegue y las pruebas de seguridad siguen pendientes. Stripe continúa planificado. |
+| Integraciones externas | **VERIFICADO / PLANIFICADO** | Mapbox base está implementado y verificado; Supabase y Gemini cuentan con artefactos versionados y una Edge Function desplegada, aunque las pruebas autenticadas siguen pendientes. Stripe continúa planificado. |
 | Portal web B2B | **PLANIFICADO** | No existe un módulo Next.js/Tailwind versionado en el repositorio actual. |
 | Entorno técnico de referencia | **VERIFICADO** | Las versiones de Flutter, Dart y Git se consultaron durante esta revisión; la cadena Android está documentada y configurada para la línea base indicada. |
 | Estado Git | **VERIFICADO** | `main` es la rama integrada y rastrea `origin/main`; el flujo colaborativo mediante ramas temporales y Pull Requests está confirmado. |
@@ -96,7 +96,7 @@ La revisión del código, la configuración y la evidencia de ejecución permite
 
 | Elemento | Estado | Evidencia disponible |
 | --- | --- | --- |
-| Supabase | **INTEGRADO** | El repositorio y el entorno remoto tienen migraciones alineadas, RLS, permisos mínimos, índice, trigger de perfil y la Edge Function `generar-itinerarios` desplegada. Faltan pruebas autenticadas; la protección contra contraseñas filtradas está limitada al plan Pro. |
+| Supabase | **INTEGRADO** | El repositorio y el entorno remoto tienen migraciones alineadas, RLS, permisos mínimos, índice, trigger de perfil y la Edge Function `generar-itinerarios` desplegada en su versión actual. Faltan pruebas autenticadas; la protección contra contraseñas filtradas está limitada al plan Pro. |
 | Gemini | **INTEGRADO** | `generar-itinerarios` consulta Gemini mediante una clave administrada por Supabase, valida destino, presupuesto, días, costos y fechas, y guarda el resultado. Falta ejecutar la batería autenticada completa. |
 | Mapbox base | **VERIFICADO** | `MapWidget` está integrado con `mapbox_maps_flutter` 2.26.0. En un emulador Pixel 7 con Android 16 / API 36 se verificaron inicio, cartografía cargada, pan, zoom y estabilidad sin cierre inmediato. |
 | Stripe | **PLANIFICADO** | Aparece en el alcance general; no existe evidencia verificable en el repositorio de pagos integrados. |
