@@ -52,6 +52,8 @@ Quedan acciones externas o de decisión: ejecutar las pruebas con una sesión au
 - La función desplegada aparece activa en la versión 8.
 - Una solicitud sin `Authorization` respondió `401 UNAUTHORIZED_NO_AUTH_HEADER`.
 - La relación del usuario de prueba fue verificada: un perfil, un `auth_id` coincidente y tres itinerarios propios.
+- `npx supabase migration list` mostró las cuatro migraciones locales y remotas alineadas.
+- `npx supabase db lint --linked --schema public --fail-on error` devolvió `No schema errors found`.
 
 ### Pendiente
 
@@ -82,6 +84,7 @@ La migración `20261014130000_harden_rls_and_permissions.sql` creó políticas p
 - La consulta de privilegios no mostró permisos de `anon`.
 - Con el rol `authenticated`, el usuario propio vio tres itinerarios y un `usuario_id` ajeno devolvió cero filas.
 - El índice `itinerarios_usuario_id_idx` existe en el remoto.
+- La consulta actual confirmó el trigger `on_auth_user_created` sobre `auth.users` y la función `handle_new_user`.
 
 ### Decisión documentada
 
