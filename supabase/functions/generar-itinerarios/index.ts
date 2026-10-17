@@ -22,6 +22,8 @@ type GeneratedItinerary = {
       ubicacion: {
         nombre_lugar: string;
         direccion: string;
+        latitud?: number | null;
+        longitud?: number | null;
       };
     }>;
   }>;
@@ -38,6 +40,23 @@ function normalizedText(value: string) {
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
+}
+
+function hasValidOptionalCoordinate(
+  location: Record<string, unknown>,
+  key: "latitud" | "longitud",
+  minimum: number,
+  maximum: number,
+) {
+  if (!(key in location) || location[key] === null || location[key] === undefined) {
+    return true;
+  }
+
+  const value = location[key];
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= minimum &&
+    value <= maximum;
 }
 
 export function validateGeneratedItinerary(
@@ -130,7 +149,9 @@ export function validateGeneratedItinerary(
         typeof location.nombre_lugar !== "string" ||
         !location.nombre_lugar.trim() ||
         typeof location.direccion !== "string" ||
-        !location.direccion.trim()
+        !location.direccion.trim() ||
+        !hasValidOptionalCoordinate(location, "latitud", -90, 90) ||
+        !hasValidOptionalCoordinate(location, "longitud", -180, 180)
       ) {
         return { ok: false, reason: "Una actividad no cumple el contrato JSON" };
       }

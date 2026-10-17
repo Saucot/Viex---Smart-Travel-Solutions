@@ -39,6 +39,49 @@ Deno.test("acepta un itinerario válido dentro del presupuesto", () => {
   assert(result.ok, "El itinerario válido fue rechazado");
 });
 
+Deno.test("acepta una ubicación sin coordenadas mientras Mobile geocodifica", () => {
+  const result = validateGeneratedItinerary(validGeneratedItinerary, sourceItinerary);
+  assert(result.ok, "Se rechazó una ubicación address-first sin coordenadas");
+});
+
+Deno.test("acepta coordenadas opcionales válidas para el contrato de Mobile", () => {
+  const generated = {
+    ...validGeneratedItinerary,
+    dias: [{
+      ...validGeneratedItinerary.dias[0],
+      actividades: [{
+        ...validGeneratedItinerary.dias[0].actividades[0],
+        ubicacion: {
+          ...validGeneratedItinerary.dias[0].actividades[0].ubicacion,
+          latitud: 25.5428,
+          longitud: -103.4068,
+        },
+      }],
+    }],
+  };
+  const result = validateGeneratedItinerary(generated, sourceItinerary);
+  assert(result.ok, "Se rechazaron coordenadas válidas opcionales");
+});
+
+Deno.test("rechaza coordenadas opcionales fuera de rango", () => {
+  const generated = {
+    ...validGeneratedItinerary,
+    dias: [{
+      ...validGeneratedItinerary.dias[0],
+      actividades: [{
+        ...validGeneratedItinerary.dias[0].actividades[0],
+        ubicacion: {
+          ...validGeneratedItinerary.dias[0].actividades[0].ubicacion,
+          latitud: 125.5428,
+          longitud: -103.4068,
+        },
+      }],
+    }],
+  };
+  const result = validateGeneratedItinerary(generated, sourceItinerary);
+  assert(!result.ok, "Se aceptó una latitud fuera de rango");
+});
+
 Deno.test("rechaza un itinerario que excede el presupuesto", () => {
   const result = validateGeneratedItinerary(
     { ...validGeneratedItinerary, costo_total_estimado: 1600 },
