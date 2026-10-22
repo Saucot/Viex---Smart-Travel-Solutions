@@ -36,6 +36,11 @@ class HomeView extends StatelessWidget {
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Abrir presupuesto',
+                    onPressed: () => context.push('/presupuesto'),
+                    icon: const Icon(Icons.account_balance_wallet_outlined),
+                  ),
+                  IconButton(
                     tooltip: 'Abrir mapa Mapbox',
                     onPressed: () => context.push('/mapa'),
                     icon: const Icon(Icons.map_outlined),

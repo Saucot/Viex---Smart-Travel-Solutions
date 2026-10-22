@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
+import 'controllers/budget_controller.dart';
+import 'views/budget_view.dart';
 import 'views/experience_detail_view.dart';
 import 'views/explore_view.dart';
 import 'views/home_view.dart';
@@ -25,29 +27,33 @@ void main() {
   runApp(const MyApp());
 }
 
-GoRouter buildViexRouter() => GoRouter(
-  initialLocation: '/bienvenida',
-  routes: [
-    GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
-    GoRoute(path: '/registro', builder: (_, _) => const SignUpView()),
-    GoRoute(path: '/iniciar-sesion', builder: (_, _) => const SignInView()),
-    GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
-    GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
-    GoRoute(
-      path: '/experiencia/:id',
-      builder: (_, state) => ExperienceDetailView(
-        experienceId: state.pathParameters['id']!,
-      ),
-    ),
-    GoRoute(
-      path: '/mapa',
-      builder: (_, _) => Scaffold(
-        appBar: AppBar(title: const Text('Mapa VIEX')),
-        body: const MapView(),
-      ),
-    ),
-  ],
-);
+GoRouter buildViexRouter({required BudgetController budgetController}) =>
+    GoRouter(
+      initialLocation: '/bienvenida',
+      routes: [
+        GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
+        GoRoute(path: '/registro', builder: (_, _) => const SignUpView()),
+        GoRoute(path: '/iniciar-sesion', builder: (_, _) => const SignInView()),
+        GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
+        GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
+        GoRoute(
+          path: '/presupuesto',
+          builder: (_, _) => BudgetView(controller: budgetController),
+        ),
+        GoRoute(
+          path: '/experiencia/:id',
+          builder: (_, state) =>
+              ExperienceDetailView(experienceId: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: '/mapa',
+          builder: (_, _) => Scaffold(
+            appBar: AppBar(title: const Text('Mapa VIEX')),
+            body: const MapView(),
+          ),
+        ),
+      ],
+    );
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
@@ -57,11 +63,15 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  late final GoRouter _router = buildViexRouter();
+  final _budgetController = BudgetController();
+  late final GoRouter _router = buildViexRouter(
+    budgetController: _budgetController,
+  );
 
   @override
   void dispose() {
     _router.dispose();
+    _budgetController.dispose();
     super.dispose();
   }
 
