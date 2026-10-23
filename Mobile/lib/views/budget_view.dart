@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/budget_controller.dart';
+import 'widgets/budget_simulation_panel.dart';
 import 'widgets/viex_ui.dart';
 
-/// Primer incremento local: no consume servicios ni genera itinerarios.
+/// Demostración local y presentación de simulaciones mediante dependencia inyectada.
 class BudgetView extends StatefulWidget {
   const BudgetView({super.key, required this.controller});
 
@@ -34,6 +35,23 @@ class _BudgetViewState extends State<BudgetView> {
     }
   }
 
+  void _requestSimulation() {
+    if (_formKey.currentState!.validate()) {
+      widget.controller.updateBudget(_budgetInput.text);
+      FocusScope.of(context).unfocus();
+      widget.controller.requestSimulation();
+    }
+  }
+
+  void _onBudgetEdited() {
+    final controller = widget.controller;
+    if (BudgetController.parseBudgetCents(_budgetInput.text) !=
+            controller.budgetCents &&
+        (controller.simulation != null || controller.isSimulating)) {
+      controller.discardSimulation();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -60,11 +78,13 @@ class _BudgetViewState extends State<BudgetView> {
                     const SizedBox(height: 8),
                     const Text(
                       'Costos ficticios en MXN. Sin conexión con Supabase ni '
-                      'Gemini. Esta pantalla no reorganiza actividades.',
+                      'Gemini en estos ejemplos. Las actividades locales no '
+                      'se reorganizan.',
                     ),
                     const SizedBox(height: 24),
                     Form(
                       key: _formKey,
+                      onChanged: _onBudgetEdited,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -135,6 +155,11 @@ class _BudgetViewState extends State<BudgetView> {
                       'No se guarda al cerrar la aplicación. Las actividades '
                       'de ejemplo no cambian al modificar el presupuesto.',
                     ),
+                    const SizedBox(height: 24),
+                    ListenableBuilder(
+                      listenable: widget.controller,
+                      builder: (context, child) => _buildSimulationSection(),
+                    ),
                   ],
                 ),
               ),
@@ -142,6 +167,61 @@ class _BudgetViewState extends State<BudgetView> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildSimulationSection() {
+    final controller = widget.controller;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Simulación de un itinerario propio',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Sección independiente de los ejemplos locales. Requiere una sesión '
+          'válida y un itinerario propio seleccionado. No guarda cambios.',
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          key: const Key('request-simulation'),
+          onPressed: controller.isSimulating ? null : _requestSimulation,
+          style: FilledButton.styleFrom(
+            backgroundColor: ViexPalette.orange,
+            foregroundColor: Colors.white,
+            minimumSize: const Size(0, 52),
+            shape: const StadiumBorder(),
+          ),
+          child: const Text('Simular presupuesto'),
+        ),
+        if (controller.isSimulating) ...[
+          const SizedBox(height: 12),
+          const Center(child: CircularProgressIndicator()),
+          const Text('Calculando simulación...', textAlign: TextAlign.center),
+        ],
+        if (controller.simulationError != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              controller.simulationError!,
+              key: const Key('simulation-error'),
+            ),
+          ),
+        if (controller.simulationStatus == BudgetSimulationStatus.discarded)
+          const Text(
+            'Simulación descartada. El itinerario original no cambió.',
+            key: Key('simulation-discarded'),
+          ),
+        if (controller.simulation != null)
+          BudgetSimulationPanel(simulation: controller.simulation!),
+        if (controller.simulation != null || controller.isSimulating)
+          TextButton(
+            onPressed: controller.discardSimulation,
+            child: const Text('Descartar simulación'),
+          ),
+      ],
     );
   }
 
