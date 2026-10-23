@@ -67,14 +67,19 @@ export function readActivities(generated: unknown): Activity[] {
         throw new Error("Una actividad no tiene nombre");
       }
 
-      const rawCost = rawActivity.costo_estimado;
-      const cost = typeof rawCost === "number"
-        ? rawCost
-        : Number(rawCost ?? 0);
+    const rawCost = rawActivity.costo_estimado;
 
-      if (!Number.isFinite(cost) || cost < 0) {
-        throw new Error(`Costo inválido en la actividad "${name}"`);
-      }
+    if (rawCost === undefined || rawCost === null || rawCost === "") {
+    throw new Error(`La actividad "${name}" no tiene costo_estimado`);
+    }
+
+    const cost = typeof rawCost === "number"
+    ? rawCost
+    : Number(rawCost);
+
+    if (!Number.isFinite(cost) || cost < 0) {
+    throw new Error(`Costo inválido en la actividad "${name}"`);
+    }
 
       const explicitId =
         typeof rawActivity.actividad_id === "string"
@@ -149,12 +154,6 @@ export function simulateBudget(
   if (remainingCost > budget) {
     warnings.push(
       "El presupuesto no alcanza para conservar todas las actividades protegidas.",
-    );
-  }
-
-  if (activities.some((activity) => activity.costo_estimado === 0)) {
-    warnings.push(
-      "Una o más actividades no tienen costo registrado; se contabilizaron como 0.",
     );
   }
 
