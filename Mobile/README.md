@@ -21,7 +21,29 @@ El módulo cuenta con una integración técnica base de Mapbox verificada en And
 | Marcadores provisionales | **PASS MANUAL (2026-10-09):** en Android 16 / API 36 se observaron `Punto técnico A` y `Punto técnico B` sobre cartografía real. |
 | Funcionalidades de VIEX | Existe parsing local provisional de actividades, pero no un itinerario funcional, GPS, rutas ni un diseño final de la pantalla de mapa. |
 
-El código actual de `Mobile/` no contiene integraciones de autenticación, Supabase, Gemini o Stripe. Tampoco contiene implementación de itinerarios completos, rutas, GPS, geofencing, presupuesto, misiones o cupones QR.
+El incremento 3A incorpora autenticación por correo con Supabase y consulta del perfil propio, descritas en la sección siguiente; todavía no se han verificado contra el servicio remoto. No se incorporan integraciones de Gemini ni Stripe en este incremento.
+
+## Autenticación por correo — incremento 3A
+
+`supabase_flutter` 2.18.3 proporciona login con correo y contraseña, sesión en memoria, renovación del token y cierre de sesión. Su resolución se comprobó con Flutter 3.47.5, Dart 3.13.4 y las dependencias existentes, sin actualizar Mapbox ni las demás versiones previas.
+
+La configuración pública se proporciona al ejecutar desde `Mobile/`:
+
+```powershell
+flutter run --dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO_MAPBOX> --dart-define=SUPABASE_URL=<URL_HTTPS_PROYECTO> --dart-define=SUPABASE_PUBLISHABLE_KEY=<CLAVE_PUBLICA_CLIENTE>
+```
+
+Si el proyecto utiliza una clave legacy `anon`, sustituir `SUPABASE_PUBLISHABLE_KEY` por `SUPABASE_ANON_KEY`. Si se proporcionan ambas, tiene prioridad `SUPABASE_PUBLISHABLE_KEY`. Los marcadores del comando no son credenciales y deben sustituirse localmente; no versionar archivos con valores reales. Estas claves cliente son públicas y extraíbles del APK: nunca suministrar `service_role`, claves privadas de Gemini ni un token de sesión en su lugar.
+
+Sin configuración válida, el formulario informa el problema al intentar iniciar sesión y no simula un acceso. La demostración permanece separada y no autentica al usuario.
+
+El flujo autentica con el SDK y consulta únicamente `usuarios` filtrando `auth_id` por el ID de Auth. El modelo distingue `usuarios.id` de `auth.users.id`; no consulta ni selecciona itinerarios. Solo navega tras confirmar la sesión y el perfil propio. Un perfil ausente se representa explícitamente y no se crea desde Flutter.
+
+`persistSession: false` y `EmptyLocalStorage` desactivan el guardado y restauración de la sesión. Reiniciar completamente la aplicación exige volver a iniciar sesión. El controlador descarta datos y respuestas atrasadas al cerrar sesión o cambiar de usuario; el token se obtiene bajo demanda y no se guarda en su estado. Si falla la revocación remota del logout, se comunica el límite aunque la sesión local quede cerrada. El cierre de sesión está disponible en el formulario de login cuando existe contexto de sesión o error.
+
+Las pruebas de Auth usan dependencias y HTTP simulados; no demuestran que el proyecto remoto acepte credenciales ni que tenga aplicado el trigger de perfiles o las políticas RLS versionadas en Backend. Falta la comprobación manual en Android con configuración pública legítima y una cuenta autorizada. El inicio sigue mostrando las experiencias de demostración existentes, no una personalización con el perfil real.
+
+No se implementan registro, Google/Apple, recuperación, confirmación de correo, persistencia entre reinicios, selección de itinerarios ni conexión del optimizador remoto.
 
 ## Entorno probado
 
@@ -207,7 +229,7 @@ Las verificaciones individuales anteriores permanecen disponibles para revisar p
 - `go_router` está instalado, pero no se utiliza.
 - `http` está instalado, pero no existe una integración de API.
 - La prueba automatizada no realiza solicitudes de red ni demuestra por sí misma la carga visual; la cartografía y los dos marcadores provisionales cuentan con verificación manual separada del 2026-10-09.
-- No hay autenticación ni integraciones con Supabase, Gemini o Stripe en el código actual de `Mobile/`.
+- El login por correo y la consulta del perfil con Supabase están implementados en el incremento 3A, pero su funcionamiento remoto y en Android permanece sin verificar. Gemini y Stripe no se integran en este incremento.
 - El contrato JSON de actividades es provisional y puede cambiar cuando Backend confirme su formato.
 - No hay implementación de itinerarios completos, rutas, GPS, geofencing, presupuesto, misiones o cupones QR en el código actual de `Mobile/`.
 - Existen advertencias de compatibilidad relacionadas con el plugin Kotlin clásico y componentes Android de Mapbox; no provocaron un cierre durante la verificación y deben reevaluarse antes de actualizar Flutter, AGP o Mapbox.

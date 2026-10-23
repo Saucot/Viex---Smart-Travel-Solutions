@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
 import 'controllers/budget_controller.dart';
+import 'controllers/auth_controller.dart';
+import 'services/supabase_auth_config.dart';
+import 'services/supabase_auth_service.dart';
 import 'views/budget_view.dart';
 import 'views/experience_detail_view.dart';
 import 'views/explore_view.dart';
@@ -14,7 +17,7 @@ import 'views/welcome_view.dart';
 
 const _mapboxAccessToken = String.fromEnvironment('ACCESS_TOKEN');
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Se conserva el requisito de token público de Mapbox de la rama base.
   if (_mapboxAccessToken.trim().isEmpty) {
@@ -24,39 +27,49 @@ void main() {
     );
   }
   MapboxOptions.setAccessToken(_mapboxAccessToken);
-  runApp(const MyApp());
+  final authService = await initializeViexAuth(
+    SupabaseAuthConfig.fromEnvironment(),
+  );
+  runApp(MyApp(authService: authService));
 }
 
-GoRouter buildViexRouter({required BudgetController budgetController}) =>
-    GoRouter(
-      initialLocation: '/bienvenida',
-      routes: [
-        GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
-        GoRoute(path: '/registro', builder: (_, _) => const SignUpView()),
-        GoRoute(path: '/iniciar-sesion', builder: (_, _) => const SignInView()),
-        GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
-        GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
-        GoRoute(
-          path: '/presupuesto',
-          builder: (_, _) => BudgetView(controller: budgetController),
-        ),
-        GoRoute(
-          path: '/experiencia/:id',
-          builder: (_, state) =>
-              ExperienceDetailView(experienceId: state.pathParameters['id']!),
-        ),
-        GoRoute(
-          path: '/mapa',
-          builder: (_, _) => Scaffold(
-            appBar: AppBar(title: const Text('Mapa VIEX')),
-            body: const MapView(),
-          ),
-        ),
-      ],
-    );
+GoRouter buildViexRouter({
+  required BudgetController budgetController,
+  required AuthController authController,
+}) => GoRouter(
+  initialLocation: '/bienvenida',
+  routes: [
+    GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
+    GoRoute(path: '/registro', builder: (_, _) => const SignUpView()),
+    GoRoute(
+      path: '/iniciar-sesion',
+      builder: (_, _) => SignInView(controller: authController),
+    ),
+    GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
+    GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
+    GoRoute(
+      path: '/presupuesto',
+      builder: (_, _) => BudgetView(controller: budgetController),
+    ),
+    GoRoute(
+      path: '/experiencia/:id',
+      builder: (_, state) =>
+          ExperienceDetailView(experienceId: state.pathParameters['id']!),
+    ),
+    GoRoute(
+      path: '/mapa',
+      builder: (_, _) => Scaffold(
+        appBar: AppBar(title: const Text('Mapa VIEX')),
+        body: const MapView(),
+      ),
+    ),
+  ],
+);
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.authService = const UnavailableAuthService()});
+
+  final AuthService authService;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -64,14 +77,17 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   final _budgetController = BudgetController();
+  late final _authController = AuthController(widget.authService);
   late final GoRouter _router = buildViexRouter(
     budgetController: _budgetController,
+    authController: _authController,
   );
 
   @override
   void dispose() {
     _router.dispose();
     _budgetController.dispose();
+    _authController.dispose();
     super.dispose();
   }
 

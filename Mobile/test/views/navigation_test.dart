@@ -17,11 +17,14 @@ void main() {
     expect(find.text('Correo Electrónico'), findsOneWidget);
   });
 
-  testWidgets('Inicio de sesión no promete autenticación real', (tester) async {
+  testWidgets('Inicio de sesión separa login real y demostración', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.text('Iniciar Sesión'));
     await tester.pumpAndSettle();
-    expect(find.text('Validar formulario (sin autenticar)'), findsOneWidget);
+    expect(find.text('Iniciar sesión con correo'), findsOneWidget);
+    expect(find.text('Ver demostración sin iniciar sesión'), findsOneWidget);
   });
 
   testWidgets('Inicio abre presupuesto y conserva el importe al volver', (
