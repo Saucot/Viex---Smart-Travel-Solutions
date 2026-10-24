@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/budget_simulation.dart';
+import 'supabase_auth_config.dart';
 
 enum BudgetOptimizerFailure { http, network, timeout, invalidResponse }
 
@@ -30,10 +31,20 @@ class BudgetOptimizerException implements Exception {
 class BudgetOptimizerService {
   BudgetOptimizerService({
     http.Client? client,
+    String? publicApiKey,
     Duration timeout = const Duration(seconds: 20),
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
-       _timeout = timeout {
+       _timeout = timeout,
+       _publicApiKey = publicApiKey {
+    if (publicApiKey != null &&
+        !SupabaseAuthConfig(
+          url: endpoint.origin,
+          publicKey: publicApiKey,
+        ).isValid) {
+      if (_ownsClient) _client.close();
+      throw ArgumentError('Se requiere una clave pública cliente válida.');
+    }
     if (timeout <= Duration.zero) {
       if (_ownsClient) _client.close();
       throw ArgumentError('El timeout debe ser positivo.');
@@ -51,6 +62,21 @@ class BudgetOptimizerService {
   final http.Client _client;
   final bool _ownsClient;
   final Duration _timeout;
+  final String? _publicApiKey;
+
+  /// El endpoint confirmado no debe recibir tokens de otro proyecto.
+  static BudgetOptimizerService? forProject(
+    SupabaseAuthConfig config, {
+    http.Client? client,
+  }) {
+    if (!config.isValid || Uri.parse(config.url).origin != endpoint.origin) {
+      return null;
+    }
+    return BudgetOptimizerService(
+      client: client,
+      publicApiKey: config.publicKey,
+    );
+  }
 
   Future<BudgetSimulation> simulate({
     required String itineraryId,
@@ -75,6 +101,7 @@ class BudgetOptimizerService {
             headers: {
               'Authorization': 'Bearer $accessToken',
               'Content-Type': 'application/json',
+              if (_publicApiKey != null) 'apikey': _publicApiKey,
             },
             body: jsonEncode({
               'itinerario_id': itineraryId,
@@ -142,7 +169,7 @@ String? _backendMessage(http.Response response) {
 
 String _httpMessage(int status) => switch (status) {
   400 => 'La solicitud de simulación no es válida.',
-  401 => 'La sesión falta o ha expirado.',
+  401 => 'La sesión falta, ha expirado o fue rechazada.',
   403 => 'El usuario no tiene un perfil autorizado.',
   404 => 'No se encontró un itinerario accesible para el usuario.',
   405 => 'El servidor rechazó el método de la solicitud.',

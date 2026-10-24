@@ -57,9 +57,23 @@ Los registros sin contenido generado o con estructura incompatible se muestran, 
 
 `ItineraryController` comunica el ID recibido a `BudgetController.selectItinerary`. Al actualizar la lista, cerrar sesión, cambiar de usuario o invalidarse Auth, limpia selección y resultados asociados; las respuestas atrasadas se descartan mediante una versión del contexto. El presupuesto y las actividades de demostración locales se conservan.
 
-**La aplicación mantiene deshabilitado el botón de simulación en 3B.** `BudgetController` no recibe un servicio optimizador ni un proveedor de token desde `main.dart`. Las pruebas anteriores de presentación 2B con servicios simulados siguen disponibles; esto no implica una conexión real. No se guarda ni modifica ningún itinerario.
+En 3B se mantuvo deshabilitado el botón de simulación y no se inyectó un servicio optimizador ni un proveedor de token desde `main.dart`. El incremento 3C conecta esas dependencias como se describe a continuación. No se guarda ni modifica ningún itinerario.
 
-Las pruebas de 3B usan servicios o HTTP simulados. Sigue pendiente verificar en Android contra Supabase autorizado la lectura del perfil, RLS, los tipos efectivos de la respuesta y el aislamiento entre dos cuentas. El listado está sujeto al límite de filas configurado en el servidor; no se incorpora paginación en este incremento. La conexión del optimizador corresponde a un incremento 3C posterior, no implementado aquí.
+Las pruebas de 3B usan servicios o HTTP simulados. Sigue pendiente verificar en Android contra Supabase autorizado la lectura del perfil, RLS, los tipos efectivos de la respuesta y el aislamiento entre dos cuentas. El listado está sujeto al límite de filas configurado en el servidor; no se incorpora paginación en este incremento.
+
+## Simulación autenticada — incremento 3C
+
+`main.dart` reutiliza la sesión de 3A y conecta selección propia, `BudgetController` y `BudgetOptimizerService`. La acción se habilita con sesión/perfil confirmados, un itinerario propio compatible seleccionado, presupuesto no negativo válido y servicio disponible. Un importe de cero es válido. El presupuesto se envía en unidades monetarias, convirtiendo los centavos locales; los costos locales de demostración no se envían como actividades del itinerario.
+
+El servicio conserva el endpoint confirmado `https://wcbocccvuwlqfhldnbzm.supabase.co/functions/v1/optimizar-presupuesto`. La configuración pública de 3A debe apuntar al mismo proyecto; si falta o apunta a otro host, no se habilita el servicio HTTP. Se envían `Authorization: Bearer <JWT_VIGENTE>`, `Content-Type: application/json` y `apikey` con la clave pública configurada. No hay valores reales versionados ni una segunda sesión Supabase. El SDK de Supabase también distingue la clave pública de aplicación del JWT de usuario; véase la [documentación oficial de claves](https://supabase.com/docs/guides/getting-started/api-keys).
+
+El token se obtiene bajo demanda a través de Auth, sin cachearlo en `BudgetController`. Ante el primer HTTP 401 se pide una renovación forzada al SDK y se reintenta como máximo una vez. Si Auth confirma que no hay sesión válida, se invalida el contexto. Un fallo temporal de red durante la obtención/renovación conserva la identidad y el perfil; no ejecuta logout. Si otro 401 persiste aun con un token renovado, se muestra el error sin borrar arbitrariamente la sesión: puede requerir revisar el gateway o la configuración desplegada.
+
+Cambiar cuenta, cerrar sesión, retirar/cambiar selección o editar el presupuesto descarta el resultado y evita que respuestas atrasadas lo restauren. Se impiden envíos duplicados del contexto en curso, pero se puede editar, cambiar itinerario o descartar durante la espera. Se conservan la navegación y la corrección local de overscroll.
+
+`BudgetSimulationPanel` presenta costos original/ajustado, ahorro, actividades y advertencias del resultado, separados de los ejemplos locales. No hay escritura persistente, sustitución automática del itinerario ni operación de guardado. El motor auditado retira actividades opcionales; no genera alternativas reales con Gemini y actualmente devuelve sugerencias vacías.
+
+La implementación se verifica con HTTP y Auth simulados. **No se ha realizado una llamada autenticada real ni una verificación manual de 3C en Android.** La referencia Backend auditada `4e1f6bf` no declara una sección específica de `optimizar-presupuesto` en `supabase/config.toml`; su configuración desplegada, `verify_jwt`, compatibilidad de claves/JWT y coincidencia con el código versionado deben verificarse de forma autorizada. No se modifica Backend para resolver posibles diferencias del gateway.
 
 ## Entorno probado
 

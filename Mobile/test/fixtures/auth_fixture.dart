@@ -46,10 +46,12 @@ class FakeAuthService implements AuthService {
   AuthUser? user;
   int loginCalls = 0;
   int logoutCalls = 0;
+  int refreshCalls = 0;
   final profileRequests = <String>[];
   Future<AuthUser> Function()? login;
   Future<UserProfile?> Function(String)? fetchProfile;
   Future<String?> Function()? token;
+  Future<String?> Function()? refresh;
   Future<void> Function()? logout;
 
   @override
@@ -82,9 +84,15 @@ class FakeAuthService implements AuthService {
   }
 
   @override
-  Future<String?> validAccessToken() async => token != null
-      ? token!()
-      : (user == null ? null : 'test-only-access-token');
+  Future<String?> validAccessToken({bool forceRefresh = false}) async {
+    if (forceRefresh) {
+      refreshCalls++;
+      if (refresh != null) return refresh!();
+    }
+    return token != null
+        ? token!()
+        : (user == null ? null : 'test-only-access-token');
+  }
 
   @override
   Future<void> signOut() async {

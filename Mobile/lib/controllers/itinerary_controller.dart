@@ -44,6 +44,16 @@ class ItineraryController extends ChangeNotifier {
   List<UserItinerary> get itineraries => _itineraries;
   UserItinerary? get selected => _selected;
   String? get message => _message;
+  bool get canSimulate =>
+      _status == ItineraryStatus.loaded &&
+      _auth.status == AuthStatus.authenticated &&
+      _auth.user?.id == _authUserId &&
+      _auth.profile?.id == _profileId &&
+      _auth.profile?.authId == _authUserId &&
+      _selected != null &&
+      _selected!.ownerProfileId == _profileId &&
+      _selected!.canRequestSimulation &&
+      _budget.selectedItineraryId == _selected!.id;
   bool get canLoad =>
       _authUserId != null &&
       _profileId != null &&

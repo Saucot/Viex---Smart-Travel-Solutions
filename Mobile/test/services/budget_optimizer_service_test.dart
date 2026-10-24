@@ -6,6 +6,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:viex/models/budget_simulation.dart';
 import 'package:viex/services/budget_optimizer_service.dart';
+import 'package:viex/services/supabase_auth_config.dart';
+
+import '../fixtures/auth_fixture.dart';
 
 import '../fixtures/budget_simulation_fixture.dart';
 
@@ -13,6 +16,79 @@ import '../fixtures/budget_simulation_fixture.dart';
 const _testToken = 'not-a-session-test-only';
 
 void main() {
+  test('gateway recibe apikey pública separada del JWT de usuario', () async {
+    final mock = MockClient((r) async {
+      expect(r.headers['apikey'], 'sb_publishable_test-only');
+      expect(r.headers['Authorization'], 'Bearer $_testToken');
+      return _jsonResponse(simulationFixture(), 200);
+    });
+    addTearDown(mock.close);
+    final service = BudgetOptimizerService.forProject(
+      SupabaseAuthConfig(
+        url: BudgetOptimizerService.endpoint.origin,
+        publicKey: 'sb_publishable_test-only',
+      ),
+      client: mock,
+    )!;
+    await service.simulate(
+      itineraryId: testItineraryId,
+      budgetCents: 10000,
+      accessToken: _testToken,
+    );
+  });
+
+  test(
+    'no construye integración para proyecto diferente ni configuración ausente',
+    () {
+      for (final config in [
+        const SupabaseAuthConfig(url: '', publicKey: ''),
+        const SupabaseAuthConfig(
+          url: 'https://another.supabase.co',
+          publicKey: 'sb_publishable_test-only',
+        ),
+      ]) {
+        expect(BudgetOptimizerService.forProject(config), isNull);
+      }
+    },
+  );
+
+  test('apikey privada o JWT de sesión no se aceptan como clave pública', () {
+    for (final key in [
+      'sb_secret_test-only',
+      unsignedTestJwt(role: 'service_role'),
+      unsignedTestJwt(),
+    ]) {
+      expect(
+        () => BudgetOptimizerService(publicApiKey: key),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.toString(),
+            'sin secretos',
+            isNot(contains(key)),
+          ),
+        ),
+      );
+    }
+  });
+
+  test(
+    'gateway admite anon pública legacy sin reemplazar Authorization',
+    () async {
+      final anon = unsignedTestJwt(role: 'anon');
+      final mock = MockClient((r) async {
+        expect(r.headers['apikey'], anon);
+        expect(r.headers['Authorization'], 'Bearer $_testToken');
+        return _jsonResponse(simulationFixture(), 200);
+      });
+      addTearDown(mock.close);
+      final service = BudgetOptimizerService(publicApiKey: anon, client: mock);
+      await service.simulate(
+        itineraryId: testItineraryId,
+        budgetCents: 10000,
+        accessToken: _testToken,
+      );
+    },
+  );
   BudgetOptimizerService serviceWith(
     Future<http.Response> Function(http.Request) handler, {
     Duration timeout = const Duration(seconds: 20),

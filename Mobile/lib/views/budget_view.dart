@@ -57,6 +57,7 @@ class _BudgetViewState extends State<BudgetView> {
         (controller.simulation != null || controller.isSimulating)) {
       controller.discardSimulation();
     }
+    if (widget.itineraryController != null) setState(() {});
   }
 
   @override
@@ -164,7 +165,10 @@ class _BudgetViewState extends State<BudgetView> {
                     ),
                     const SizedBox(height: 24),
                     ListenableBuilder(
-                      listenable: widget.controller,
+                      listenable: Listenable.merge([
+                        widget.controller,
+                        widget.itineraryController,
+                      ]),
                       builder: (context, child) => _buildSimulationSection(),
                     ),
                   ],
@@ -194,12 +198,29 @@ class _BudgetViewState extends State<BudgetView> {
         const SizedBox(height: 12),
         if (widget.itineraryController != null)
           ItinerarySelectionPanel(controller: widget.itineraryController!),
+        if (widget.itineraryController != null &&
+            (controller.optimizerService == null ||
+                controller.accessTokenProvider == null))
+          const Text(
+            'La simulación remota no está disponible. '
+            'La demostración local sigue funcionando.',
+          ),
+        if (widget.itineraryController != null &&
+            widget.itineraryController!.canSimulate &&
+            BudgetController.parseBudgetCents(_budgetInput.text) == null)
+          const Text('Introduce un presupuesto válido para simular.'),
         FilledButton(
           key: const Key('request-simulation'),
-          // En 3B la app solo consulta/selecciona. Se conserva la presentación
-          // 2B con servicios simulados inyectados, sin conectarla al backend.
           onPressed:
-              widget.itineraryController != null || controller.isSimulating
+              controller.isSimulating ||
+                  (widget.itineraryController != null &&
+                      (!widget.itineraryController!.canSimulate ||
+                          controller.optimizerService == null ||
+                          controller.accessTokenProvider == null ||
+                          BudgetController.parseBudgetCents(
+                                _budgetInput.text,
+                              ) ==
+                              null))
               ? null
               : _requestSimulation,
           style: FilledButton.styleFrom(

@@ -41,7 +41,7 @@ abstract interface class AuthService {
   Stream<AuthUser?> get userChanges;
   Future<AuthUser> signIn({required String email, required String password});
   Future<UserProfile?> getOwnProfile(String authUserId);
-  Future<String?> validAccessToken();
+  Future<String?> validAccessToken({bool forceRefresh = false});
   Future<void> signOut();
 }
 
@@ -63,7 +63,7 @@ class UnavailableAuthService implements AuthService {
   @override
   Future<UserProfile?> getOwnProfile(String authUserId) async => null;
   @override
-  Future<String?> validAccessToken() async => null;
+  Future<String?> validAccessToken({bool forceRefresh = false}) async => null;
   @override
   Future<void> signOut() async {}
 }
@@ -149,13 +149,15 @@ class SupabaseAuthService implements AuthService {
   }
 
   @override
-  Future<String?> validAccessToken() async {
+  Future<String?> validAccessToken({bool forceRefresh = false}) async {
     final version = _sessionVersion;
     final userId = currentUser?.id;
     if (userId == null) return null;
     try {
       // getSession refresca una sesión vencida y comparte refresh simultáneos.
-      final session = await _client.auth.getSession();
+      final session = forceRefresh
+          ? (await _client.auth.refreshSession()).session
+          : await _client.auth.getSession();
       if (version != _sessionVersion || currentUser?.id != userId) return null;
       if (session == null ||
           session.user.id != userId ||

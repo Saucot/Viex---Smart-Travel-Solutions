@@ -7,6 +7,7 @@ import 'controllers/budget_controller.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/itinerary_controller.dart';
 import 'services/itinerary_service.dart';
+import 'services/budget_optimizer_service.dart';
 import 'services/supabase_auth_config.dart';
 import 'services/supabase_auth_service.dart';
 import 'views/budget_view.dart';
@@ -30,16 +31,24 @@ Future<void> main() async {
     );
   }
   MapboxOptions.setAccessToken(_mapboxAccessToken);
-  final authService = await initializeViexAuth(
-    SupabaseAuthConfig.fromEnvironment(),
-  );
+  final config = SupabaseAuthConfig.fromEnvironment();
+  final authService = await initializeViexAuth(config);
   final itineraryService = authService is SupabaseAuthService
       ? SupabaseItineraryService(
           supabaseClient: Supabase.instance.client,
           authService: authService,
         )
       : const UnavailableItineraryService();
-  runApp(MyApp(authService: authService, itineraryService: itineraryService));
+  final optimizerService = authService is SupabaseAuthService
+      ? BudgetOptimizerService.forProject(config)
+      : null;
+  runApp(
+    MyApp(
+      authService: authService,
+      itineraryService: itineraryService,
+      optimizerService: optimizerService,
+    ),
+  );
 }
 
 GoRouter buildViexRouter({
@@ -84,17 +93,27 @@ class MyApp extends StatefulWidget {
     super.key,
     this.authService = const UnavailableAuthService(),
     this.itineraryService = const UnavailableItineraryService(),
+    this.optimizerService,
   });
 
   final AuthService authService;
   final ItineraryService itineraryService;
+  final BudgetOptimizerService? optimizerService;
 
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
 class _MyAppState extends State<MyApp> {
-  final _budgetController = BudgetController();
+  late final _budgetController = BudgetController(
+    optimizerService: widget.optimizerService,
+    accessTokenProvider: widget.optimizerService == null
+        ? null
+        : _simulationToken,
+    refreshAccessTokenProvider: widget.optimizerService == null
+        ? null
+        : () => _simulationToken(forceRefresh: true),
+  );
   late final _authController = AuthController(widget.authService);
   late final _itineraryController = ItineraryController(
     authController: _authController,
@@ -107,11 +126,20 @@ class _MyAppState extends State<MyApp> {
     itineraryController: _itineraryController,
   );
 
+  Future<String?> _simulationToken({bool forceRefresh = false}) async {
+    if (!_itineraryController.canSimulate) return null;
+    final token = await _authController.validAccessToken(
+      forceRefresh: forceRefresh,
+    );
+    return _itineraryController.canSimulate ? token : null;
+  }
+
   @override
   void dispose() {
     _router.dispose();
     _itineraryController.dispose();
     _budgetController.dispose();
+    widget.optimizerService?.close();
     _authController.dispose();
     super.dispose();
   }

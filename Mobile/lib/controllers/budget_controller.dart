@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/budget_activity.dart';
 import '../models/budget_simulation.dart';
 import '../services/budget_optimizer_service.dart';
+import '../services/supabase_auth_service.dart';
 
 enum BudgetSimulationStatus {
   initial,
@@ -19,12 +20,14 @@ class BudgetController extends ChangeNotifier {
     Iterable<BudgetActivity> activities = demoBudgetActivities,
     this.optimizerService,
     this.accessTokenProvider,
+    this.refreshAccessTokenProvider,
   }) : activities = List.unmodifiable(activities);
 
   final List<BudgetActivity> activities;
   int? _budgetCents;
   final BudgetOptimizerService? optimizerService;
   final Future<String?> Function()? accessTokenProvider;
+  final Future<String?> Function()? refreshAccessTokenProvider;
   String? _selectedItineraryId;
   BudgetSimulation? _simulation;
   BudgetSimulationStatus _simulationStatus = BudgetSimulationStatus.initial;
@@ -99,11 +102,37 @@ class BudgetController extends ChangeNotifier {
         _showError('Necesitas una sesión válida para solicitar la simulación.');
         return;
       }
-      final result = await service.simulate(
-        itineraryId: itineraryId,
-        budgetCents: cents,
-        accessToken: token,
-      );
+      BudgetSimulation result;
+      try {
+        result = await service.simulate(
+          itineraryId: itineraryId,
+          budgetCents: cents,
+          accessToken: token,
+        );
+      } on BudgetOptimizerException catch (error) {
+        final refresh = refreshAccessTokenProvider;
+        if (!_isCurrent(version)) return;
+        if (error.kind != BudgetOptimizerFailure.http ||
+            error.statusCode != 401 ||
+            refresh == null) {
+          rethrow;
+        }
+        // Un único refresh y reintento. Otro 401 puede ser del gateway;
+        // no se borra una sesión que Auth todavía considera válida.
+        final freshToken = await refresh();
+        if (!_isCurrent(version)) return;
+        if (freshToken == null || freshToken.trim().isEmpty) {
+          _showError(
+            'Necesitas una sesión válida para solicitar la simulación.',
+          );
+          return;
+        }
+        result = await service.simulate(
+          itineraryId: itineraryId,
+          budgetCents: cents,
+          accessToken: freshToken,
+        );
+      }
       if (!_isCurrent(version)) return;
       _simulation = result;
       _simulationStatus = result.warnings.isNotEmpty || !result.withinBudget
@@ -112,6 +141,14 @@ class BudgetController extends ChangeNotifier {
       notifyListeners();
     } on BudgetOptimizerException catch (error) {
       if (_isCurrent(version)) _showError(error.message);
+    } on AuthServiceException catch (error) {
+      if (_isCurrent(version)) {
+        _showError(
+          error.kind == AuthFailure.network
+              ? error.message
+              : 'Necesitas una sesión válida para solicitar la simulación.',
+        );
+      }
     } on ArgumentError {
       if (_isCurrent(version)) {
         _showError(

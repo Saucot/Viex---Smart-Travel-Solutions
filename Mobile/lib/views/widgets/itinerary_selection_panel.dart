@@ -89,7 +89,7 @@ class ItinerarySelectionPanel extends StatelessWidget {
                     GeneratedContentStatus.incompatible =>
                       'Contenido generado incompatible con el optimizador.',
                     GeneratedContentStatus.compatible =>
-                      'Contenido compatible para una futura simulación.',
+                      'Contenido compatible con el optimizador.',
                   },
                 ].join('\n'),
               ),
@@ -118,7 +118,8 @@ class ItinerarySelectionPanel extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         const Text(
-          'La simulación remota permanece deshabilitada en este incremento.',
+          'Para simular, elige un itinerario compatible e introduce un presupuesto válido. '
+          'La simulación no guarda cambios.',
         ),
         const SizedBox(height: 12),
       ],

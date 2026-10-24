@@ -33,6 +33,60 @@ void main() {
     expect(await controller.validAccessToken(), isNull);
   });
 
+  test('fallo de red al obtener token no borra sesión ni perfil', () async {
+    await login();
+    service.token = () async =>
+        throw const AuthServiceException(AuthFailure.network);
+    await expectLater(
+      controller.validAccessToken(),
+      throwsA(isA<AuthServiceException>()),
+    );
+    expect(controller.status, AuthStatus.authenticated);
+    expect(controller.user?.id, testAuthId);
+    expect(controller.profile?.id, testProfileId);
+    expect(service.logoutCalls, 0);
+    service.token = () async => 'test-only-recovered-token';
+    expect(await controller.validAccessToken(), 'test-only-recovered-token');
+    expect(controller.message, isNull);
+  });
+
+  test(
+    'refresh forzado obtiene un token nuevo sin duplicar el perfil',
+    () async {
+      await login();
+      service.refresh = () async => 'test-only-refreshed-token';
+      expect(
+        await controller.validAccessToken(forceRefresh: true),
+        'test-only-refreshed-token',
+      );
+      expect(service.refreshCalls, 1);
+      expect(service.profileRequests, [testAuthId]);
+    },
+  );
+
+  test(
+    'error de red del stream no invalida una identidad aún vigente',
+    () async {
+      await login();
+      service.events.addError(const AuthServiceException(AuthFailure.network));
+      expect(controller.status, AuthStatus.authenticated);
+      expect(controller.profile?.id, testProfileId);
+      expect(service.logoutCalls, 0);
+    },
+  );
+
+  test(
+    'refresh rechazado invalida el contexto en vez de entregar token',
+    () async {
+      await login();
+      service.refresh = () async =>
+          throw const AuthServiceException(AuthFailure.session);
+      expect(await controller.validAccessToken(forceRefresh: true), isNull);
+      expect(controller.status, AuthStatus.error);
+      expect(controller.profile, isNull);
+    },
+  );
+
   test('login y perfil propios confirmados; IDs diferenciados', () async {
     await login();
     expect(controller.status, AuthStatus.authenticated);

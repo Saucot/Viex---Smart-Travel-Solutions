@@ -248,6 +248,29 @@ void main() {
     expect(refreshes, 1);
   });
 
+  test(
+    '401 permite forzar refresh SDK aun cuando el JWT no ha caducado',
+    () async {
+      var refreshes = 0;
+      final fresh = unsignedTestJwt(
+        expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 7200,
+      );
+      final client = clientWith((r) async {
+        final isRefresh =
+            r.url.queryParameters['grant_type'] == 'refresh_token';
+        if (isRefresh) refreshes++;
+        return jsonResponse(
+          authResponseFixture(token: isRefresh ? fresh : null),
+        );
+      });
+      final service = SupabaseAuthService(client);
+      await login(service);
+      expect(client.auth.currentSession!.isExpired, isFalse);
+      expect(await service.validAccessToken(forceRefresh: true), fresh);
+      expect(refreshes, 1);
+    },
+  );
+
   test('refresh rechazado no entrega un access token vencido', () async {
     final client = clientWith(
       (r) async => r.url.queryParameters['grant_type'] == 'password'

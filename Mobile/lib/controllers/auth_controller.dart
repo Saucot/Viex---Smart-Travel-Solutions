@@ -19,6 +19,8 @@ class AuthController extends ChangeNotifier {
       _onUserChanged,
       onError: (Object error, StackTrace stack) {
         if (_disposed || !_acceptEvents) return;
+        final failure = safeAuthException(error, fallback: AuthFailure.session);
+        if (_preserveSessionOnNetworkFailure(failure)) return;
         ++_version;
         _clear();
         _status = AuthStatus.error;
@@ -114,23 +116,41 @@ class AuthController extends ChangeNotifier {
   }
 
   /// No se cachea el token en el controlador ni se entrega sin perfil propio.
-  Future<String?> validAccessToken() async {
+  Future<String?> validAccessToken({bool forceRefresh = false}) async {
     if (_disposed || _status != AuthStatus.authenticated) return null;
     final version = _version;
     try {
-      final token = await _service.validAccessToken();
+      final token = await _service.validAccessToken(forceRefresh: forceRefresh);
       if (!_isCurrent(version)) return null;
       if (token == null || _service.currentUser?.id != _user?.id) {
         throw const AuthServiceException(AuthFailure.session);
       }
+      if (_message != null) {
+        _message = null;
+        notifyListeners();
+      }
       return token;
     } catch (error) {
       if (_isCurrent(version)) {
+        final failure = safeAuthException(error, fallback: AuthFailure.session);
+        if (_preserveSessionOnNetworkFailure(failure)) throw failure;
         ++_version;
         _fail(error);
       }
       return null;
     }
+  }
+
+  bool _preserveSessionOnNetworkFailure(AuthServiceException failure) {
+    if (failure.kind != AuthFailure.network ||
+        _status != AuthStatus.authenticated ||
+        _user == null ||
+        _service.currentUser?.id != _user!.id) {
+      return false;
+    }
+    _message = failure.message;
+    notifyListeners();
+    return true;
   }
 
   Future<void> signOut() async {
