@@ -43,7 +43,23 @@ El flujo autentica con el SDK y consulta únicamente `usuarios` filtrando `auth_
 
 Las pruebas de Auth usan dependencias y HTTP simulados; no demuestran que el proyecto remoto acepte credenciales ni que tenga aplicado el trigger de perfiles o las políticas RLS versionadas en Backend. Falta la comprobación manual en Android con configuración pública legítima y una cuenta autorizada. El inicio sigue mostrando las experiencias de demostración existentes, no una personalización con el perfil real.
 
-No se implementan registro, Google/Apple, recuperación, confirmación de correo, persistencia entre reinicios, selección de itinerarios ni conexión del optimizador remoto.
+El alcance de 3A no incluye registro, Google/Apple, recuperación, confirmación de correo, persistencia entre reinicios, selección de itinerarios ni conexión del optimizador remoto. La selección se incorpora por separado en 3B.
+
+## Itinerarios propios — incremento 3B
+
+La sección remota de presupuesto incorpora **Consultar mis itinerarios** y una selección de registros de la cuenta, separadas de las actividades ficticias locales. La consulta es explícita: no se ejecuta automáticamente al iniciar sesión. Presenta carga, lista vacía, errores seguros y los itinerarios recibidos; no crea registros ni UUID.
+
+`SupabaseItineraryService` reutiliza el cliente y la sesión de Auth de 3A. Obtiene el perfil propio filtrando `usuarios.auth_id` por el usuario de Auth y consulta `itinerarios` con `usuario_id = usuarios.id`, bajo los permisos RLS del cliente autenticado. No utiliza credenciales administrativas ni invoca funciones.
+
+El resumen usa las columnas confirmadas en la referencia Backend `4e1f6bf`: `id`, `usuario_id`, `nombre`, `destino`, `presupuesto`, `estado`, `generado_at` e `itinerario_generado`. Presupuesto, estado y fecha de generación admiten nulos. El JSON generado solo se inspecciona para calcular una compatibilidad local conservadora con `readActivities`; no se incorpora como otro modelo de actividades, ni se considera que el valor de `estado` por sí solo pruebe contenido válido.
+
+Los registros sin contenido generado o con estructura incompatible se muestran, pero no pueden elegirse para la futura simulación. La comprobación admite actividades gratuitas y costos numéricos o cadenas numéricas, y detecta nombres/costos ausentes y actividades con identificadores repetidos. No sustituye la revalidación del servidor.
+
+`ItineraryController` comunica el ID recibido a `BudgetController.selectItinerary`. Al actualizar la lista, cerrar sesión, cambiar de usuario o invalidarse Auth, limpia selección y resultados asociados; las respuestas atrasadas se descartan mediante una versión del contexto. El presupuesto y las actividades de demostración locales se conservan.
+
+**La aplicación mantiene deshabilitado el botón de simulación en 3B.** `BudgetController` no recibe un servicio optimizador ni un proveedor de token desde `main.dart`. Las pruebas anteriores de presentación 2B con servicios simulados siguen disponibles; esto no implica una conexión real. No se guarda ni modifica ningún itinerario.
+
+Las pruebas de 3B usan servicios o HTTP simulados. Sigue pendiente verificar en Android contra Supabase autorizado la lectura del perfil, RLS, los tipos efectivos de la respuesta y el aislamiento entre dos cuentas. El listado está sujeto al límite de filas configurado en el servidor; no se incorpora paginación en este incremento. La conexión del optimizador corresponde a un incremento 3C posterior, no implementado aquí.
 
 ## Entorno probado
 

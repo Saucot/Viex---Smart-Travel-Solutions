@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'controllers/budget_controller.dart';
 import 'controllers/auth_controller.dart';
+import 'controllers/itinerary_controller.dart';
+import 'services/itinerary_service.dart';
 import 'services/supabase_auth_config.dart';
 import 'services/supabase_auth_service.dart';
 import 'views/budget_view.dart';
@@ -30,12 +33,19 @@ Future<void> main() async {
   final authService = await initializeViexAuth(
     SupabaseAuthConfig.fromEnvironment(),
   );
-  runApp(MyApp(authService: authService));
+  final itineraryService = authService is SupabaseAuthService
+      ? SupabaseItineraryService(
+          supabaseClient: Supabase.instance.client,
+          authService: authService,
+        )
+      : const UnavailableItineraryService();
+  runApp(MyApp(authService: authService, itineraryService: itineraryService));
 }
 
 GoRouter buildViexRouter({
   required BudgetController budgetController,
   required AuthController authController,
+  required ItineraryController itineraryController,
 }) => GoRouter(
   initialLocation: '/bienvenida',
   routes: [
@@ -49,7 +59,10 @@ GoRouter buildViexRouter({
     GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
     GoRoute(
       path: '/presupuesto',
-      builder: (_, _) => BudgetView(controller: budgetController),
+      builder: (_, _) => BudgetView(
+        controller: budgetController,
+        itineraryController: itineraryController,
+      ),
     ),
     GoRoute(
       path: '/experiencia/:id',
@@ -67,9 +80,14 @@ GoRouter buildViexRouter({
 );
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, this.authService = const UnavailableAuthService()});
+  const MyApp({
+    super.key,
+    this.authService = const UnavailableAuthService(),
+    this.itineraryService = const UnavailableItineraryService(),
+  });
 
   final AuthService authService;
+  final ItineraryService itineraryService;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -78,14 +96,21 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   final _budgetController = BudgetController();
   late final _authController = AuthController(widget.authService);
+  late final _itineraryController = ItineraryController(
+    authController: _authController,
+    budgetController: _budgetController,
+    itineraryService: widget.itineraryService,
+  );
   late final GoRouter _router = buildViexRouter(
     budgetController: _budgetController,
     authController: _authController,
+    itineraryController: _itineraryController,
   );
 
   @override
   void dispose() {
     _router.dispose();
+    _itineraryController.dispose();
     _budgetController.dispose();
     _authController.dispose();
     super.dispose();

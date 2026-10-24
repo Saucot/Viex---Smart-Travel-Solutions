@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/budget_controller.dart';
+import '../controllers/itinerary_controller.dart';
 import 'widgets/budget_simulation_panel.dart';
+import 'widgets/itinerary_selection_panel.dart';
 import 'widgets/viex_ui.dart';
 
 /// Demostración local y presentación de simulaciones mediante dependencia inyectada.
 class BudgetView extends StatefulWidget {
-  const BudgetView({super.key, required this.controller});
+  const BudgetView({
+    super.key,
+    required this.controller,
+    this.itineraryController,
+  });
 
   final BudgetController controller;
+  final ItineraryController? itineraryController;
 
   @override
   State<BudgetView> createState() => _BudgetViewState();
@@ -185,9 +192,16 @@ class _BudgetViewState extends State<BudgetView> {
           'válida y un itinerario propio seleccionado. No guarda cambios.',
         ),
         const SizedBox(height: 12),
+        if (widget.itineraryController != null)
+          ItinerarySelectionPanel(controller: widget.itineraryController!),
         FilledButton(
           key: const Key('request-simulation'),
-          onPressed: controller.isSimulating ? null : _requestSimulation,
+          // En 3B la app solo consulta/selecciona. Se conserva la presentación
+          // 2B con servicios simulados inyectados, sin conectarla al backend.
+          onPressed:
+              widget.itineraryController != null || controller.isSimulating
+              ? null
+              : _requestSimulation,
           style: FilledButton.styleFrom(
             backgroundColor: ViexPalette.orange,
             foregroundColor: Colors.white,
