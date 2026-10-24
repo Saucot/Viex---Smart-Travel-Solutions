@@ -29,6 +29,8 @@ class BudgetController extends ChangeNotifier {
   final Future<String?> Function()? accessTokenProvider;
   final Future<String?> Function()? refreshAccessTokenProvider;
   String? _selectedItineraryId;
+  Object? _selectedContentRevision;
+  Object? _simulationContentRevision;
   BudgetSimulation? _simulation;
   BudgetSimulationStatus _simulationStatus = BudgetSimulationStatus.initial;
   String? _simulationError;
@@ -40,12 +42,18 @@ class BudgetController extends ChangeNotifier {
   String? get simulationError => _simulationError;
   bool get isSimulating => _simulationStatus == BudgetSimulationStatus.loading;
   String? get selectedItineraryId => _selectedItineraryId;
+  Object? get simulationContentRevision => _simulationContentRevision;
 
   /// La futura selección autenticada suministra un itinerario propio.
   /// Pasar null al cerrar sesión también invalida cualquier respuesta pendiente.
-  void selectItinerary(String? itineraryId) {
-    if (_disposed || _selectedItineraryId == itineraryId) return;
+  void selectItinerary(String? itineraryId, {Object? contentRevision}) {
+    if (_disposed ||
+        (_selectedItineraryId == itineraryId &&
+            _selectedContentRevision == contentRevision)) {
+      return;
+    }
     _selectedItineraryId = itineraryId;
+    _selectedContentRevision = contentRevision;
     _invalidateSimulation();
     notifyListeners();
   }
@@ -53,6 +61,7 @@ class BudgetController extends ChangeNotifier {
   void _invalidateSimulation() {
     _requestVersion++;
     _simulation = null;
+    _simulationContentRevision = null;
     _simulationError = null;
     if (_simulationStatus != BudgetSimulationStatus.initial) {
       _simulationStatus = BudgetSimulationStatus.discarded;
@@ -90,7 +99,9 @@ class BudgetController extends ChangeNotifier {
     }
 
     final version = ++_requestVersion;
+    final sourceRevision = _selectedContentRevision;
     _simulation = null;
+    _simulationContentRevision = null;
     _simulationError = null;
     _simulationStatus = BudgetSimulationStatus.loading;
     notifyListeners();
@@ -135,6 +146,7 @@ class BudgetController extends ChangeNotifier {
       }
       if (!_isCurrent(version)) return;
       _simulation = result;
+      _simulationContentRevision = sourceRevision;
       _simulationStatus = result.warnings.isNotEmpty || !result.withinBudget
           ? BudgetSimulationStatus.warning
           : BudgetSimulationStatus.success;
@@ -166,6 +178,7 @@ class BudgetController extends ChangeNotifier {
 
   void _showError(String message) {
     _simulation = null;
+    _simulationContentRevision = null;
     _simulationError = message;
     _simulationStatus = BudgetSimulationStatus.error;
     notifyListeners();

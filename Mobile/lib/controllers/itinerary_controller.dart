@@ -134,7 +134,7 @@ class ItineraryController extends ChangeNotifier {
       final matches = _itineraries.where((item) => item.id == id);
       if (matches.isEmpty || !matches.first.canRequestSimulation) return false;
       _selected = matches.first;
-      _budget.selectItinerary(id);
+      _budget.selectItinerary(id, contentRevision: _selected!.contentRevision);
     }
     notifyListeners();
     return true;

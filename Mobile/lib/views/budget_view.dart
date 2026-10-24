@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../controllers/budget_controller.dart';
 import '../controllers/itinerary_controller.dart';
@@ -198,6 +199,13 @@ class _BudgetViewState extends State<BudgetView> {
         const SizedBox(height: 12),
         if (widget.itineraryController != null)
           ItinerarySelectionPanel(controller: widget.itineraryController!),
+        if (widget.itineraryController?.selected != null)
+          OutlinedButton.icon(
+            key: const Key('open-itinerary-map'),
+            onPressed: () => context.push('/mapa'),
+            icon: const Icon(Icons.map_outlined),
+            label: const Text('Ver itinerario en Mapa VIEX'),
+          ),
         if (widget.itineraryController != null &&
             (controller.optimizerService == null ||
                 controller.accessTokenProvider == null))

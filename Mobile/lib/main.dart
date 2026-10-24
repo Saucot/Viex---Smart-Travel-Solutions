@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'controllers/budget_controller.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/itinerary_controller.dart';
+import 'controllers/itinerary_map_controller.dart';
 import 'services/itinerary_service.dart';
 import 'services/budget_optimizer_service.dart';
 import 'services/supabase_auth_config.dart';
@@ -55,6 +56,8 @@ GoRouter buildViexRouter({
   required BudgetController budgetController,
   required AuthController authController,
   required ItineraryController itineraryController,
+  ItineraryMapController? mapController,
+  MapCanvasBuilder? mapCanvasBuilder,
 }) => GoRouter(
   initialLocation: '/bienvenida',
   routes: [
@@ -82,7 +85,10 @@ GoRouter buildViexRouter({
       path: '/mapa',
       builder: (_, _) => Scaffold(
         appBar: AppBar(title: const Text('Mapa VIEX')),
-        body: const MapView(),
+        body: MapView(
+          controller: mapController,
+          mapCanvasBuilder: mapCanvasBuilder,
+        ),
       ),
     ),
   ],
@@ -124,6 +130,11 @@ class _MyAppState extends State<MyApp> {
     budgetController: _budgetController,
     authController: _authController,
     itineraryController: _itineraryController,
+    mapController: _mapController,
+  );
+  late final _mapController = ItineraryMapController(
+    itineraries: _itineraryController,
+    budget: _budgetController,
   );
 
   Future<String?> _simulationToken({bool forceRefresh = false}) async {
@@ -137,6 +148,7 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     _router.dispose();
+    _mapController.dispose();
     _itineraryController.dispose();
     _budgetController.dispose();
     widget.optimizerService?.close();

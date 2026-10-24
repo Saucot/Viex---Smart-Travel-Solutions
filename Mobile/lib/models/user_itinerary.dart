@@ -1,6 +1,9 @@
+import 'itinerary_activity.dart';
+
 enum GeneratedContentStatus { missing, incompatible, compatible }
 
-/// Resumen de public.itinerarios. No es un modelo del mapa ni una simulación.
+/// Resumen de public.itinerarios y proyección del contenido original consultado.
+/// No sustituye el contrato de la simulación ni los modelos provisionales del mapa.
 class UserItinerary {
   const UserItinerary({
     required this.id,
@@ -11,6 +14,8 @@ class UserItinerary {
     required this.state,
     required this.generatedAt,
     required this.generatedContentStatus,
+    this.originalActivities = const [],
+    this.contentRevision,
   });
 
   final String id;
@@ -21,6 +26,10 @@ class UserItinerary {
   final String? state;
   final DateTime? generatedAt;
   final GeneratedContentStatus generatedContentStatus;
+  final List<ItineraryActivity> originalActivities;
+
+  /// Identidad de la instantánea local, no una revisión certificada remota.
+  final Object? contentRevision;
 
   bool get canRequestSimulation =>
       generatedContentStatus == GeneratedContentStatus.compatible;
@@ -58,6 +67,8 @@ class UserItinerary {
       _invalid();
     }
     final generated = json['itinerario_generado'];
+    final compatible =
+        generated != null && _compatibleGeneratedContent(generated);
     return UserItinerary(
       id: id,
       ownerProfileId: owner,
@@ -66,9 +77,13 @@ class UserItinerary {
       budget: budget as num?,
       state: state as String?,
       generatedAt: date == null ? null : DateTime.parse(date as String),
+      originalActivities: compatible
+          ? ItineraryActivity.fromGenerated(generated as Map)
+          : const [],
+      contentRevision: compatible ? Object() : null,
       generatedContentStatus: generated == null
           ? GeneratedContentStatus.missing
-          : _compatibleGeneratedContent(generated)
+          : compatible
           ? GeneratedContentStatus.compatible
           : GeneratedContentStatus.incompatible,
     );
