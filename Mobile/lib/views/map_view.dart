@@ -1,84 +1,257 @@
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
-import '../models/activity.dart';
+import '../controllers/itinerary_map_controller.dart';
 
-const _localActivityData = <Map<String, dynamic>>[
-  {
-    'nombre': 'Punto técnico A',
-    'categoria': 'prueba',
-    'costo_estimado': 0,
-    'descripcion': 'Coordenada local usada solo para verificar marcadores.',
-    'ubicacion': {
-      'nombre_lugar': 'Punto técnico A',
-      'direccion': 'Dato local de prueba',
-      'latitud': 25,
-      'longitud': -103.0,
-    },
-  },
-  {
-    'nombre': 'Punto técnico B',
-    'categoria': 'prueba',
-    'costo_estimado': 0.0,
-    'descripcion': 'Segunda coordenada local para verificar marcadores.',
-    'ubicacion': {
-      'nombre_lugar': 'Punto técnico B',
-      'direccion': 'Dato local de prueba',
-      'latitud': 25.1,
-      'longitud': -103.1,
-    },
-  },
-];
+typedef MapCanvasBuilder = Widget Function(BuildContext, List<MappedActivity>);
+typedef NativeMapBuilder = Widget Function(
+  CameraViewportState,
+  Future<void> Function(MapboxMap),
+);
 
-final _validTestActivities = _localActivityData
-    .map(Activity.fromJson)
-    .where((activity) => activity.ubicacion.hasValidCoordinates)
-    .toList(growable: false);
+/// La misma vista de mapa, alimentada por la selección autenticada.
+class MapView extends StatelessWidget {
+  const MapView({
+    super.key,
+    this.controller,
+    this.mapCanvasBuilder,
+    this.nativeMapBuilder,
+  });
+  final ItineraryMapController? controller;
 
-class MapView extends StatefulWidget {
-  const MapView({super.key});
+  /// Sustituye solo la superficie nativa en pruebas sin token, red ni plataforma.
+  final MapCanvasBuilder? mapCanvasBuilder;
+
+  /// Permite probar el ciclo de vida real de esta vista sin iniciar el SDK nativo.
+  @visibleForTesting
+  final NativeMapBuilder? nativeMapBuilder;
 
   @override
-  State<MapView> createState() => _MapViewState();
-}
+  Widget build(BuildContext context) => controller == null
+      ? _content(context)
+      : ListenableBuilder(
+          listenable: controller!,
+          builder: (context, _) => _content(context),
+        );
 
-class _MapViewState extends State<MapView> {
-  Future<void> _onMapCreated(MapboxMap mapboxMap) async {
-    final pointAnnotationManager = await mapboxMap.annotations
-        .createPointAnnotationManager();
-    await pointAnnotationManager.setTextAllowOverlap(true);
-
-    final markerOptions = _validTestActivities
-        .map((activity) {
-          final location = activity.ubicacion;
-          return PointAnnotationOptions(
-            geometry: Point(
-              coordinates: Position(location.longitud, location.latitud),
-            ),
-            textField: activity.nombre,
-            textColor: Colors.deepPurple.toARGB32(),
-            textHaloColor: Colors.white.toARGB32(),
-            textHaloWidth: 1.5,
-            textSize: 14,
-          );
-        })
+  Widget _content(BuildContext context) {
+    final itinerary = controller?.itinerary;
+    final cameraTarget = controller?.cameraTarget ?? MapCameraTarget.regional;
+    final activities = controller?.activities ?? const <MappedActivity>[];
+    final markers = activities
+        .where((activity) => activity.hasMarker)
         .toList(growable: false);
-
-    await pointAnnotationManager.createMulti(markerOptions);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SizedBox.expand(
-        child: MapWidget(
-          viewport: CameraViewportState(
-            center: Point(coordinates: Position(-103.05, 25.05)),
-            zoom: 11,
+    return SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            flex: 2,
+            child: KeyedSubtree(
+              key: ValueKey(controller?.renderContext),
+              child:
+                  mapCanvasBuilder?.call(context, markers) ??
+                  _NativeItineraryMap(
+                    markers: markers,
+                    cameraTarget: cameraTarget,
+                    nativeMapBuilder: nativeMapBuilder,
+                  ),
+            ),
           ),
-          onMapCreated: _onMapCreated,
-        ),
+          Expanded(
+            flex: 3,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(overscroll: false),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    cameraTarget.label,
+                    key: const Key('map-camera-reference'),
+                  ),
+                  const SizedBox(height: 8),
+                  if (itinerary == null)
+                    const Text(
+                      'Selecciona un itinerario propio desde Presupuesto para verlo en el mapa.',
+                    )
+                  else ...[
+                    Text(
+                      itinerary.name,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(
+                      '${activities.length} actividades originales · ${markers.length} ubicaciones disponibles',
+                    ),
+                    const SizedBox(height: 8),
+                    if (controller!.hasInconsistency)
+                      const Text(
+                        'No se puede relacionar de forma fiable esta simulación con el itinerario consultado. '
+                        'Se muestran los originales sin asignar estados conservada/retirada.',
+                        key: Key('map-inconsistency'),
+                      ),
+                    if (activities.any(
+                      (item) =>
+                          item.state == MapActivityState.kept ||
+                          item.state == MapActivityState.removed,
+                    ))
+                      const Text(
+                        'Comparación con la versión consultada. Simulación no guardada; el itinerario original no cambió.',
+                      ),
+                    if (markers.isEmpty)
+                      const Text(
+                        'No hay coordenadas utilizables con procedencia aceptada. '
+                        'El mapa permanece disponible, sin marcadores del itinerario.',
+                        key: Key('map-no-coordinates'),
+                      ),
+                    const SizedBox(height: 8),
+                    for (final item in activities)
+                      Card(
+                        child: ListTile(
+                          key: ValueKey('map-activity-${item.activity.id}'),
+                          leading: Icon(
+                            markerIcon(item.state),
+                            color: markerColor(item.state),
+                          ),
+                          title: Text(item.activity.name),
+                          subtitle: Text(
+                            [
+                              if (item.activity.placeName != null)
+                                item.activity.placeName!,
+                              if (item.activity.address != null)
+                                item.activity.address!,
+                              item.stateLabel,
+                              item.locationLabel,
+                            ].join('\n'),
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+Color markerColor(MapActivityState state) => switch (state) {
+  MapActivityState.kept => Colors.green,
+  MapActivityState.removed => Colors.deepOrange,
+  MapActivityState.original => Colors.blue,
+  MapActivityState.inconsistent => Colors.grey,
+};
+
+IconData markerIcon(MapActivityState state) => switch (state) {
+  MapActivityState.kept => Icons.check_circle_outline,
+  MapActivityState.removed => Icons.remove_circle_outline,
+  MapActivityState.original => Icons.place_outlined,
+  MapActivityState.inconsistent => Icons.help_outline,
+};
+
+PointAnnotationOptions markerOptionsFor(MappedActivity item) {
+  if (!item.hasMarker) throw ArgumentError('La ubicación no está aprobada.');
+  return PointAnnotationOptions(
+    geometry: Point(
+      coordinates: Position(item.activity.longitude!, item.activity.latitude!),
+    ),
+    textField: '${item.activity.name} · ${item.stateLabel}',
+    textColor: markerColor(item.state).toARGB32(),
+    textHaloColor: Colors.white.toARGB32(),
+    textHaloWidth: 1.5,
+    textSize: 14,
+  );
+}
+
+class _NativeItineraryMap extends StatefulWidget {
+  const _NativeItineraryMap({
+    required this.markers,
+    required this.cameraTarget,
+    this.nativeMapBuilder,
+  });
+  final List<MappedActivity> markers;
+  final MapCameraTarget cameraTarget;
+  final NativeMapBuilder? nativeMapBuilder;
+  @override
+  State<_NativeItineraryMap> createState() => _NativeItineraryMapState();
+}
+
+class _NativeItineraryMapState extends State<_NativeItineraryMap> {
+  bool _failed = false;
+  int _nativeGeneration = 0;
+  // MapWidget compara viewport durante didUpdateWidget: conservar la misma
+  // instancia evita transiciones que deshagan pan/zoom tras reconstrucciones.
+  late final _initialViewport = CameraViewportState(
+    center: Point(
+      coordinates: Position(
+        widget.cameraTarget.longitude,
+        widget.cameraTarget.latitude,
+      ),
+    ),
+    zoom: widget.cameraTarget.zoom,
+  );
+  bool _isCurrent(int generation) => mounted && generation == _nativeGeneration;
+
+  Future<void> _onMapCreated(MapboxMap map) async {
+    if (!mounted) return;
+    final generation = ++_nativeGeneration;
+    try {
+      final annotations = await map.annotations.createPointAnnotationManager();
+      if (!_isCurrent(generation)) return;
+      await annotations.setTextAllowOverlap(true);
+      if (!_isCurrent(generation) || widget.markers.isEmpty) return;
+      await annotations.createMulti(
+        widget.markers.map(markerOptionsFor).toList(growable: false),
+      );
+      if (!_isCurrent(generation)) return;
+      final camera = await map.cameraForCoordinatesPadding(
+        widget.markers
+            .map(
+              (item) => Point(
+                coordinates: Position(
+                  item.activity.longitude!,
+                  item.activity.latitude!,
+                ),
+              ),
+            )
+            .toList(growable: false),
+        CameraOptions(),
+        MbxEdgeInsets(top: 32, left: 32, bottom: 32, right: 32),
+        14,
+        null,
+      );
+      if (_isCurrent(generation)) await map.setCamera(camera);
+    } catch (_) {
+      // Sin cuerpos remotos, tokens ni datos de usuario en los diagnósticos.
+      if (_isCurrent(generation)) {
+        debugPrint('VIEX Mapbox: no se pudo preparar la capa de anotaciones.');
+        setState(() => _failed = true);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    ++_nativeGeneration;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      widget.nativeMapBuilder?.call(_initialViewport, _onMapCreated) ??
+          MapWidget(viewport: _initialViewport, onMapCreated: _onMapCreated),
+      if (_failed)
+        const Align(
+          alignment: Alignment.topCenter,
+          child: Material(
+            child: Text(
+              'No se pudieron mostrar las ubicaciones. La lista sigue disponible.',
+            ),
+          ),
+        ),
+    ],
+  );
 }
