@@ -67,6 +67,14 @@ class HomeView extends StatelessWidget {
               child: Text('Recomendados para ti',
                 style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
             ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: TextButton.icon(
+                onPressed: () => context.push('/gps'),
+                icon: const Icon(Icons.my_location),
+                label: const Text('GPS puntual · S6-01'),
+              ),
+            ),
             const SizedBox(height: 20),
             SizedBox(
               height: 350,

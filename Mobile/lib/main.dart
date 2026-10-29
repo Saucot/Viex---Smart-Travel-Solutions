@@ -8,6 +8,7 @@ import 'controllers/auth_controller.dart';
 import 'controllers/itinerary_controller.dart';
 import 'controllers/itinerary_map_controller.dart';
 import 'services/itinerary_service.dart';
+import 'services/device_location_service.dart';
 import 'services/budget_optimizer_service.dart';
 import 'services/supabase_auth_config.dart';
 import 'services/supabase_auth_service.dart';
@@ -15,6 +16,7 @@ import 'views/budget_view.dart';
 import 'views/experience_detail_view.dart';
 import 'views/explore_view.dart';
 import 'views/home_view.dart';
+import 'views/gps_view.dart';
 import 'views/map_view.dart';
 import 'views/sign_in_view.dart';
 import 'views/sign_up_view.dart';
@@ -58,7 +60,9 @@ GoRouter buildViexRouter({
   required ItineraryController itineraryController,
   ItineraryMapController? mapController,
   MapCanvasBuilder? mapCanvasBuilder,
+  DeviceLocationService? locationService,
 }) => GoRouter(
+  observers: [gpsRouteObserver],
   initialLocation: '/bienvenida',
   routes: [
     GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
@@ -68,6 +72,7 @@ GoRouter buildViexRouter({
       builder: (_, _) => SignInView(controller: authController),
     ),
     GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
+    GoRoute(path: '/gps', builder: (_, _) => GpsView(service: locationService)),
     GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
     GoRoute(
       path: '/presupuesto',
@@ -100,11 +105,13 @@ class MyApp extends StatefulWidget {
     this.authService = const UnavailableAuthService(),
     this.itineraryService = const UnavailableItineraryService(),
     this.optimizerService,
+    this.locationService,
   });
 
   final AuthService authService;
   final ItineraryService itineraryService;
   final BudgetOptimizerService? optimizerService;
+  final DeviceLocationService? locationService;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -131,6 +138,7 @@ class _MyAppState extends State<MyApp> {
     authController: _authController,
     itineraryController: _itineraryController,
     mapController: _mapController,
+    locationService: widget.locationService,
   );
   late final _mapController = ItineraryMapController(
     itineraries: _itineraryController,
