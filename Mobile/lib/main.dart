@@ -4,6 +4,15 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'controllers/budget_controller.dart';
+import 'controllers/gps_controller.dart';
+import 'controllers/mission_controller.dart';
+import 'models/tourist_mission.dart';
+import 'services/gps_mission_location_verifier.dart';
+import 'views/mission_list_view.dart';
+import 'views/mission_location_view.dart';
+import 'views/mission_riddle_view.dart';
+import 'views/mission_completed_view.dart';
+import 'views/widgets/mission_ui.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/itinerary_controller.dart';
 import 'controllers/itinerary_map_controller.dart';
@@ -61,8 +70,10 @@ GoRouter buildViexRouter({
   ItineraryMapController? mapController,
   MapCanvasBuilder? mapCanvasBuilder,
   DeviceLocationService? locationService,
+  MissionController? missionController,
 }) => GoRouter(
-  observers: [gpsRouteObserver],
+  refreshListenable: missionController,
+  observers: [gpsRouteObserver, missionRouteObserver],
   initialLocation: '/bienvenida',
   routes: [
     GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
@@ -72,7 +83,47 @@ GoRouter buildViexRouter({
       builder: (_, _) => SignInView(controller: authController),
     ),
     GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
-    GoRoute(path: '/gps', builder: (_, _) => GpsView(service: locationService)),
+    GoRoute(
+      path: '/gps',
+      builder: (_, _) => GpsView(service: locationService),
+    ),
+    GoRoute(
+      path: '/misiones',
+      redirect: (_, _) => missionController == null ? '/inicio' : null,
+      builder: (_, _) => MissionListView(controller: missionController!),
+    ),
+    GoRoute(
+      path: '/misiones/:missionId/ubicacion',
+      redirect: (_, state) => _missionRedirect(missionController, state),
+      builder: (_, state) => MissionLocationView(
+        key: ValueKey(state.pathParameters['missionId']),
+        controller: missionController!,
+      ),
+    ),
+    GoRoute(
+      path: '/misiones/:missionId/acertijo',
+      redirect: (_, state) => _missionRedirect(
+        missionController,
+        state,
+        requiredStage: MissionStage.riddleUnlocked,
+      ),
+      builder: (_, state) => MissionRiddleView(
+        key: ValueKey(state.pathParameters['missionId']),
+        controller: missionController!,
+      ),
+    ),
+    GoRoute(
+      path: '/misiones/:missionId/completada',
+      redirect: (_, state) => _missionRedirect(
+        missionController,
+        state,
+        requiredStage: MissionStage.completed,
+      ),
+      builder: (_, state) => MissionCompletedView(
+        key: ValueKey(state.pathParameters['missionId']),
+        controller: missionController!,
+      ),
+    ),
     GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
     GoRoute(
       path: '/presupuesto',
@@ -99,6 +150,27 @@ GoRouter buildViexRouter({
   ],
 );
 
+String? _missionRedirect(
+  MissionController? controller,
+  GoRouterState state, {
+  MissionStage? requiredStage,
+}) {
+  if (controller == null) return '/inicio';
+  final id = state.pathParameters['missionId'];
+  if (id == null || controller.selectedMission?.id != id) return '/misiones';
+  if (controller.stage == MissionStage.completed) {
+    return requiredStage == MissionStage.completed
+        ? null
+        : missionCompletedPath(id);
+  }
+  if (requiredStage != null && controller.stage != requiredStage) {
+    return controller.stage == MissionStage.riddleUnlocked
+        ? missionRiddlePath(id)
+        : missionLocationPath(id);
+  }
+  return null;
+}
+
 class MyApp extends StatefulWidget {
   const MyApp({
     super.key,
@@ -106,18 +178,32 @@ class MyApp extends StatefulWidget {
     this.itineraryService = const UnavailableItineraryService(),
     this.optimizerService,
     this.locationService,
+    this.missionLocationService,
+    this.missionCatalog,
   });
 
   final AuthService authService;
   final ItineraryService itineraryService;
   final BudgetOptimizerService? optimizerService;
   final DeviceLocationService? locationService;
+  final DeviceLocationService? missionLocationService;
+  final Iterable<TouristMission>? missionCatalog;
 
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
 class _MyAppState extends State<MyApp> {
+  late final _missionGps = GpsController(
+    widget.missionLocationService ?? GeolocatorDeviceLocationService(),
+  );
+  late final _missionVerifier = GpsMissionLocationVerifier(
+    gpsController: _missionGps,
+  );
+  late final _missionController = MissionController(
+    missions: widget.missionCatalog,
+    locationVerifier: _missionVerifier,
+  );
   late final _budgetController = BudgetController(
     optimizerService: widget.optimizerService,
     accessTokenProvider: widget.optimizerService == null
@@ -139,6 +225,7 @@ class _MyAppState extends State<MyApp> {
     itineraryController: _itineraryController,
     mapController: _mapController,
     locationService: widget.locationService,
+    missionController: _missionController,
   );
   late final _mapController = ItineraryMapController(
     itineraries: _itineraryController,
@@ -156,6 +243,9 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     _router.dispose();
+    _missionController.dispose();
+    _missionVerifier.dispose();
+    _missionGps.dispose();
     _mapController.dispose();
     _itineraryController.dispose();
     _budgetController.dispose();

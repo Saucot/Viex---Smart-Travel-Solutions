@@ -69,10 +69,20 @@ class HomeView extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: TextButton.icon(
-                onPressed: () => context.push('/gps'),
-                icon: const Icon(Icons.my_location),
-                label: const Text('GPS puntual · S6-01'),
+              child: Wrap(
+                spacing: 12,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => context.push('/gps'),
+                    icon: const Icon(Icons.my_location),
+                    label: const Text('GPS puntual · S6-01'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => context.push('/misiones'),
+                    icon: const Icon(Icons.explore_outlined),
+                    label: const Text('Misiones'),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 20),

@@ -132,6 +132,13 @@ class MissionController extends ChangeNotifier {
     return MissionAnswerResult.completed;
   }
 
+  /// Cancela la comprobación al abandonar su pantalla, sin borrar el progreso.
+  void cancelVerification({bool notify = true}) {
+    if (_disposed || !_isVerifying) return;
+    _invalidateVerification();
+    if (notify) notifyListeners();
+  }
+
   bool _isCurrent(int version, String missionId) =>
       !_disposed && _requestVersion == version && _selected?.id == missionId;
 
