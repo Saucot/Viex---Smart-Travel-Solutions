@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/gps_controller.dart';
+import '../controllers/gps_lifecycle_binding.dart';
 import '../models/device_location.dart';
 import '../services/device_location_service.dart';
 import 'widgets/viex_ui.dart';
@@ -15,17 +16,20 @@ class GpsView extends StatefulWidget {
   State<GpsView> createState() => _GpsViewState();
 }
 
-class _GpsViewState extends State<GpsView>
-    with WidgetsBindingObserver, RouteAware {
+class _GpsViewState extends State<GpsView> with RouteAware {
   late final _controller = GpsController(
     widget.service ?? GeolocatorDeviceLocationService(),
   );
   ModalRoute<dynamic>? _route;
+  late final GpsLifecycleBinding _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    _lifecycle = GpsLifecycleBinding(
+      _controller,
+      isCurrent: () => _route?.isCurrent ?? true,
+    );
   }
 
   @override
@@ -47,21 +51,9 @@ class _GpsViewState extends State<GpsView>
   void didPopNext() => _controller.activate();
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      if (_route?.isCurrent ?? true) _controller.activate();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
-      _controller.deactivate();
-    }
-    // inactive también ocurre con el diálogo de permisos, sin ocultar la app.
-  }
-
-  @override
   void dispose() {
     gpsRouteObserver.unsubscribe(this);
-    WidgetsBinding.instance.removeObserver(this);
+    _lifecycle.dispose();
     _controller.dispose();
     super.dispose();
   }

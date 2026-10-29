@@ -1,3 +1,5 @@
+import 'mission_location_requirement.dart';
+
 /// Etapas locales: solo el controlador puede avanzar el progreso que administra.
 enum MissionStage { awaitingLocation, riddleUnlocked, completed }
 
@@ -15,7 +17,7 @@ class MissionRiddle {
 }
 
 /// Definición local, independiente de contratos Backend y de objetivos GPS.
-/// No asigna coordenadas, radios ni umbrales de precisión todavía no acordados.
+/// Solo acepta configuración geográfica explícita; no asume datos de Supabase.
 class TouristMission {
   TouristMission({
     required String id,
@@ -23,15 +25,23 @@ class TouristMission {
     required String description,
     required this.isDemo,
     required this.riddle,
+    this.locationRequirement,
   }) : id = _requiredText(id, 'id'),
        title = _requiredText(title, 'title'),
-       description = _requiredText(description, 'description');
+       description = _requiredText(description, 'description') {
+    if (!isDemo && locationRequirement?.isSynthetic == true) {
+      throw ArgumentError(
+        'Un objetivo sintético no representa una misión real.',
+      );
+    }
+  }
 
   final String id;
   final String title;
   final String description;
   final bool isDemo;
   final MissionRiddle riddle;
+  final MissionLocationRequirement? locationRequirement;
 }
 
 String _requiredText(String value, String name) {

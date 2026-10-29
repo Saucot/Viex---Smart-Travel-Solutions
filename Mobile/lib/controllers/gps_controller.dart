@@ -19,6 +19,7 @@ class GpsController extends ChangeNotifier {
   bool _active = true;
   bool _busy = false;
   bool _disposed = false;
+  int _notificationDepth = 0;
   int _version = 0;
 
   GpsStatus get status => _status;
@@ -26,6 +27,7 @@ class GpsController extends ChangeNotifier {
   DeviceLocationFailure? get failure => _failure;
   DeviceLocationAccuracy? get accuracyStatus => _accuracyStatus;
   bool get isBusy => _busy;
+  bool get isActive => _active && !_disposed;
   String? get message =>
       _failure == null ? null : DeviceLocationException(_failure!).message;
 
@@ -39,6 +41,8 @@ class GpsController extends ChangeNotifier {
     _status = GpsStatus.loading;
     notifyListeners();
     try {
+      // Un listener de loading puede cancelar, desactivar o liberar el controlador.
+      if (!_isCurrent(version)) return;
       final result = await _service.readCurrent(timeout: timeout);
       if (!_isCurrent(version)) return;
       _location = result;
@@ -66,6 +70,12 @@ class GpsController extends ChangeNotifier {
   void deactivate() {
     if (_disposed || !_active) return;
     _active = false;
+    cancelReading();
+  }
+
+  /// Cancela la muestra pendiente sin cambiar si la pantalla está activa.
+  void cancelReading() {
+    if (_disposed) return;
     ++_version;
     _service.cancel();
     _location = null;
@@ -91,11 +101,26 @@ class GpsController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (_disposed) return;
+    _notificationDepth++;
+    try {
+      super.notifyListeners();
+    } finally {
+      _notificationDepth--;
+      // Los recursos se invalidan al instante; cerrar ChangeNotifier espera
+      // a que salgan todos sus callbacks síncronos, incluso los anidados.
+      if (_notificationDepth == 0 && _disposed) super.dispose();
+    }
+  }
+
+  @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     ++_version;
     _service.cancel();
     _location = null;
-    super.dispose();
+    if (_notificationDepth == 0) super.dispose();
   }
 }
