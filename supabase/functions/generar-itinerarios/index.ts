@@ -34,6 +34,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function isSuccessfulItineraryUpdate(
+  updatedItinerary: unknown,
+  errorUpdate: unknown,
+): boolean {
+  return !errorUpdate &&
+    isRecord(updatedItinerary) &&
+    typeof updatedItinerary.id === "string" &&
+    updatedItinerary.id.length > 0;
+}
+
 function normalizedText(value: string) {
   return value
     .normalize("NFD")
@@ -76,6 +86,7 @@ export function validateGeneratedItinerary(
     !Number.isFinite(presupuesto_maximo) ||
     presupuesto_maximo < 0 ||
     !Array.isArray(dias) ||
+    dias.length === 0 ||
     typeof costo_total_estimado !== "number" ||
     !Number.isFinite(costo_total_estimado) ||
     costo_total_estimado < 0
@@ -125,10 +136,22 @@ export function validateGeneratedItinerary(
     ) {
       return { ok: false, reason: "Los días no son válidos o están repetidos" };
     }
+    const expectedDayNumber = dayNumbers.size + 1;
+
+    if (dayNumber !== expectedDayNumber) {
+      return {
+        ok: false,
+        reason: "Los días deben estar numerados consecutivamente del 1 al N",
+      };
+    }
+
     dayNumbers.add(dayNumber);
 
-    if (!Array.isArray(day.actividades)) {
-      return { ok: false, reason: "Un día no contiene una lista de actividades" };
+    if (!Array.isArray(day.actividades) || day.actividades.length === 0) {
+      return {
+        ok: false,
+        reason: "Cada día generado debe tener al menos una actividad",
+      };
     }
 
     for (const activity of day.actividades) {
@@ -452,7 +475,7 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
     }
     itinerarioGenerado = validation.value;
 
-    const { error: errorUpdate } = await supabase
+    const { data: updatedItinerary, error: errorUpdate } = await supabase
       .from("itinerarios")
       .update({
         itinerario_generado: itinerarioGenerado,
@@ -460,9 +483,12 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
         generado_at: new Date().toISOString(),
         estado: "generado",
       })
-      .eq("id", itinerario_id);
+      .eq("id", itinerario_id)
+      .eq("usuario_id", perfil.id)
+      .select("id")
+      .maybeSingle();
 
-    if (errorUpdate) {
+    if (!isSuccessfulItineraryUpdate(updatedItinerary, errorUpdate)) {
       console.error("No se pudo guardar el itinerario generado", errorUpdate);
       await resetGenerationState();
       return jsonResponse({ error: "No se pudo guardar el itinerario generado" }, 500);

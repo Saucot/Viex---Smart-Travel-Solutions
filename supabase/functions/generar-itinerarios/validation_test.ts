@@ -1,4 +1,7 @@
-import { validateGeneratedItinerary } from "./index.ts";
+import {
+  isSuccessfulItineraryUpdate,
+  validateGeneratedItinerary,
+} from "./index.ts";
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -118,4 +121,97 @@ Deno.test("rechaza una cantidad de días que no coincide con las fechas", () => 
     sourceItinerary,
   );
   assert(!result.ok, "Se aceptó una cantidad de días incorrecta");
+});
+
+Deno.test("rechaza días fuera de secuencia", () => {
+  const generated = {
+    ...validGeneratedItinerary,
+    dias: [
+      {
+        ...validGeneratedItinerary.dias[0],
+        dia: 1,
+      },
+      {
+        ...validGeneratedItinerary.dias[0],
+        dia: 3,
+      },
+    ],
+  };
+
+  const result = validateGeneratedItinerary(
+    generated,
+    {
+      ...sourceItinerary,
+      fecha_fin: "2026-10-21",
+    },
+  );
+
+  assert(!result.ok, "Se aceptaron días fuera de secuencia");
+});
+
+Deno.test("rechaza un día sin actividades", () => {
+  const generated = {
+    ...validGeneratedItinerary,
+    dias: [
+      {
+        ...validGeneratedItinerary.dias[0],
+        actividades: [],
+      },
+    ],
+  };
+
+  const result = validateGeneratedItinerary(generated, sourceItinerary);
+
+  assert(!result.ok, "Se aceptó un día sin actividades");
+});
+
+Deno.test("rechaza un itinerario generado sin días", () => {
+  const generated = {
+    ...validGeneratedItinerary,
+    dias: [],
+    costo_total_estimado: 0,
+  };
+
+  const result = validateGeneratedItinerary(generated, {
+    destino: "Torreón",
+    presupuesto: 1500,
+  });
+
+  assert(!result.ok, "Se aceptó un itinerario sin días");
+});
+
+Deno.test("acepta una actividad gratuita con costo cero", () => {
+  const generated = {
+    ...validGeneratedItinerary,
+    dias: [{
+      ...validGeneratedItinerary.dias[0],
+      actividades: [{
+        ...validGeneratedItinerary.dias[0].actividades[0],
+        costo_estimado: 0,
+      }],
+    }],
+    costo_total_estimado: 0,
+  };
+
+  const result = validateGeneratedItinerary(
+    generated,
+    sourceItinerary,
+  );
+
+  assert(result.ok, "Se rechazó una actividad gratuita válida");
+});
+
+Deno.test("rechaza un UPDATE que no afecta filas", () => {
+  const result = isSuccessfulItineraryUpdate(null, null);
+
+  assert(!result, "Se confirmó una persistencia inexistente");
+});
+
+Deno.test("acepta un UPDATE que devuelve una fila", () => {
+  const result = isSuccessfulItineraryUpdate(
+    { id: "af7ac4c5-c07f-4afe-94a1-42bd9781695e" },
+    null,
+  );
+
+  assert(result, "No se confirmó una fila actualizada");
 });
