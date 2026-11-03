@@ -1,5 +1,5 @@
 import {
-  isSuccessfulItineraryUpdate,
+  persistGeneratedItinerary,
   validateGeneratedItinerary,
 } from "./index.ts";
 
@@ -136,6 +136,7 @@ Deno.test("rechaza días fuera de secuencia", () => {
         dia: 3,
       },
     ],
+    costo_total_estimado: 240,
   };
 
   const result = validateGeneratedItinerary(
@@ -158,6 +159,7 @@ Deno.test("rechaza un día sin actividades", () => {
         actividades: [],
       },
     ],
+    costo_total_estimado: 0,
   };
 
   const result = validateGeneratedItinerary(generated, sourceItinerary);
@@ -201,17 +203,94 @@ Deno.test("acepta una actividad gratuita con costo cero", () => {
   assert(result.ok, "Se rechazó una actividad gratuita válida");
 });
 
-Deno.test("rechaza un UPDATE que no afecta filas", () => {
-  const result = isSuccessfulItineraryUpdate(null, null);
+function fakePersistenceClient(response: { data: unknown; error: unknown }) {
+  const calls: Array<[string, unknown, unknown?]> = [];
 
-  assert(!result, "Se confirmó una persistencia inexistente");
-});
+  const client = {
+    from(table: string) {
+      calls.push(["from", table]);
+      return {
+        update: (values: unknown) => {
+          calls.push(["update", values]);
+          return {
+            eq: (column: string, value: unknown) => {
+              calls.push(["eq", column, value]);
+              return {
+                eq: (secondColumn: string, secondValue: unknown) => {
+                  calls.push(["eq", secondColumn, secondValue]);
+                  return {
+                    select: (columns: string) => {
+                      calls.push(["select", columns]);
+                      return {
+                        maybeSingle: async () => response,
+                      };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
 
-Deno.test("acepta un UPDATE que devuelve una fila", () => {
-  const result = isSuccessfulItineraryUpdate(
-    { id: "af7ac4c5-c07f-4afe-94a1-42bd9781695e" },
-    null,
+  return { client, calls };
+}
+
+Deno.test("confirma UPDATE exitoso del itinerario y propietario correctos", async () => {
+  const fake = fakePersistenceClient({
+    data: { id: "af7ac4c5-c07f-4afe-94a1-42bd9781695e" },
+    error: null,
+  });
+
+  const result = await persistGeneratedItinerary(
+    fake.client,
+    "af7ac4c5-c07f-4afe-94a1-42bd9781695e",
+    "edfedd05-dd85-4da5-aed9-49c30c50848d",
+    validGeneratedItinerary,
   );
 
-  assert(result, "No se confirmó una fila actualizada");
+  assert(result.ok, "No se confirmó el UPDATE exitoso");
+  assert(
+    fake.calls.some((call) =>
+      call[0] === "eq" && call[1] === "id" &&
+      call[2] === "af7ac4c5-c07f-4afe-94a1-42bd9781695e"
+    ),
+    "No se filtró por el itinerario correcto",
+  );
+  assert(
+    fake.calls.some((call) =>
+      call[0] === "eq" && call[1] === "usuario_id" &&
+      call[2] === "edfedd05-dd85-4da5-aed9-49c30c50848d"
+    ),
+    "No se filtró por el propietario correcto",
+  );
+});
+
+Deno.test("rechaza un UPDATE que no afecta filas", async () => {
+  const fake = fakePersistenceClient({ data: null, error: null });
+  const result = await persistGeneratedItinerary(
+    fake.client,
+    "af7ac4c5-c07f-4afe-94a1-42bd9781695e",
+    "edfedd05-dd85-4da5-aed9-49c30c50848d",
+    validGeneratedItinerary,
+  );
+
+  assert(!result.ok, "Se confirmó una persistencia inexistente");
+});
+
+Deno.test("rechaza un error SQL durante el UPDATE", async () => {
+  const fake = fakePersistenceClient({
+    data: null,
+    error: { code: "XX000", message: "Error SQL de prueba" },
+  });
+  const result = await persistGeneratedItinerary(
+    fake.client,
+    "af7ac4c5-c07f-4afe-94a1-42bd9781695e",
+    "edfedd05-dd85-4da5-aed9-49c30c50848d",
+    validGeneratedItinerary,
+  );
+
+  assert(!result.ok, "Se confirmó un UPDATE con error SQL");
 });

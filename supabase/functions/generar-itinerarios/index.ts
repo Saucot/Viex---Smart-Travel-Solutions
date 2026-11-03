@@ -44,6 +44,40 @@ export function isSuccessfulItineraryUpdate(
     updatedItinerary.id.length > 0;
 }
 
+type ItineraryPersistenceClient = {
+  from(table: string): any;
+};
+
+export async function persistGeneratedItinerary(
+  supabase: ItineraryPersistenceClient,
+  itineraryId: string,
+  profileId: string,
+  generatedItinerary: GeneratedItinerary,
+): Promise<{ ok: true } | { ok: false; error: unknown }> {
+  try {
+    const { data, error } = await supabase
+      .from("itinerarios")
+      .update({
+        itinerario_generado: generatedItinerary,
+        modelo_ia: "gemini-3.5-flash-lite",
+        generado_at: new Date().toISOString(),
+        estado: "generado",
+      })
+      .eq("id", itineraryId)
+      .eq("usuario_id", profileId)
+      .select("id")
+      .maybeSingle();
+
+    if (!isSuccessfulItineraryUpdate(data, error)) {
+      return { ok: false, error };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 function normalizedText(value: string) {
   return value
     .normalize("NFD")
@@ -473,23 +507,18 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
       await resetGenerationState();
       return jsonResponse({ error: "La respuesta de IA no cumple el contrato esperado" }, 502);
     }
-    itinerarioGenerado = validation.value;
+    const validatedItinerary = validation.value;
+    itinerarioGenerado = validatedItinerary;
 
-    const { data: updatedItinerary, error: errorUpdate } = await supabase
-      .from("itinerarios")
-      .update({
-        itinerario_generado: itinerarioGenerado,
-        modelo_ia: "gemini-3.5-flash-lite",
-        generado_at: new Date().toISOString(),
-        estado: "generado",
-      })
-      .eq("id", itinerario_id)
-      .eq("usuario_id", perfil.id)
-      .select("id")
-      .maybeSingle();
+    const persistence = await persistGeneratedItinerary(
+      supabase,
+      itinerario_id,
+      perfil.id,
+      validatedItinerary,
+    );
 
-    if (!isSuccessfulItineraryUpdate(updatedItinerary, errorUpdate)) {
-      console.error("No se pudo guardar el itinerario generado", errorUpdate);
+    if (!persistence.ok) {
+      console.error("No se pudo guardar el itinerario generado", persistence.error);
       await resetGenerationState();
       return jsonResponse({ error: "No se pudo guardar el itinerario generado" }, 500);
     }
