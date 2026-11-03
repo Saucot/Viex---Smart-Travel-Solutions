@@ -34,6 +34,50 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function isSuccessfulItineraryUpdate(
+  updatedItinerary: unknown,
+  errorUpdate: unknown,
+): boolean {
+  return !errorUpdate &&
+    isRecord(updatedItinerary) &&
+    typeof updatedItinerary.id === "string" &&
+    updatedItinerary.id.length > 0;
+}
+
+type ItineraryPersistenceClient = {
+  from(table: string): any;
+};
+
+export async function persistGeneratedItinerary(
+  supabase: ItineraryPersistenceClient,
+  itineraryId: string,
+  profileId: string,
+  generatedItinerary: GeneratedItinerary,
+): Promise<{ ok: true } | { ok: false; error: unknown }> {
+  try {
+    const { data, error } = await supabase
+      .from("itinerarios")
+      .update({
+        itinerario_generado: generatedItinerary,
+        modelo_ia: "gemini-3.5-flash-lite",
+        generado_at: new Date().toISOString(),
+        estado: "generado",
+      })
+      .eq("id", itineraryId)
+      .eq("usuario_id", profileId)
+      .select("id")
+      .maybeSingle();
+
+    if (!isSuccessfulItineraryUpdate(data, error)) {
+      return { ok: false, error };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 function normalizedText(value: string) {
   return value
     .normalize("NFD")
@@ -76,6 +120,7 @@ export function validateGeneratedItinerary(
     !Number.isFinite(presupuesto_maximo) ||
     presupuesto_maximo < 0 ||
     !Array.isArray(dias) ||
+    dias.length === 0 ||
     typeof costo_total_estimado !== "number" ||
     !Number.isFinite(costo_total_estimado) ||
     costo_total_estimado < 0
@@ -125,10 +170,22 @@ export function validateGeneratedItinerary(
     ) {
       return { ok: false, reason: "Los días no son válidos o están repetidos" };
     }
+    const expectedDayNumber = dayNumbers.size + 1;
+
+    if (dayNumber !== expectedDayNumber) {
+      return {
+        ok: false,
+        reason: "Los días deben estar numerados consecutivamente del 1 al N",
+      };
+    }
+
     dayNumbers.add(dayNumber);
 
-    if (!Array.isArray(day.actividades)) {
-      return { ok: false, reason: "Un día no contiene una lista de actividades" };
+    if (!Array.isArray(day.actividades) || day.actividades.length === 0) {
+      return {
+        ok: false,
+        reason: "Cada día generado debe tener al menos una actividad",
+      };
     }
 
     for (const activity of day.actividades) {
@@ -450,20 +507,18 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
       await resetGenerationState();
       return jsonResponse({ error: "La respuesta de IA no cumple el contrato esperado" }, 502);
     }
-    itinerarioGenerado = validation.value;
+    const validatedItinerary = validation.value;
+    itinerarioGenerado = validatedItinerary;
 
-    const { error: errorUpdate } = await supabase
-      .from("itinerarios")
-      .update({
-        itinerario_generado: itinerarioGenerado,
-        modelo_ia: "gemini-3.5-flash-lite",
-        generado_at: new Date().toISOString(),
-        estado: "generado",
-      })
-      .eq("id", itinerario_id);
+    const persistence = await persistGeneratedItinerary(
+      supabase,
+      itinerario_id,
+      perfil.id,
+      validatedItinerary,
+    );
 
-    if (errorUpdate) {
-      console.error("No se pudo guardar el itinerario generado", errorUpdate);
+    if (!persistence.ok) {
+      console.error("No se pudo guardar el itinerario generado", persistence.error);
       await resetGenerationState();
       return jsonResponse({ error: "No se pudo guardar el itinerario generado" }, 500);
     }
