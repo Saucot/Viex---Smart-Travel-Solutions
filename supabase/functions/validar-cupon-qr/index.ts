@@ -140,12 +140,20 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { data: canje } = await supabase
+    const { data: canje, error: canjeError } = await supabase
       .from("canjes_cupones")
       .select("id, canjeado_at")
       .eq("cupon_id", cupon.id)
       .eq("usuario_id", perfil.id)
       .maybeSingle();
+
+    if (canjeError) {
+      console.error("Error al consultar el historial del cupón", canjeError);
+      return jsonResponse(
+        { error: "No se pudo consultar el historial del cupón" },
+        500,
+      );
+    }
 
     if (canje) {
       return jsonResponse({

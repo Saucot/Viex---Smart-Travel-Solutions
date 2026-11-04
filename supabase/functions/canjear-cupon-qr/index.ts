@@ -190,28 +190,36 @@ Deno.serve(async (req) => {
       .select("id, canjeado_at")
       .maybeSingle();
 
-    if (insertError) {
-      if (insertError.code === "23505") {
-        return jsonResponse({
-          estado: "ya_utilizado",
-          cupon_id: cupon.id,
-          mensaje: "El usuario ya utilizó este cupón",
-        });
+      if (insertError) {
+        if (insertError.code === "23505") {
+          return jsonResponse({
+            estado: "ya_utilizado",
+            cupon_id: cupon.id,
+            mensaje: "El usuario ya utilizó este cupón",
+          });
+        }
+
+        console.error("Error al registrar el canje", insertError);
+        return jsonResponse(
+          { error: "No se pudo registrar el canje" },
+          500,
+        );
       }
 
-      console.error("Error al registrar el canje", insertError);
-      return jsonResponse(
-        { error: "No se pudo registrar el canje" },
-        500,
-      );
-    }
+      if (!canje) {
+        console.error("El canje no devolvió un registro confirmado");
+        return jsonResponse(
+          { error: "No se pudo confirmar el canje" },
+          500,
+        );
+      }
 
     return jsonResponse({
       estado: "canjeado",
       cupon_id: cupon.id,
       usuario_id: usuario.id,
-      canje_id: canje?.id,
-      canjeado_at: canje?.canjeado_at,
+      canje_id: canje.id,
+      canjeado_at: canje.canjeado_at,
       mensaje: "Cupón canjeado correctamente",
     });
   } catch (error) {
