@@ -201,6 +201,7 @@ class _MyAppState extends State<MyApp> {
     gpsController: _missionGps,
   );
   late final _missionController = MissionController(
+    authController: _authController,
     missions: widget.missionCatalog,
     locationVerifier: _missionVerifier,
   );

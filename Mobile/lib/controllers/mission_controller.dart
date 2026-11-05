@@ -3,13 +3,18 @@ import 'package:flutter/foundation.dart';
 import '../models/tourist_mission.dart';
 import '../services/device_location_service.dart';
 import '../services/mission_location_verifier.dart';
+import 'auth_controller.dart';
 
 enum MissionAnswerResult { notReady, incorrect, completed, alreadyCompleted }
 
 /// Progreso local en memoria. No consulta GPS, Backend ni almacenamiento.
 class MissionController extends ChangeNotifier {
-  MissionController({Iterable<TouristMission>? missions, this.locationVerifier})
-    : missions = List.unmodifiable(missions ?? demoTouristMissions) {
+  MissionController({
+    Iterable<TouristMission>? missions,
+    this.locationVerifier,
+    AuthController? authController,
+  }) : _auth = authController,
+       missions = List.unmodifiable(missions ?? demoTouristMissions) {
     for (final mission in this.missions) {
       if (_progress.containsKey(mission.id)) {
         throw ArgumentError(
@@ -18,6 +23,31 @@ class MissionController extends ChangeNotifier {
       }
       _progress[mission.id] = MissionStage.awaitingLocation;
     }
+    _authUserId = _authenticatedId;
+    _auth?.addListener(_onAuthChanged);
+  }
+
+  final AuthController? _auth;
+  String? _authUserId;
+  bool _resetting = false;
+
+  String? get _authenticatedId =>
+      _auth?.status == AuthStatus.authenticated ? _auth?.user?.id : null;
+
+  // AuthUser.id identifica al usuario; el ID del perfil y el JWT no son la clave.
+  bool get _canUseContext =>
+      !_disposed &&
+      !_resetting &&
+      (_auth == null || _authUserId == _authenticatedId);
+
+  void _onAuthChanged() {
+    if (_disposed) return;
+    final next = _authenticatedId;
+    if (next == _authUserId) return;
+    // Publicar la identidad antes de callbacks de cancelación o notificación.
+    // Incluye anónimo -> autenticado: la demostración no se transfiere.
+    _authUserId = next;
+    reset();
   }
 
   final List<TouristMission> missions;
@@ -30,27 +60,35 @@ class MissionController extends ChangeNotifier {
   int _notificationDepth = 0;
   int _requestVersion = 0;
 
-  TouristMission? get selectedMission => _selected;
+  TouristMission? get selectedMission => _canUseContext ? _selected : null;
   MissionStage? get stage =>
-      _selected == null ? null : _progress[_selected!.id];
-  MissionLocationStatus? get verificationStatus => _verification?.status;
-  MissionLocationVerification? get verification => _verification;
-  bool get isVerifying => _isVerifying;
-  bool get canAnswer => !_disposed && stage == MissionStage.riddleUnlocked;
+      !_canUseContext || _selected == null ? null : _progress[_selected!.id];
+  MissionLocationStatus? get verificationStatus => verification?.status;
+  MissionLocationVerification? get verification =>
+      _canUseContext ? _verification : null;
+  bool get isVerifying => _canUseContext && _isVerifying;
+  bool get canAnswer => _canUseContext && stage == MissionStage.riddleUnlocked;
   MissionRiddle? get unlockedRiddle =>
-      stage == null || stage == MissionStage.awaitingLocation
+      !_canUseContext || stage == null || stage == MissionStage.awaitingLocation
       ? null
       : _selected!.riddle;
 
   /// Una copia inmutable evita que las vistas alteren o salten etapas.
-  Map<String, MissionStage> get progress => Map.unmodifiable(_progress);
+  Map<String, MissionStage> get progress => Map.unmodifiable(
+    _canUseContext
+        ? _progress
+        : {for (final id in _progress.keys) id: MissionStage.awaitingLocation},
+  );
 
   bool selectMission(String id) {
-    if (_disposed) return false;
+    if (!_canUseContext) return false;
     final matches = missions.where((mission) => mission.id == id);
     if (matches.isEmpty) return false;
     if (_selected?.id == id) return true;
+    final version = _requestVersion + 1;
     _invalidateVerification();
+    // Cancelar puede ejecutar listeners que cambien la identidad o la selección.
+    if (!_canUseContext || version != _requestVersion) return false;
     _selected = matches.first;
     notifyListeners();
     return true;
@@ -58,7 +96,7 @@ class MissionController extends ChangeNotifier {
 
   Future<void> verifyLocation() async {
     final mission = _selected;
-    if (_disposed ||
+    if (!_canUseContext ||
         mission == null ||
         stage != MissionStage.awaitingLocation ||
         _isVerifying) {
@@ -119,7 +157,9 @@ class MissionController extends ChangeNotifier {
   }
 
   MissionAnswerResult submitAnswer(String answer) {
-    if (_disposed || _selected == null) return MissionAnswerResult.notReady;
+    if (!_canUseContext || _selected == null) {
+      return MissionAnswerResult.notReady;
+    }
     if (stage == MissionStage.completed) {
       return MissionAnswerResult.alreadyCompleted;
     }
@@ -140,7 +180,9 @@ class MissionController extends ChangeNotifier {
   }
 
   bool _isCurrent(int version, String missionId) =>
-      !_disposed && _requestVersion == version && _selected?.id == missionId;
+      _canUseContext &&
+      _requestVersion == version &&
+      _selected?.id == missionId;
 
   void _invalidateVerification() {
     _requestVersion++;
@@ -155,11 +197,18 @@ class MissionController extends ChangeNotifier {
 
   /// Inicia una nueva sesión local de progreso; no se ejecuta al cambiar de misión.
   void reset() {
-    if (_disposed) return;
-    _invalidateVerification();
-    _selected = null;
-    _progress.updateAll((_, _) => MissionStage.awaitingLocation);
-    notifyListeners();
+    if (_disposed || _resetting) return;
+    _resetting = true;
+    try {
+      // Vaciar antes de cancelar: los callbacks no deben observar ni usar A
+      // mientras se publica una sesión anónima o una cuenta diferente.
+      _selected = null;
+      _progress.updateAll((_, _) => MissionStage.awaitingLocation);
+      _invalidateVerification();
+    } finally {
+      _resetting = false;
+    }
+    if (!_disposed) notifyListeners();
   }
 
   @override
@@ -180,6 +229,7 @@ class MissionController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _auth?.removeListener(_onAuthChanged);
     _invalidateVerification();
     _selected = null;
     _progress.clear();
