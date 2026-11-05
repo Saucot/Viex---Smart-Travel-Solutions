@@ -1,61 +1,59 @@
 # Guía: Stripe (modo de prueba) y despliegue en Vercel
 
-Portal B2B de VIEX · REQ-15 (Stripe en modo de prueba) y REQ-9 (despliegue en Vercel)
+Portal B2B de VIEX · carpeta `Web/` del repositorio · REQ-15 (Stripe en Test Mode) y REQ-9 (Vercel)
 
-## 1. Antes de correr el proyecto
+## 1. Requisitos
+- Node.js 20.9 o más nuevo.
+- Dependencias del proyecto: Next.js 16.4.3, React 19 y el paquete `stripe`. Para instalarlas desde cero basta con:
 
 ```bash
-npm install stripe          # agrega el paquete de Stripe
-npm install next@14         # sube Next.js a la ultima 14.x (la 14.2.5 esta marcada con vulnerabilidad)
-npm audit                   # revisa que bajen las vulnerabilidades. No uses "npm audit fix --force" sin revisar
+cd Web
+npm install
+npm audit
+npm run build
 ```
 
-Copia `.env.local.example` a `.env.local` y llena los valores (ese archivo NO se sube a GitHub).
+Copia `.env.local.example` a `.env.local` y llena los valores. Ese archivo NO se sube a GitHub.
 
-## 2. Stripe en modo de prueba
+## 2. Cómo funcionan los pagos
+- Todos los pagos de VIEX son **con tarjeta** (tarjeta virtual). El código fija `payment_method_types: ["card"]`.
+- El portal solo conecta al viajero con el comercio; en esta versión el pago es una simulación en Test Mode.
+- El servidor rechaza llaves que no sean de prueba (`sk_test_`) y webhooks de modo real.
+- Crear un pago exige una sesión de Supabase válida. El navegador manda su token y el servidor lo verifica.
+- El aviso de "pago confirmado" aparece solo después de que el servidor confirma el pago con Stripe y comprueba que la sesión de pago pertenece al usuario.
+- El historial de pagos está deshabilitado hasta que los pagos se guarden por comercio en Supabase.
 
-1. Crea una cuenta en stripe.com (gratis) y entra al **modo de prueba** (o a un sandbox).
-2. En Developers → API keys copia la **Secret key** (empieza con `sk_test_`) a `STRIPE_SECRET_KEY`.
-   El código rechaza cualquier llave que no sea de prueba.
-3. Corre `npm run dev`, inicia sesión y entra a **Pagos (prueba)**.
-4. Pon un concepto y un monto, pulsa **Pagar (modo de prueba)** y paga con la tarjeta
-   `4242 4242 4242 4242`, cualquier fecha futura y cualquier CVC.
-5. Al volver al portal verás el aviso verde y el pago en "Últimos pagos de prueba".
+## 3. Probar en local
+1. En Developers → API keys de Stripe (modo de prueba) copia la Secret key (`sk_test_`) a `STRIPE_SECRET_KEY`.
+2. Llena también `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+3. Corre `npm run dev` y entra a `http://localhost:3000` con un usuario de prueba de Supabase.
+4. Abre **Pagos (prueba)**, pon un concepto y un monto, y paga con `4242 4242 4242 4242`, cualquier fecha futura y cualquier CVC.
+5. Al volver al portal debe aparecer el aviso verde de confirmación.
 
 ### Webhook en local (opcional)
-Con el Stripe CLI instalado:
 ```bash
 stripe listen --forward-to localhost:3000/api/stripe/webhook
 ```
-Copia el `whsec_...` que muestra a `STRIPE_WEBHOOK_SECRET`. Al pagar, la terminal de `npm run dev`
-imprime "Pago de prueba completado".
+Copia el `whsec_...` a `STRIPE_WEBHOOK_SECRET`. Al pagar, la terminal de `npm run dev` imprime "Pago de prueba completado".
 
-## 3. Despliegue en Vercel
-
-1. Sube el proyecto a GitHub (repositorio privado). Revisa que `.env.local` no aparezca en `git status`.
-2. En vercel.com → Add New → Project → importa el repositorio.
-3. Si el repositorio tiene varias carpetas (Mobile, Backend, etc.), en **Root Directory** elige la carpeta del portal (`viex-b2b`).
-4. En **Environment Variables** agrega:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `STRIPE_SECRET_KEY` (la `sk_test_`)
-   - `STRIPE_WEBHOOK_SECRET` (se llena en el paso 6)
-   - `NEXT_PUBLIC_SITE_URL` (la URL que te dé Vercel, por ejemplo `https://viex-b2b.vercel.app`)
-5. Pulsa **Deploy** y espera el estado *Ready*.
+## 4. Vercel (Preview y Producción)
+1. Importa el repositorio en vercel.com (Add New → Project).
+2. En **Root Directory** elige `Web`.
+3. En **Environment Variables** agrega `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `STRIPE_SECRET_KEY` (`sk_test_`) y `STRIPE_WEBHOOK_SECRET`.
+4. No definas `NEXT_PUBLIC_SITE_URL` en Preview: sin ella el portal usa la URL de cada despliegue. Defínela solo en Producción.
+5. Cada Pull Request genera un despliegue **Preview**. Revísalo antes del merge y comparte su enlace en el PR.
 6. En Stripe (modo de prueba) → Developers → Webhooks → Add endpoint:
-   - URL: `https://TU-PROYECTO.vercel.app/api/stripe/webhook`
+   - URL: `https://TU-DESPLIEGUE.vercel.app/api/stripe/webhook`
    - Evento: `checkout.session.completed`
-   - Copia el *Signing secret* (`whsec_...`) a `STRIPE_WEBHOOK_SECRET` en Vercel y haz **Redeploy**.
+   - Copia el *Signing secret* (`whsec_...`) a `STRIPE_WEBHOOK_SECRET` en Vercel y haz Redeploy.
 7. En Supabase → Authentication → URL Configuration, agrega la URL de Vercel como *Site URL*.
 
-Nota: el plan Hobby de Vercel no permite uso comercial. Para el MVP académico no hay problema; con comercios reales habría que pasar a Pro.
+Nota: el plan Hobby de Vercel no permite uso comercial. Para el MVP académico no hay problema.
 
-## 4. Evidencia para el cierre del sprint
-
-- Stripe en modo de prueba (se ve la etiqueta de prueba o sandbox) y la lista de pagos.
-- La página de pago de Stripe con la tarjeta 4242 y el aviso verde al volver.
-- La sección "Últimos pagos de prueba" con al menos un pago.
-- Vercel con el despliegue en *Ready* y la URL pública.
-- La pantalla de Environment Variables en Vercel, con los valores ocultos.
-- El webhook en Stripe con la entrega exitosa (200).
+## 5. Evidencia para el cierre del sprint
+- Stripe en modo de prueba y el pago de prueba completado.
+- El aviso verde "Pago de prueba confirmado por Stripe".
+- Vercel con el despliegue Preview en *Ready* y su URL.
+- Environment Variables en Vercel, con los valores ocultos.
+- El webhook en Stripe con entrega exitosa (200).
 - Entrar a `/dashboard` sin sesión y que redirija a `/login`.

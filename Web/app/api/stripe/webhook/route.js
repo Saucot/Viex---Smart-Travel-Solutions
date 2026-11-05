@@ -20,10 +20,16 @@ export async function POST(req) {
     return NextResponse.json({ error: "Firma invalida" }, { status: 400 });
   }
 
+  // El MVP solo procesa eventos de Test Mode.
+  if (evento.livemode) {
+    console.error("Evento de modo real rechazado:", evento.id);
+    return NextResponse.json({ error: "Solo se procesan eventos de Test Mode" }, { status: 400 });
+  }
+
   if (evento.type === "checkout.session.completed") {
     const s = evento.data.object;
     console.log("Pago de prueba completado:", s.id, s.amount_total, s.currency);
-    // Pendiente: guardar el pago en una tabla de Supabase cuando exista (Reservas/Pagos).
+    // Pendiente: guardar el pago en Supabase (tabla pagos con comercio/usuario y RLS).
   }
 
   return NextResponse.json({ received: true });

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { tokenActual } from "../../../lib/auth-client";
 
 export default function PagoForm() {
   const [concepto, setConcepto] = useState("Reserva de prueba");
@@ -12,14 +13,16 @@ export default function PagoForm() {
     setError("");
     setCargando(true);
     try {
+      const token = await tokenActual();
+      if (!token) throw new Error("Tu sesión expiró. Inicia sesión de nuevo.");
       const res = await fetch("/api/checkout", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ concepto, monto }),
       });
       const data = await res.json();
       if (!res.ok || !data.url) throw new Error(data.error || "No se pudo iniciar el pago");
-      window.location.href = data.url; // Stripe Checkout (modo de prueba)
+      window.location.href = data.url; // Stripe Checkout (modo de prueba, solo tarjeta)
     } catch (err) {
       setError(err.message);
       setCargando(false);
@@ -36,7 +39,7 @@ export default function PagoForm() {
         value={monto} onChange={(e) => setMonto(e.target.value)} required />
       {error && <p className="text-red-600 text-sm">{error}</p>}
       <button disabled={cargando} className="bg-viex-blue text-white rounded px-4 py-2 disabled:opacity-60">
-        {cargando ? "Redirigiendo a Stripe..." : "Pagar (modo de prueba)"}
+        {cargando ? "Redirigiendo a Stripe..." : "Pagar con tarjeta (modo de prueba)"}
       </button>
     </form>
   );
