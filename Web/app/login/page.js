@@ -1,8 +1,10 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 export default function Login() {
+  const router = useRouter(); // Volvemos a traer el router
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -11,15 +13,16 @@ export default function Login() {
     e.preventDefault();
     setError("");
     
+    // 1. Iniciamos sesión en Supabase (esto llena la memoria que pide el Layout)
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    
     if (error) return setError("Correo o contraseña incorrectos");
     
-    // 1. Creamos la cookie que el middleware está buscando ansiosamente
+    // 2. Creamos la cookie manualmente (esto le abre la puerta al Middleware)
     document.cookie = "supabase-auth-token=activa; path=/; max-age=86400";
     
-    // 2. Forzamos la navegación nativa para que el middleware valide la cookie
-    window.location.href = "/dashboard";
+    // 3. Navegación suave: cambiamos de pantalla sin recargar, 
+    // así el Layout reconoce la sesión de inmediato y no hay pantallazo.
+    router.push("/dashboard");
   }
 
   return (
