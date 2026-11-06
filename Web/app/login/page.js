@@ -1,10 +1,8 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 export default function Login() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -12,9 +10,16 @@ export default function Login() {
   async function entrar(e) {
     e.preventDefault();
     setError("");
+    
     const { error } = await supabase.auth.signInWithPassword({ email, password });
+    
     if (error) return setError("Correo o contraseña incorrectos");
-    router.push("/dashboard");
+    
+    // 1. Creamos la cookie que el middleware está buscando ansiosamente
+    document.cookie = "supabase-auth-token=activa; path=/; max-age=86400";
+    
+    // 2. Forzamos la navegación nativa para que el middleware valide la cookie
+    window.location.href = "/dashboard";
   }
 
   return (
