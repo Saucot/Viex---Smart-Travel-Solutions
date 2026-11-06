@@ -1,35 +1,44 @@
-import { NextResponse } from "next/server";
-import { getStripe } from "../../../../lib/stripe";
+﻿import { NextResponse } from "next/server";
+import Stripe from "stripe";
+import { createClient } from "@supabase/supabase-js";
 
-// Stripe avisa aqui cuando un pago de prueba se completa.
-// Requiere el cuerpo SIN procesar para verificar la firma, por eso se usa req.text().
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+// Usamos el cliente de Supabase para guardar el registro en la base de datos
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+
 export async function POST(req) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  const firma = req.headers.get("stripe-signature");
+  const payload = await req.text();
+  const sig = req.headers.get("stripe-signature");
+  let event;
 
-  if (!secret || !firma) {
-    return NextResponse.json({ error: "Falta la firma o el secreto del webhook" }, { status: 400 });
-  }
-
-  const cuerpo = await req.text();
-  let evento;
   try {
-    evento = getStripe().webhooks.constructEvent(cuerpo, firma, secret);
+    // Validamos que la petición realmente venga de Stripe por seguridad
+    event = stripe.webhooks.constructEvent(payload, sig, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (err) {
-    console.error("Firma de webhook invalida:", err.message);
-    return NextResponse.json({ error: "Firma invalida" }, { status: 400 });
+    return NextResponse.json({ error: "Firma de Webhook inválida" }, { status: 400 });
   }
 
-  // El MVP solo procesa eventos de Test Mode.
-  if (evento.livemode) {
-    console.error("Evento de modo real rechazado:", evento.id);
-    return NextResponse.json({ error: "Solo se procesan eventos de Test Mode" }, { status: 400 });
-  }
+  // Si el pago fue completado con éxito
+  if (event.type === "checkout.session.completed") {
+    const session = event.data.object;
+    
+    // AISLAMIENTO: Identificamos qué comercio generó este cobro
+    const comercioId = session.client_reference_id || (session.metadata && session.metadata.comercio_id);
 
-  if (evento.type === "checkout.session.completed") {
-    const s = evento.data.object;
-    console.log("Pago de prueba completado:", s.id, s.amount_total, s.currency);
-    // Pendiente: guardar el pago en Supabase (tabla pagos con comercio/usuario y RLS).
+    if (comercioId) {
+      // Guardamos el pago atado estrictamente a este comercio
+      const { error } = await supabase.from("historial_pagos").insert([
+        {
+          stripe_session_id: session.id,
+          comercio_id: comercioId,
+          monto: session.amount_total / 100,
+          estado: session.payment_status,
+          fecha_pago: new Date().toISOString()
+        }
+      ]);
+      
+      if (error) console.error("Error guardando en Supabase:", error);
+    }
   }
 
   return NextResponse.json({ received: true });
