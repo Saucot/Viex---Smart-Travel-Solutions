@@ -3,6 +3,15 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
+// Diagnóstico temporal: muestra a qué servidor de Supabase apunta esta versión (solo el dominio, no es secreto).
+const urlSupabase = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+let conexion = "SIN CONFIGURAR";
+try {
+  conexion = new URL(urlSupabase).host;
+} catch {
+  conexion = urlSupabase ? "URL INVÁLIDA" : "SIN CONFIGURAR";
+}
+
 export default function Login() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -12,17 +21,14 @@ export default function Login() {
   async function entrar(e) {
     e.preventDefault();
     setError("");
-    
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return setError("Correo o contraseña incorrectos");
-    
-    // Creamos la cookie para que el Middleware nos deje pasar
+
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) return setError("No se pudo iniciar sesión: " + error.message);
+    if (!data.session) return setError("Supabase no devolvió una sesión");
+
+    // Cookie para el middleware (se reemplazará por @supabase/ssr)
     document.cookie = "supabase-auth-token=activa; path=/; max-age=86400";
-    
-    // Pausa de medio segundo para que Supabase alcance a guardar la sesión antes de viajar
-    setTimeout(() => {
-      router.push("/dashboard");
-    }, 500);
+    router.push("/dashboard");
   }
 
   return (
@@ -35,6 +41,7 @@ export default function Login() {
           value={password} onChange={(e) => setPassword(e.target.value)} required />
         {error && <p className="text-red-600 text-sm">{error}</p>}
         <button className="w-full bg-viex-blue text-white rounded p-2">Iniciar sesión</button>
+        <p className="text-xs text-slate-400">Conexión: {conexion}</p>
       </form>
     </main>
   );
