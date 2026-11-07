@@ -45,6 +45,11 @@ class HomeView extends StatelessWidget {
                     onPressed: () => context.push('/mapa'),
                     icon: const Icon(Icons.map_outlined),
                   ),
+                  IconButton(
+                    tooltip: 'Consultar cupón',
+                    onPressed: () => context.push('/cupones/consultar'),
+                    icon: const Icon(Icons.qr_code_scanner),
+                  ),
                 ],
               ),
             ),
