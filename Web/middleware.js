@@ -1,21 +1,22 @@
 ﻿import { NextResponse } from "next/server";
 
-export function middleware(req) {
-  // Buscamos cualquier cookie de autenticación generada por Supabase
-  const tieneSesion = req.cookies.getAll().some(cookie => 
-    cookie.name.includes("supabase-auth-token") || 
-    (cookie.name.startsWith("sb-") && cookie.name.endsWith("-auth-token"))
-  );
+export function middleware(request) {
+  // 1. Buscamos exactamente la cookie que inyectamos en el login
+  const token = request.cookies.get("supabase-auth-token");
 
-  // Si intenta acceder a una ruta protegida sin sesión, se redirige al Login
-  if (req.nextUrl.pathname.startsWith("/dashboard") && !tieneSesion) {
-    return NextResponse.redirect(new URL("/", req.url));
+  // 2. Si el usuario intenta entrar a cualquier ruta de /dashboard y NO tiene la cookie...
+  if (request.nextUrl.pathname.startsWith("/dashboard")) {
+    if (!token) {
+      // Lo rebotamos al login
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
   }
 
+  // 3. Si tiene la cookie o está en otra ruta (como /login), lo dejamos pasar
   return NextResponse.next();
 }
 
-// Configuración estricta para proteger todo lo que esté dentro de dashboard
+// Le decimos al middleware que SOLO vigile la carpeta del dashboard
 export const config = {
   matcher: ["/dashboard/:path*"],
 };
