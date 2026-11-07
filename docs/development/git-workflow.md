@@ -6,21 +6,23 @@ Esta guía explica un flujo inicial y seguro para colaborar en VIEX mediante Git
 
 Los comandos son ejemplos para ejecutar manualmente después de revisar el estado del repositorio. Incluirlos aquí no significa que hayan sido ejecutados. La política de ramas, Pull Requests y revisión descrita en esta guía fue confirmada por el equipo; la convención de mensajes de commit continúa como propuesta.
 
-## Estado actual del repositorio
+## Identificar el repositorio y la rama
 
-El estado verificado al comenzar esta actualización es:
+Desde la terminal en la que vas a trabajar, ejecuta estas consultas antes de editar:
 
-- Git está inicializado en la raíz del repositorio.
-- `main` existe como rama integrada y rastrea `origin/main`.
-- La rama de trabajo activa es `docs/confirmar-flujo-git`.
-- Existen commits que proporcionan una línea base histórica.
-- El staging estaba vacío.
-- El working tree estaba limpio.
-- `origin` está configurado con `https://github.com/Saucot/Viex---Smart-Travel-Solutions.git` para fetch y push.
-- La referencia `origin/main` existe y la rama local `main` la rastrea.
-- Al iniciar esta fase, `main` y `origin/main` apuntaban al mismo commit.
+```powershell
+git rev-parse --show-toplevel
+git rev-parse --git-common-dir
+git branch --show-current
+git status --short --branch --untracked-files=all
+git log -1 --oneline --decorate
+git remote get-url origin
+git worktree list --porcelain
+```
 
-Antes de utilizar `pull`, `push` o ramas remotas debe revisarse el estado del repositorio y respetarse el alcance autorizado del cambio.
+- `--show-toplevel` identifica la raíz del árbol de trabajo actual. `--git-common-dir` identifica el directorio Git compartido y puede devolver una ruta relativa.
+- Comprueba que la rama, el commit y el remoto correspondan a la tarea. Si no aparece una rama activa, comprueba si estás en un HEAD separado. Si la raíz o la rama no coinciden con lo esperado, identifica el checkout correcto antes de editar.
+- El remoto oficial de VIEX es `https://github.com/Saucot/Viex---Smart-Travel-Solutions.git`. Para consultar el SHA publicado de `main` sin actualizar referencias locales, usa `git ls-remote origin refs/heads/main`.
 
 ## Conceptos básicos
 
@@ -34,7 +36,7 @@ GitHub es un servicio que puede alojar un repositorio Git remoto y facilitar rev
 
 ### Repositorio local
 
-Es la copia del proyecto y su historial Git en la computadora de cada integrante. Operaciones como `git status`, `git diff` y `git commit` pueden realizarse localmente.
+Un clon tiene su propia copia local de los objetos y referencias de Git y suele incluir un árbol de trabajo inicial. Distintos clones se sincronizan a través del remoto. Dentro de un mismo clon pueden coexistir varios worktrees.
 
 ### Repositorio remoto
 
@@ -42,7 +44,7 @@ Es una copia compartida del repositorio alojada en un servicio como GitHub. Perm
 
 ### Working tree
 
-El working tree, o árbol de trabajo, es el conjunto de archivos visibles que se están editando. Puede contener archivos sin cambios, modificados, nuevos o eliminados.
+El working tree, o árbol de trabajo, es la carpeta con los archivos visibles del checkout. Un worktree vinculado comparte objetos y referencias con el repositorio del que se creó, y tiene su propia carpeta, `HEAD` e índice. Git normalmente impide tener la misma rama activa en dos worktrees.
 
 ### Staging
 
@@ -58,7 +60,11 @@ Una branch, o rama, es una línea de trabajo. Permite desarrollar una tarea de f
 
 ### main
 
-`main` es la rama integrada del proyecto. No es una rama de desarrollo ordinario: el trabajo comienza en una rama temporal y se integra mediante Pull Request.
+`main` es la rama integrada del proyecto. En el equipo, `main` local es una rama que puede apuntar a un commit distinto del publicado. `origin/main` es la referencia guardada localmente del último estado conocido del remoto. La rama temporal activa es donde se desarrolla la tarea y tiene su propio `HEAD`. Una actualización de `origin/main` no mueve por sí sola la rama local `main` ni las ramas de tarea.
+
+### Upstream
+
+El upstream es la rama de seguimiento configurada para una rama local. Puede consultarse con `git branch -vv`. Si existe, `git status -sb` compara la rama activa con su upstream según las referencias locales. Una rama temporal nueva puede no tener upstream hasta publicarse.
 
 ### origin
 
@@ -66,7 +72,7 @@ Una branch, o rama, es una línea de trabajo. Permite desarrollar una tarea de f
 
 ### Fetch
 
-`git fetch` consulta y descarga referencias nuevas del remoto sin integrar automáticamente esos cambios en la rama activa.
+`git fetch` descarga objetos y actualiza las referencias de seguimiento que correspondan. No integra cambios en la rama activa. Los worktrees del mismo repositorio comparten esas referencias.
 
 ### Pull
 
@@ -125,7 +131,7 @@ Si la visibilidad o las reglas de acceso del repositorio requieren autorización
 
 ## Flujo confirmado para el repositorio
 
-La siguiente organización constituye la política confirmada de VIEX:
+La siguiente organización resume la política D-009 confirmada por el equipo. [Registro de decisiones](decisions.md#d-009--flujo-git-colaborativo)
 
 ```text
 main
@@ -185,52 +191,49 @@ No se mantienen ramas permanentes por integrante. Cada rama representa una tarea
 
 ## Antes de comenzar una tarea
 
-Con `origin` configurado, actualizar primero la copia local de `main`:
+Identifica el repositorio, la rama y los archivos pendientes con las [consultas iniciales](#identificar-el-repositorio-y-la-rama). Si ya existe una rama o un worktree de la tarea, continúa allí después de comprobar su estado. Para una tarea nueva, parte de la línea integrada actualizada. En un checkout limpio, si `main` no está activa en otro worktree, sigue el procedimiento de [actualización de main](#actualizar-main). Una vez confirmada la base, crea la rama con el prefijo que corresponda:
 
 ```powershell
-git switch main
-git pull origin main
+git switch -c feature/nombre-de-tarea
 ```
 
-- `git switch main` cambia la rama activa a `main`.
-- `git pull origin main` obtiene e integra en la `main` local los cambios de la `main` remota.
+Si necesitas mantener otra tarea abierta, puedes preparar la rama nueva en un worktree separado.
 
-Después se crea una rama de tarea desde la `main` actualizada:
+## Trabajar con varios worktrees
 
-```powershell
-git switch -c feature/login-ui
-```
+1. Ejecuta `git worktree list --porcelain` y localiza la carpeta y rama de cada checkout. Si la rama requerida ya está activa, abre su carpeta y verifica raíz, rama, commit y estado.
+2. Antes de crear un worktree para una tarea nueva, comprueba que la rama y la ruta elegidas estén libres, y que la base corresponda a la versión integrada acordada. Desde la raíz devuelta por `git rev-parse --show-toplevel`, las consultas son:
 
-Según el tipo real de trabajo, también pueden utilizarse:
+   ```powershell
+   git branch --list "feature/nombre-de-tarea"
+   Test-Path -LiteralPath "../viex-nombre-de-tarea"
+   git log -1 --oneline origin/main
+   ```
 
-```powershell
-git switch -c fix/navigation-error
-git switch -c docs/update-readme
-git switch -c test/login-controller
-git switch -c chore/update-gitignore
-```
+   Si la rama o la ruta ya existen, revisa a qué trabajo pertenecen antes de continuar. Si la referencia local del remoto está atrasada, actualízala únicamente cuando corresponda y esté autorizado.
 
-`git switch -c` crea la rama y cambia a ella. El prefijo es obligatorio y el sufijo debe describir la tarea real.
+3. Con una base comprobada y permiso para crear la rama, un ejemplo para una tarea nueva es:
 
-Antes de cambiar de rama, revisar `git status` y resolver conscientemente cualquier cambio local pendiente.
+   ```powershell
+   git worktree add -b feature/nombre-de-tarea "../viex-nombre-de-tarea" origin/main
+   ```
+
+   La ruta es un ejemplo relativo que puedes adaptar. Abre una terminal en el nuevo checkout y repite las consultas iniciales antes de editar. Cada operación sobre archivos se realiza desde el checkout de la tarea. Las referencias de seguimiento son compartidas.
+
+4. Si un checkout contiene cambios, archivos sin seguimiento o recursos locales que otro trabajo necesita, consérvalo hasta entender su propósito. Antes de retirar un worktree, revisa su rama, commits y archivos, incluidos los ignorados con `git status --short --ignored`. No fuerces su retirada para liberar una rama.
 
 ## Ver en qué estado estoy
 
 ```powershell
-git status
-git branch
+git status --short --branch --untracked-files=all
+git diff
+git diff --staged
+git branch -vv
 ```
 
-- `git status` muestra la rama activa y los archivos modificados, preparados o no rastreados.
-- `git branch` muestra las ramas locales y marca la activa.
-
-Conviene ejecutar `git status` con frecuencia, especialmente antes de agregar archivos, cambiar de rama, crear un commit o hacer push.
-
-Para mostrar únicamente el nombre de la rama activa:
-
-```powershell
-git branch --show-current
-```
+- Sin entradas de archivos debajo del encabezado de rama, el árbol de trabajo y el staging están limpios para el alcance que muestra Git. Los archivos ignorados se consultan aparte.
+- En el estado corto, la primera columna corresponde al índice y la segunda al árbol de trabajo. ` M` indica una modificación sin preparar, `M ` una modificación en staging y `??` un archivo sin seguimiento. Un mismo archivo puede tener cambios preparados y pendientes.
+- `git diff` muestra cambios rastreados sin preparar. `git diff --staged` muestra cambios preparados para el próximo commit. Inspecciona los archivos nuevos directamente si todavía aparecen como `??`.
 
 ## Revisar cambios
 
@@ -265,7 +268,7 @@ git add Mobile/lib/main.dart
 La forma general es:
 
 ```powershell
-git add <RUTA_DEL_ARCHIVO>
+git add "<RUTA_DEL_ARCHIVO>"
 ```
 
 `git add .` agrega todos los cambios visibles bajo el directorio actual. Solo debe utilizarse después de revisar cuidadosamente `git status`; no es la opción predeterminada recomendada para principiantes.
@@ -320,7 +323,7 @@ git push -u origin feature/mobile-mapbox
 - `push` envía commits al remoto.
 - `origin` identifica el remoto principal en este ejemplo.
 - `-u` configura la relación de seguimiento entre la rama local y la remota.
-- La tracking branch permite que comandos posteriores conozcan el upstream asociado.
+- La rama local queda vinculada a su upstream para que Git pueda mostrar la divergencia y usar el seguimiento configurado.
 
 El comando solo debe ejecutarse desde la rama correcta, después de revisar cambios, commits y secretos.
 
@@ -353,88 +356,34 @@ Todo Pull Request hacia `main` requiere al menos una aprobación de otro integra
 
 ## Revisar la rama de otra persona sin hacer merge
 
-Primero actualizar las referencias remotas:
+Si las referencias locales ya contienen la rama que vas a revisar, compara los commits y cambios sin cambiar de checkout. Sustituye el ejemplo por la referencia real:
 
 ```powershell
-git fetch origin
+git log --oneline origin/main..origin/feature/gemini-itineraries
+git diff origin/main...origin/feature/gemini-itineraries
 ```
 
-La primera vez que se revisa una rama remota:
-
-```powershell
-git switch --track origin/feature/gemini-itineraries
-```
-
-Este comando crea o cambia a una rama local que sigue la rama remota indicada.
-
-Esto no integra esa rama en `main`. No ejecuta un merge y no modifica `main` por sí mismo.
-
-Para volver a otra rama local de trabajo:
-
-```powershell
-git switch feature/mobile-mapbox
-```
-
-Los nombres son ejemplos de tareas, no asignaciones obligatorias.
+La comparación con tres puntos muestra el diff de la rama de origen desde su ancestro común con `origin/main`. Si las referencias están atrasadas, `git fetch origin` puede actualizarlas con autorización. Para ejecutar el código, primero verifica si ya hay un worktree de esa rama y revisa su estado.
 
 ## Actualizar una rama remota ya existente
 
-Cuando la rama activa ya tiene un upstream configurado:
-
-```powershell
-git pull
-```
-
-`git pull` actualiza la rama activa desde su upstream. Si la rama activa es `feature/gemini-itineraries`, el comando actualiza esa feature; no actualiza automáticamente `main`.
-
-Antes de ejecutar `git pull`, comprobar siempre la rama actual:
-
-```powershell
-git branch --show-current
-git status
-```
+Antes de actualizar, revisa la rama, su upstream y el estado de los archivos con `git branch -vv` y `git status`. Cuando el checkout esté limpio y la rama siga al upstream esperado, `git pull --ff-only` permite avanzar si no han divergido. Si Git informa una divergencia, revisa los commits antes de decidir cómo integrarlos.
 
 ## Actualizar main
 
-Con `origin` configurado:
+Localiza primero `main` con `git worktree list`. Si ya está activa en un worktree, usa esa carpeta. En un checkout limpio donde pueda activarse, ejecuta `git switch main` y confirma que el comando tuvo éxito y que `git branch --show-current` devuelve `main` antes de seguir.
+
+Verifica el estado del árbol y compara las referencias locales con `git rev-list --left-right --count main...origin/main`. Con el remoto oficial comprobado y autorización para actualizar, ejecuta desde `main`:
 
 ```powershell
-git switch main
-git pull origin main
+git pull --ff-only origin main
 ```
 
-Esta secuencia cambia a la rama `main` local y la actualiza desde la `main` remota.
-
-`main` no es una rama de desarrollo ordinario. No debe utilizarse como flujo normal esta secuencia:
-
-```text
-git switch main
-# editar archivos
-git commit
-git push origin main
-```
-
-El trabajo debe comenzar en una rama temporal con un prefijo válido y llegar a `main` mediante Pull Request.
+`--ff-only` evita un merge implícito si la rama ha divergido. Si el comando falla, revisa las diferencias. El desarrollo ordinario se realiza en la rama temporal de la tarea, con Pull Request hacia `main`.
 
 ## Actualizar una feature con cambios de main
 
-Primero debe actualizarse `main`:
-
-```powershell
-git switch main
-git pull origin main
-```
-
-Después, volver a la rama de trabajo e incorporar `main` mediante una opción inicial conservadora basada en merge:
-
-```powershell
-git switch feature/nombre-de-tarea
-git status
-git merge main
-git status
-```
-
-El merge puede producir conflictos. No debe ejecutarse a ciegas ni con cambios locales incompatibles sin revisar. Existen otras estrategias, pero rebase no es un requisito para este flujo básico.
+Confirma primero la versión integrada que incorporarás. Si usas `main` local, comprueba que esté actualizada en su checkout. Desde el worktree de la rama temporal, verifica con `git branch --show-current` y `git status` que la rama sea la correcta y que el árbol esté limpio. Si corresponde integrar la base, una opción es ejecutar `git merge main` y revisar el estado después. Los conflictos requieren revisión humana.
 
 ## Conflictos
 
@@ -455,7 +404,7 @@ Flujo inicial seguro:
 6. Preparar cada archivo resuelto:
 
    ```powershell
-   git add <ARCHIVO_RESUELTO>
+   git add "<ARCHIVO_RESUELTO>"
    ```
 
 7. Revisar nuevamente:
@@ -477,23 +426,18 @@ Una rama temporal puede eliminarse únicamente después de confirmar que:
 - `main` contiene el cambio.
 - No queda trabajo pendiente en la rama.
 
-Actualizar `main` después del merge:
-
-```powershell
-git switch main
-git pull origin main
-```
+Consulta cómo [actualizar main](#actualizar-main) en su checkout. Antes de eliminar la rama temporal, revisa `git worktree list`. Si la rama está activa en otra carpeta, comprueba allí los cambios locales, los archivos ignorados y las dependencias de otros trabajos. Conserva el worktree mientras tenga trabajo o recursos pendientes.
 
 Eliminar la rama remota cuando ya no conserve trabajo pendiente:
 
 ```powershell
-git push origin --delete <rama>
+git push origin --delete "<RAMA>"
 ```
 
 Eliminar después la rama local integrada:
 
 ```powershell
-git branch -d <rama>
+git branch -d "<RAMA>"
 ```
 
 La opción `-d` normalmente evita eliminar una rama que Git no reconoce como integrada. No debe utilizarse `git branch -D` como procedimiento normal. No eliminar ninguna rama antes de verificar el merge, confirmar que `main` contiene el cambio y comprobar que no queda trabajo pendiente.
@@ -553,7 +497,7 @@ Para volver a la raíz del repositorio:
 Set-Location ..
 ```
 
-Tanto el harness como estas verificaciones individuales son locales; no constituyen CI.
+Tanto el harness como estas verificaciones individuales son locales. Para arrancar en Android o compilar un APK debug con configuración pública, consulta la [guía de Mobile](../../Mobile/README.md#ejecución-en-android).
 
 ## Antes de un push
 
@@ -601,7 +545,7 @@ El commit registra localmente. El push comparte commits con el remoto.
 
 ### Pensar que revisar una rama hace merge
 
-Cambiar a una rama remota de seguimiento permite inspeccionarla, pero no integra sus cambios en `main`.
+Consultar el historial y el diff de una referencia remota guardada localmente permite revisar su contenido sin cambiar de checkout ni integrar cambios en `main`.
 
 ### Borrar una rama demasiado pronto
 
@@ -612,6 +556,8 @@ Confirmar primero que el Pull Request fue integrado, que `main` contiene el camb
 | Comando | Propósito |
 | --- | --- |
 | `git status` | Mostrar rama y estado del working tree y staging. |
+| `git worktree list` | Identificar las carpetas y ramas de los worktrees registrados. |
+| `git branch -vv` | Consultar ramas locales y upstream configurado. |
 | `git branch` | Mostrar ramas locales. |
 | `git switch` | Cambiar de rama o crear una nueva con `-c`. |
 | `git diff` | Revisar cambios no preparados. |
