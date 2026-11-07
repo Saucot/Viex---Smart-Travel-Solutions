@@ -1,31 +1,40 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Sidebar from "../../components/Sidebar";
-import { supabase } from "../../lib/supabase";
+import { supabase } from "../../lib/supabase"; // Revisa que esta ruta apunte a tu archivo supabase
+import Sidebar from "../../components/Sidebar"; // Revisa que esta ruta apunte a tu Sidebar
 
-// Protege el dashboard: sin sesion de Supabase se redirige a /login.
-// Nota: esta revision es de interfaz. La proteccion real de los datos depende de las politicas RLS en Supabase.
 export default function DashboardLayout({ children }) {
   const router = useRouter();
   const [listo, setListo] = useState(false);
 
   useEffect(() => {
     let activo = true;
+
+    // 1. Verificamos la sesión con paciencia
     supabase.auth.getSession().then(({ data }) => {
       if (!activo) return;
-      if (!data.session) router.replace("/login");
-      else setListo(true);
+      if (!data.session) {
+        router.replace("/login");
+      } else {
+        setListo(true);
+      }
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_evento, session) => {
-      if (!session) router.replace("/login");
+
+    // 2. EL SECRETO: Le decimos explícitamente que SOLO expulse si cierran sesión manual
+    const { data: sub } = supabase.auth.onAuthStateChange((evento, session) => {
+      if (evento === "SIGNED_OUT") {
+        router.replace("/login");
+      }
     });
+
     return () => {
       activo = false;
       sub.subscription.unsubscribe();
     };
   }, [router]);
 
+  // Si no está listo, se queda en blanco (evita pantallazos raros)
   if (!listo) return null;
 
   return (
