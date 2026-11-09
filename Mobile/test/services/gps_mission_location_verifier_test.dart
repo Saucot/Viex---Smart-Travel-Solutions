@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viex/controllers/gps_controller.dart';
+import 'package:viex/controllers/mission_controller.dart';
 import 'package:viex/models/device_location.dart';
 import 'package:viex/models/tourist_mission.dart';
 import 'package:viex/services/device_location_service.dart';
@@ -121,6 +122,49 @@ void main() {
       );
     },
   );
+  test('una lectura aproximada nueva dentro del radio no desbloquea', () async {
+    final provider = FakeLocationProvider()
+      ..accuracy = LocationAccuracyStatus.reduced
+      ..position = positionFixture(
+        latitude: 0,
+        longitude: 0,
+        accuracy: 5,
+        timestamp: proximityTestNow,
+      );
+    final realGps = GpsController(
+      GeolocatorDeviceLocationService(
+        provider: provider,
+        now: () => proximityTestNow,
+      ),
+    );
+    final realVerifier = GpsMissionLocationVerifier(
+      gpsController: realGps,
+      now: () => proximityTestNow,
+    );
+    final mission = syntheticMission();
+    final controller = MissionController(
+      missions: [mission],
+      locationVerifier: realVerifier,
+    );
+    addTearDown(() {
+      controller.dispose();
+      realVerifier.dispose();
+      realGps.dispose();
+    });
+
+    expect(controller.selectMission(mission.id), isTrue);
+    await controller.verifyLocation();
+
+    expect(provider.streamCalls, 1);
+    expect(controller.verificationStatus, MissionLocationStatus.uncertain);
+    expect(
+      controller.verification?.issue,
+      MissionLocationIssue.precisePermissionRequired,
+    );
+    expect(controller.stage, MissionStage.awaitingLocation);
+    expect(controller.canAnswer, isFalse);
+    expect(controller.unlockedRiddle, isNull);
+  });
   test('antigüedad exacta máxima es válida', () async {
     service.result = syntheticReading(
       timestamp: proximityTestNow.subtract(const Duration(seconds: 30)),
