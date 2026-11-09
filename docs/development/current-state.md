@@ -6,7 +6,7 @@ Este documento resume el estado técnico verificable del repositorio VIEX. Su fu
 
 Es una referencia técnica viva, no un roadmap, backlog, cronograma, manual de instalación ni historial de cambios. El estado de implementación se basa principalmente en los archivos actuales del repositorio y en consultas reproducibles.
 
-Corte documental: **2026-11-07**. Contrastamos `main` en `36a3244`, merge del PR #24 de la actualización documental P0, con el código Mobile, las ramas publicadas de QR y GPS y la evidencia histórica.
+Corte documental del **2026-11-09** sobre `main` en `06e245a`. Contrastamos el historial de integración con el código, las referencias QR y la evidencia reportada. Las pruebas y comprobaciones remotas citadas conservan el alcance de su ejecución original.
 
 ## Cómo interpretar este documento
 
@@ -35,14 +35,14 @@ Una dependencia instalada no demuestra una integración funcional. Una carpeta e
 | Arquitectura académica | **VERIFICADO** | `models/`, `views/`, `controllers/` y `services/` contienen implementación; ya no son carpetas vacías. |
 | Supabase en Mobile | **VERIFICADO** | Login, perfil propio, sesión, consulta de itinerarios y consumo autenticado del optimizador implementados. El registro de usuarios sigue siendo visual. |
 | Presupuesto y Mapbox | **VERIFICADO** | Demostración local, simulación remota y relación de actividades con la vista de mapa; sin guardado de propuestas ni rutas GPS. |
-| GPS y misiones | **VERIFICADO / PENDIENTE DE DEFINIR** | Lectura puntual, proximidad y flujo local implementados. Falta POI aprobado y prueba física; no hay persistencia del progreso. |
+| GPS y misiones | **IMPLEMENTADO E INTEGRADO / POI PENDIENTE** | El PR #27 ajustó la adquisición con permiso aproximado. La verificación de proximidad es puntual y el progreso vive en memoria. Sigue pendiente la prueba en un POI aprobado. |
 | QR de Sprint 7 | **VERIFICADO / PREPARADO** | Modelo, servicio, controlador, dependencia de cámara y coordinación de capturas integrados; interfaz manual y cámara publicada fuera de `main`. |
 | Aislamiento de misiones | **VERIFICADO** | S7-02A limpia progreso entre identidades y conserva renovaciones válidas del mismo usuario; no completa S7-02. |
 | Portal Web B2B | **CÓDIGO INTEGRADO** | `Web/` está en `main` desde el PR #14. Pagos, autorización y despliegue quedan fuera de esta revisión. |
 | Backend Supabase | **NO INTEGRADO EN MAIN** | La base revisada no contiene un árbol `supabase/`. Los servicios cliente y los reportes de despliegue se evalúan por separado. |
 | Entorno técnico de referencia | **VERIFICADO ANTERIORMENTE** | Flutter 3.47.5, Dart 3.13.4 y SDK Android 36; no actualizamos herramientas en esta revisión documental. |
-| Estado Git | **VERIFICADO** | `main` remota contiene los PR #18–22 y las actualizaciones documentales #23 y #24. D-009 sigue vigente. |
-| Verificación disponible | **REPORTADO** | S7-02A reportó análisis sin incidencias y 773/773 pruebas el 2026-11-05. Siguen pendientes la prueba de proximidad en un POI real y la validación QR remota. |
+| Estado Git | **VERIFICADO** | `main` local, `origin/main` y la rama publicada coincidieron en `06e245a`. Los PR #27, #28 y #29 están integrados. D-009 sigue vigente. |
+| Verificación disponible | **REPORTADO** | El PR #27 registra 775/775 pruebas y una comparación física de adquisición GPS. La prueba de proximidad en un POI real y la validación remota de QR siguen pendientes. |
 
 ## Mobile
 
@@ -64,6 +64,7 @@ Durante los Sprints 5 y 6 integramos presupuesto, Auth, itinerarios, Mapbox, GPS
 | S7-01C.1 | **IMPLEMENTADO E INTEGRADO** | Dependencia exacta `mobile_scanner: 7.5.0` y compatibilidad Android comprobada en compilación local. | [PR #20](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/20), merge `704eba2`, 2026-11-04. |
 | S7-01C.2 | **IMPLEMENTADO E INTEGRADO** | `QrCaptureController`: texto QR sin interpretar, control de duplicados, cierre/reinicio y callbacks tardíos. Sin pantalla ni conexión automática de captura al servicio. | [PR #21](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/21), merge `111da6f`, 2026-11-04. |
 | S7-02A | **IMPLEMENTADO E INTEGRADO** | Aislamiento local de misiones por `AuthUser.id`, cancelación síncrona y descarte del progreso anónimo al iniciar sesión. | [PR #22](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/22), merge `b59eeae`, 2026-11-05. |
+| Adquisición GPS con permiso aproximado | **IMPLEMENTADO E INTEGRADO** | En Android, el permiso aproximado usa `LocationAccuracy.medium` y `forceLocationManager: false`. El permiso preciso conserva `high / true`. Se mantienen el descarte de muestras antiguas, el timeout y la cancelación. | [PR #27](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/27), cambio `e3e48e0`, merge `6627f73`, 2026-11-09. |
 
 José Ángel Lira Hernández confirmó entrada QR manual y por cámara, y la política de sesiones de S7-02A. La interfaz Flutter sigue el diseño de Paola Yamilete Mesta Marín y está publicada en una rama independiente, pendiente de integración en `main`. Estas aprobaciones no equivalen a aprobar un formato QR, un contrato de persistencia o un despliegue Backend. Los criterios se registran en [D-011](decisions.md#d-011--métodos-de-entrada-qr-para-turistas) y [D-012](decisions.md#d-012--aislamiento-local-del-progreso-entre-sesiones).
 
@@ -72,9 +73,8 @@ José Ángel Lira Hernández confirmó entrada QR manual y por cámara, y la pol
 | Trabajo | Rama publicada y commit | Alcance y verificación pendiente |
 | --- | --- | --- |
 | Interfaz QR | `feature/mobile-qr-ui-s7-01c3a`, [`a1478c2`](https://github.com/Saucot/Viex---Smart-Travel-Solutions/commit/a1478c21508fd72817625c2a4f9c7bc4ff5256d0) | Integra cámara y código manual en una vista dentro de la rama. Se reportaron pruebas físicas parciales de cámara en un Samsung Galaxy S22. Pendientes su integración en `main`, la validación completa del flujo y la comprobación remota de cupones. |
-| GPS aproximado | `feature/mobile-approximate-location-experiment-s7`, [`e3e48e0`](https://github.com/Saucot/Viex---Smart-Travel-Solutions/commit/e3e48e0f5d276367d53173354af8fe9a1969a5e0) | Evalúa `LocationAccuracy.medium` y `forceLocationManager: false` para permiso aproximado. La base integrada conserva `LocationAccuracy.high` y `forceLocationManager: true` en la adquisición Android. Falta comprobar el resultado experimental en el teléfono. |
 
-Los dos commits se comprobaron en el remoto y quedan fuera de la ascendencia de `main`. Las pruebas de cada rama conservan su propio alcance.
+La referencia publicada de la interfaz QR se comprobó el 2026-11-09 en `a1478c2`. El commit queda fuera de la ascendencia de `main` y su evidencia sigue limitada a esa rama.
 
 ## Arquitectura Mobile
 
@@ -127,12 +127,12 @@ No incorporamos paquetes nuevos para la actualización documental ni inferimos u
 | Optimizador | **VERIFICADO EN CÓDIGO / EJECUCIÓN REPORTADA** | Simulación autenticada; el reporte Android de Sprint 5 obtuvo costo original de $610 MXN, ajustado de $360 y ahorro de $250 con presupuesto de $500. No incluye transporte ni guardado de la propuesta. |
 | Gemini | **CONSUMO INDIRECTO / DESPLIEGUE NO REVALIDADO** | El frontend consume resultados Backend; no contiene una integración directa ni claves privadas de Gemini. |
 | Mapbox e itinerario | **VERIFICADO EN CÓDIGO** | Actividades originales/conservadas/retiradas y encuadre MAP-01. Los puntos técnicos A/B ya no representan el mapa actual. Sin rutas GPS ni geocodificación automática. |
-| GPS y proximidad | **VERIFICADO EN CÓDIGO / PRUEBA EN POI PENDIENTE** | Verificación bajo demanda; acepta `distancia + precisión <= radio`, rechaza `distancia - precisión > radio` y distingue incertidumbre. La política por POI debe aprobarse. |
+| GPS y proximidad | **VERIFICADO EN CÓDIGO / PRUEBA EN POI PENDIENTE** | El ajuste del PR #27 afecta la adquisición con permiso aproximado. El verificador conserva la política bajo demanda. Acepta `distancia + precisión <= radio`, rechaza `distancia - precisión > radio` y distingue incertidumbre. Una misión que exige permiso preciso sigue bloqueada con acceso aproximado. |
 | Misiones y acertijos | **VERIFICADO LOCALMENTE** | Selección, ubicación, acertijo y finalización; demostraciones y progreso en memoria, con aislamiento S7-02A. |
 | Persistencia de misiones | **PENDIENTE DE DEFINIR** | S7-02A no guarda ni restaura progreso. Falta contrato Backend de Cardiel y autorización verificable por propietario. |
-| Validación QR | **VERIFICADO EN CÓDIGO** | Consume `validar-cupon-qr`; distingue `valido`, `invalido`, `expirado`, `inactivo` y `ya_utilizado`. HTTP 200 no equivale por sí solo a cupón válido. No realiza canje. |
+| Validación QR | **VERIFICADO EN CÓDIGO** | El cliente HTTP está preparado para consultar `validar-cupon-qr`. Distingue `valido`, `invalido`, `expirado`, `inactivo` y `ya_utilizado`. HTTP 200 no equivale por sí solo a cupón válido. La consulta no consume el cupón. |
 | Entrada manual y cámara QR | **CONFIRMADO / UI FUERA DE MAIN** | José aprobó ambos métodos. `main` contiene la coordinación de capturas sin interpretación de URLs, JSON o prefijos. La conexión visual está en la rama de interfaz. |
-| Backend QR | **NO INTEGRADO / DESPLIEGUE NO REVALIDADO** | [PR #15](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/15) y [PR #17](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/17) son referencias del corte anterior. La inspección actual de Git no acredita su estado en GitHub, migraciones aplicadas ni funciones desplegadas. |
+| Backend QR | **NO INTEGRADO / DESPLIEGUE NO REVALIDADO** | Los [PR #15](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/15) y [#17](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/17) seguían abiertos en GitHub el 2026-11-09. La consulta de PR no acredita migraciones aplicadas ni funciones desplegadas. |
 | Portal B2B y Stripe | **CÓDIGO EN MAIN / OPERACIÓN NO AUDITADA** | El [PR #14](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/14) se integró en `0a30cb0` el 2026-11-06. El árbol `Web/` existe en la base inspeccionada. La operación de pagos y Vercel quedan fuera del corte. |
 
 Los contratos Backend propuestos o publicados por Cardiel se revisan por separado de las decisiones aprobadas por José. El servicio QR refleja el contrato de consumo comunicado para Flutter; el contenido exacto del QR y el formato temporal siguen por confirmar. No hay suficiente base para registrar un contrato definitivo de persistencia de misiones ni para afirmar su despliegue.
@@ -158,15 +158,19 @@ Visual Studio para Windows Desktop no es un requisito actual y Flutter Desktop p
 
 ## Estado de Git
 
-Consultamos el remoto en modo lectura el **2026-11-07**. `main` remota, `origin/main` en el repositorio inspeccionado y `main` local apuntaban a [`36a3244`](https://github.com/Saucot/Viex---Smart-Travel-Solutions/commit/36a324463059579de9c9a9d2d5773f1daad23e9f). Las tres referencias se comprueban por separado en cada corte.
+El 2026-11-09, `main` local, la referencia `origin/main` y la `main` publicada en GitHub coincidieron en [`06e245a`](https://github.com/Saucot/Viex---Smart-Travel-Solutions/commit/06e245a7905c840e0030740b6f28654123d41ccb). La consulta del remoto fue de solo lectura. El corte anterior del 2026-11-07 correspondía a [`36a3244`](https://github.com/Saucot/Viex---Smart-Travel-Solutions/commit/36a324463059579de9c9a9d2d5773f1daad23e9f).
 
 | Elemento | Evidencia |
 | --- | --- |
-| Flutter integrado | PR #9 del Sprint 5, PR #10–13 del Sprint 6 y PR #18–22 del Sprint 7 en el historial de `main`. |
-| Documentación | PR #23 (`6581fce`) registró el avance del Sprint 7. El [PR #24](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/24) integró P0 en `36a3244`. |
+| Flutter integrado | PR #9 del Sprint 5, PR #10–13 del Sprint 6 y PR #18–22 del Sprint 7. El [PR #27](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/27) integró el ajuste GPS `e3e48e0` en `6627f73`. |
+| Documentación previa | PR #23 (`6581fce`) registró el avance del Sprint 7. Los PR #24 (`36a3244`), #25 (`68e4894`) y #26 (`79a513b`) integraron P0, P1 y P2. |
+| P3-A · Producto | El [PR #28](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/28) integró `3997995` en `3ae1c12` el 2026-11-09. Añadió [la definición del producto](../product.md) y su línea base de requisitos. |
+| P3-C · Arquitectura del sistema | El [PR #29](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/29) integró `e4c72f9` en `06e245a` el 2026-11-09. Añadió [la arquitectura transversal](system-architecture.md) y sus enlaces. |
 | Portal Web | PR #14 (`0a30cb0`) integrado y árbol `Web/` presente. |
 | Remoto oficial | `origin` apunta al repositorio GitHub de VIEX. |
 | Política vigente | D-009 establece ramas temporales, Pull Request hacia `main` y al menos una aprobación de otro integrante. El historial Git acredita merges. La aprobación se comprueba en la revisión del PR. |
+
+La mención de un PR #14 abierto en [decisions.md](decisions.md#pendientes-de-decisión) corresponde a una referencia histórica. El merge `0a30cb0` acredita el código Web integrado. Pagos, autorización y despliegue se comprueban por separado.
 
 La [guía Git](git-workflow.md) explica cómo distinguir una rama local, su referencia de seguimiento y el worktree que la tiene activa.
 
@@ -179,7 +183,9 @@ Los siguientes documentos existen actualmente:
 - [Guía de contribución](../../CONTRIBUTING.md): restricciones confirmadas y prácticas de colaboración.
 - [Preparación del entorno en Windows](setup-windows.md): configuración didáctica del entorno Flutter/Android.
 - [Flujo de trabajo con Git y GitHub](git-workflow.md): explicación de la política Git confirmada.
-- [Arquitectura](architecture.md): organización actual y restricciones arquitectónicas confirmadas.
+- [Producto y alcance](../product.md) recoge propósito, actores y requisitos de la línea base académica.
+- [Arquitectura del sistema](system-architecture.md) documenta componentes, interfaces y límites de confianza.
+- [Arquitectura Mobile](architecture.md) documenta la estructura académica y las responsabilidades de Flutter.
 - [Decisiones técnicas](decisions.md): decisiones confirmadas, propuestas y pendientes de definición.
 - [Scripts de desarrollo](../../scripts/README.md): uso y alcance de las herramientas locales de verificación.
 - `docs/development/current-state.md`: este documento de estado técnico.
@@ -192,11 +198,13 @@ La documentación académica completa, evidencias de sprint, minutas y materiale
 
 ### Estado del código actual
 
-Inspeccionamos los modelos, servicios y controladores QR, `MissionController`, Auth y su composición en `main.dart`, además de las dependencias. La evidencia de los PR permite confirmar integración; no ejecutamos Flutter ni pruebas Backend en esta actualización documental.
+Contrastamos el código Mobile de ubicación, misiones y QR, las rutas y los árboles de los merges #27–29. La revisión P3-E fue documental. No ejecutamos pruebas automatizadas, pruebas físicas, compilaciones ni llamadas a servicios desplegados.
 
 ### Evidencia de ejecución histórica
 
-Los resultados siguientes fueron **reportados durante cada incremento**, con pruebas locales y dobles de Auth, HTTP, cámara o ubicación. Son evidencia previa, no ejecuciones nuevas ni resultados de CI de esta actualización.
+#### Pruebas automatizadas reportadas
+
+Los resultados siguientes corresponden a los incrementos indicados. Incluyen pruebas locales con dobles de Auth, HTTP, cámara o ubicación. Se registran como reportes históricos, separados de las comprobaciones físicas y remotas.
 
 | Incremento y fecha del reporte | Verificación automatizada reportada | Fuente y alcance |
 | --- | --- | --- |
@@ -205,16 +213,25 @@ Los resultados siguientes fueron **reportados durante cada incremento**, con pru
 | S7-01C.1, 2026-11-04 | Resolución de dependencias, análisis, **702/702**, APK debug y manifiesto combinado: PASS. | [PR #20](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/20). Compatibilidad del plugin; no prueba física de cámara. |
 | S7-01C.2, 2026-11-04 | Análisis PASS; **743/743**, incluidas **41 nuevas**. | [PR #21](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/21). Capturas y cancelaciones con dobles de cámara. |
 | S7-02A, 2026-11-05 | Análisis PASS; **773/773**, incluidas **30 nuevas**. Whitespace PASS. | [PR #22](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/22). Antes: 10 fallos esperados y 6 controles; después: 16/16 escenarios y 14/14 pruebas adicionales. |
+| Ajuste GPS aproximado, `e3e48e0` | Análisis PASS y **775/775** pruebas PASS. | [Reporte del PR #27](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/27). La suite cubre selección de ajustes, descarte de muestras antiguas y bloqueo de una misión que exige permiso preciso. |
 
 En la consulta del 2026-11-05, los PR móviles revisados no mostraban checks de CI en `statusCheckRollup`. Los reportes locales acreditan las ejecuciones indicadas. La compilación APK de S7-01C.1 corresponde a ese incremento.
 
-Conservamos como evidencia histórica el PASS de análisis, siete pruebas y APK de la base Mapbox, y la observación manual de cartografía y puntos técnicos A/B del **2026-10-09** en emulador Android 16 / API 36. Esos puntos se retiraron después; esa prueba no representa el mapa actual ni una visita física.
+Conservamos como evidencia histórica el PASS de análisis, siete pruebas y APK de la base Mapbox de octubre.
 
-Saúl reportó en Sprint 5 una ejecución Android con Supabase real del optimizador: siete actividades, seis conservadas, una retirada y cero coordenadas verificadas. Este resultado no valida remotamente QR, persistencia de misiones o RLS/P03, ni se repitió en esta revisión.
+#### Pruebas físicas y manuales reportadas
 
-El corte del 2026-11-05 registró **GPS físico NOT RUN** en el intento de preparación de la sonda aislada, porque `flutter devices` y ADB no detectaron un Android. En un reporte posterior del responsable Flutter, la sonda en un Galaxy S22 con Android 16 obtuvo lectura con permiso preciso (precisión horizontal estimada de 11.3 m) y un error controlado con permiso denegado. Con permiso aproximado, dos intentos terminaron en timeout. Es evidencia reportada de lectura aislada. Siguen pendientes la comprobación física del experimento GPS y la prueba de proximidad en un POI aprobado.
+La observación manual del **2026-10-09** verificó cartografía y marcadores técnicos A/B de Mapbox en un emulador Android 16 / API 36. Esos puntos se retiraron después y la prueba queda asociada al mapa de ese corte.
 
-El responsable de Flutter reportó pruebas físicas parciales de cámara QR en un Samsung Galaxy S22. La evidencia se limita a esa comprobación parcial en el dispositivo. La validación del flujo QR de extremo a extremo, incluida la consulta autenticada de cupones contra el servicio desplegado, sigue pendiente.
+El corte del 2026-11-05 registró **GPS físico NOT RUN** porque `flutter devices` y ADB no detectaron un Android. En un reporte posterior de la sonda base en Galaxy S22 con Android 16, el permiso preciso produjo una lectura con precisión horizontal estimada de 11.3 m, el permiso denegado produjo un error controlado y dos intentos con permiso aproximado terminaron en timeout.
+
+El [PR #27](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/27) reporta una comparación alternada en Galaxy S22 con Android 16 para `e3e48e0`. Con permiso aproximado, `high / true` produjo tres timeouts y `medium / false` obtuvo tres lecturas aceptadas. El control preciso obtuvo una lectura y el denegado devolvió `deniedForever` con cero muestras. El resultado corresponde a adquisición puntual en ese teléfono y a la combinación de ambos parámetros.
+
+El responsable de Flutter reportó pruebas físicas parciales de cámara QR en un Samsung Galaxy S22. Siguen pendientes el flujo completo de Android y la consulta autenticada de cupones contra el servicio desplegado.
+
+#### Validación remota reportada
+
+Saúl reportó en Sprint 5 una simulación Android con Supabase real. El caso incluyó siete actividades, seis conservadas, una retirada y cero coordenadas verificadas. Siguen pendientes la consulta remota QR, la persistencia de misiones y la comprobación de migraciones y políticas RLS/P03. La operación de pagos Web y Vercel se verifica por separado.
 
 ## Decisiones confirmadas
 
@@ -258,8 +275,8 @@ No se realiza desarrollo ordinario directamente sobre `main`, no se mantienen ra
 | Contenido del QR y fecha de expiración | Diego Cardiel | Confirmar formato exacto, interpretación permitida y formato temporal/zona horaria. No inferir URLs, JSON o prefijos. |
 | Validación completa del flujo QR y comprobación remota de cupones | Cardiel y Saúl; QA de José | Completar la validación en Android a partir de las pruebas parciales reportadas y comprobar la consulta autenticada con cuenta y cupón de prueba autorizados. El estado del despliegue se comprueba por separado de los PR #15 y #17. |
 | Persistencia S7-02 | Cardiel para contrato Backend; Saúl para integración; José para reglas de aceptación | Versionar identificadores, operaciones, estados, errores y autorización por propietario. S7-02A no completa este entregable. |
-| POI y política de proximidad S7-03 | José aprueba; Saúl prepara y ejecuta, con QA | Coordenadas verificadas, radio, precisión máxima y antigüedad aprobados. Las misiones actuales no tienen objetivo geográfico. |
-| Prueba física GPS y proximidad | Saúl, con coordinación de QA de José | Reproducir el caso de permiso aproximado antes y después del experimento. Para proximidad, ejecutar el protocolo en un POI aprobado con Android autorizado y un APK identificable. |
+| POI y política de proximidad S7-03 | José aprueba; Saúl prepara y ejecuta, con QA | Coordenadas verificadas, radio, precisión máxima y antigüedad aprobados. Las misiones actuales no tienen objetivo geográfico. La prueba en campo requiere Android autorizado y un APK identificable. |
+| Cancelación temprana del proveedor fusionado | Saúl, con coordinación de QA de José | Obtener evidencia de cancelación nativa durante la inicialización del proveedor. El A/B de adquisición del PR #27 no cubre esa secuencia. |
 | Backend y operación Web | Cardiel y Salma, según el frente | Confirmar por separado la integración y el despliegue del Backend y la operación de Web. |
 | Identidad y firma Android definitivas | Equipo | Resolver `com.example.viex` y firma release; la configuración actual sigue usando firma debug. |
 | Reglas Git adicionales | Equipo | Cualquier requisito nuevo necesita una decisión; D-009 permanece vigente. |
