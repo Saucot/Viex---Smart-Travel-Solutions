@@ -14,7 +14,9 @@ El presupuesto de demostración, el catálogo de experiencias y las misiones loc
 | Documento | Para qué usarlo |
 | --- | --- |
 | [Guía de Mobile](Mobile/README.md) | Ejecutar Flutter en Android y revisar módulos, configuración y pruebas. |
-| [Arquitectura](docs/development/architecture.md) | Entender las capas académicas y cómo se conectan en Mobile. |
+| [Producto y alcance](docs/product.md) | Conocer los usuarios, las capacidades previstas y la línea base de requisitos. |
+| [Arquitectura del sistema](docs/development/system-architecture.md) | Entender los componentes, las interfaces y los límites de confianza de VIEX. |
+| [Arquitectura Mobile](docs/development/architecture.md) | Entender las capas académicas y cómo se conectan en Mobile. |
 | [Preparación en Windows](docs/development/setup-windows.md) | Preparar el SDK, las licencias y un destino Android. |
 | [Estado de desarrollo](docs/development/current-state.md) | Consultar el avance, los pendientes y la evidencia registrada con fecha. |
 | [Decisiones técnicas](docs/development/decisions.md) | Distinguir acuerdos confirmados, propuestas y pendientes. |

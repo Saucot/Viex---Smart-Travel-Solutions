@@ -1,5 +1,7 @@
 # Arquitectura de VIEX Mobile
 
+Consulta la [arquitectura del sistema](system-architecture.md) para conocer las relaciones entre Mobile, Web y los servicios de VIEX.
+
 ## Organización del repositorio
 
 ```text
