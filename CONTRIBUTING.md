@@ -217,6 +217,8 @@ Una tarea no está terminada únicamente porque exista código. Debe existir evi
 
 No todas las tareas requieren todas las evidencias. La selección depende del alcance y del riesgo, pero debe comunicarse qué se verificó y qué no pudo verificarse.
 
+Consulta [Verificación y aceptación de VIEX](docs/quality/verification-and-acceptance.md) para relacionar requisitos, pruebas y evidencia de aceptación.
+
 ## Mantener documentación actualizada
 
 Revisar el documento correspondiente cuando cambie el comportamiento, la arquitectura, el entorno o el procedimiento de desarrollo. El [estado técnico](docs/development/current-state.md#criterio-de-actualización) recoge la integración, las ramas relevantes y las evidencias con fecha, versión y alcance. La [guía Git](docs/development/git-workflow.md) contiene los procedimientos de colaboración. Una decisión confirmada se registra en [decisiones técnicas](docs/development/decisions.md) cuando exista aprobación explícita.
