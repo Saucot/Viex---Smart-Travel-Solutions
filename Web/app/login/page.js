@@ -26,8 +26,9 @@ export default function Login() {
     if (error) return setError("No se pudo iniciar sesión: " + error.message);
     if (!data.session) return setError("Supabase no devolvió una sesión");
 
-    // Cookie para el middleware (se reemplazará por @supabase/ssr)
-    document.cookie = "supabase-auth-token=activa; path=/; max-age=86400";
+    // AQUÍ ESTÁ EL CAMBIO CLAVE: Agregamos el token real de Supabase, Secure y SameSite=Lax
+    document.cookie = `supabase-auth-token=${data.session.access_token}; path=/; max-age=86400; Secure; SameSite=Lax`;
+    
     router.push("/dashboard");
   }
 
