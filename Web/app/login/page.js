@@ -21,15 +21,31 @@ export default function Login() {
   async function entrar(e) {
     e.preventDefault();
     setError("");
+    console.log("1. Botón presionado, enviando datos a Supabase...");
 
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return setError("No se pudo iniciar sesión: " + error.message);
-    if (!data.session) return setError("Supabase no devolvió una sesión");
+    
+    if (error) {
+      console.error("Error de login:", error);
+      return setError("No se pudo iniciar sesión: " + error.message);
+    }
+    if (!data.session) {
+      console.error("Supabase respondió pero sin sesión:", data);
+      return setError("Supabase no devolvió una sesión");
+    }
 
-    // AQUÍ ESTÁ EL CAMBIO CLAVE: Agregamos el token real de Supabase, Secure y SameSite=Lax
+    console.log("2. Credenciales correctas. Intentando crear cookie Segura...");
+    
+    // Guardamos la cookie con los permisos
     document.cookie = `supabase-auth-token=${data.session.access_token}; path=/; max-age=86400; Secure; SameSite=Lax`;
     
-    router.push("/dashboard");
+    console.log("3. Cookie inyectada. Las cookies legibles actuales son:", document.cookie);
+    
+    // Le damos 500 milisegundos al navegador para guardarla físicamente antes de que Next.js destruya esta página
+    setTimeout(() => {
+      console.log("4. Redirigiendo al dashboard...");
+      router.push("/dashboard");
+    }, 500);
   }
 
   return (
