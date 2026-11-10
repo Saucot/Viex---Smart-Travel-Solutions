@@ -282,42 +282,25 @@ Comprobar que:
 
 ## Obtener el proyecto
 
-El repositorio remoto oficial de VIEX está disponible en GitHub. Para obtenerlo:
+Si ya tienes el checkout autorizado de VIEX, abre su carpeta `Mobile/` en PowerShell. Para obtener una copia nueva, clona el repositorio oficial en una carpeta de trabajo y entra al módulo Flutter:
 
 ```powershell
 git clone https://github.com/Saucot/Viex---Smart-Travel-Solutions.git
 Set-Location Viex---Smart-Travel-Solutions\Mobile
-flutter pub get
 ```
 
-Si la visibilidad o las reglas de acceso del repositorio requieren autorización, el integrante deberá autenticarse con una cuenta que tenga acceso. Esta guía no afirma si el repositorio es público o privado.
+Si GitHub solicita autenticación, utiliza una cuenta con acceso al repositorio.
 
-## Verificar Mobile después de obtenerlo
+## Preparar Mobile para ejecutarlo
 
-Una vez dentro de la carpeta `Mobile` del repositorio, ejecutar:
+Desde `Mobile/`, restaura las dependencias declaradas por el proyecto y confirma que Flutter detecta el destino Android:
 
 ```powershell
 flutter pub get
-flutter analyze
-flutter test
 flutter devices
 ```
 
-Estas comprobaciones restauran dependencias, ejecutan el análisis estático, ejecutan las pruebas disponibles y muestran los destinos detectados.
-
-Con un dispositivo o emulador Android disponible:
-
-```powershell
-flutter run
-```
-
-Como verificación técnica adicional puede generarse un APK de depuración:
-
-```powershell
-flutter build apk --debug
-```
-
-El APK debug es una compilación de desarrollo. No equivale a un APK release final ni documenta la firma de distribución.
+Con el emulador iniciado o el dispositivo físico conectado y autorizado, copia su identificador y sigue la [sección de ejecución en Android](../../Mobile/README.md#ejecución-en-android). Allí se indican los argumentos obligatorios de Mapbox y la configuración pública de Supabase cuando corresponda. La misma [guía de Mobile](../../Mobile/README.md#verificación) reúne el análisis, las pruebas, el harness, la compilación debug y las comprobaciones manuales.
 
 ## Solución de problemas básica
 

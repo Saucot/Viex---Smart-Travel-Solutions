@@ -10,11 +10,14 @@ import '../fixtures/device_location_fixture.dart';
 void main() {
   late FakeLocationProvider provider;
   late GeolocatorDeviceLocationService service;
+  late List<DeviceLocationDiagnostics> diagnostics;
   setUp(() {
     provider = FakeLocationProvider();
+    diagnostics = [];
     service = GeolocatorDeviceLocationService(
       provider: provider,
       now: () => DateTime.utc(2026, 10, 28, 12),
+      onDiagnostics: diagnostics.add,
     );
   });
   Future<void> started() async {
@@ -84,19 +87,49 @@ void main() {
     expect(provider.streamCalls, 0);
   });
   for (final accuracy in LocationAccuracyStatus.values) {
-    test('distingue precisión concedida $accuracy', () async {
+    test('selecciona los ajustes para el permiso $accuracy', () async {
       provider.accuracy = accuracy;
       final value = await service.readCurrent(
         timeout: const Duration(seconds: 1),
       );
+      final precise = accuracy == LocationAccuracyStatus.precise;
+      final settings = provider.lastSettings! as AndroidSettings;
+      expect(
+        settings.accuracy,
+        precise ? LocationAccuracy.high : LocationAccuracy.medium,
+      );
+      expect(settings.forceLocationManager, precise);
+      expect(settings.maxUpdateAge, Duration.zero);
+      expect(settings.foregroundNotificationConfig, isNull);
       expect(
         value.accuracyStatus,
-        accuracy == LocationAccuracyStatus.precise
+        precise
             ? DeviceLocationAccuracy.precise
             : DeviceLocationAccuracy.approximate,
       );
+      expect(diagnostics.single.accessAccuracy, value.accuracyStatus);
     });
   }
+  test(
+    'la sonda puede reproducir la configuración anterior en modo aproximado',
+    () async {
+      provider.accuracy = LocationAccuracyStatus.reduced;
+      final baseline = GeolocatorDeviceLocationService(
+        provider: provider,
+        now: () => DateTime.utc(2026, 10, 28, 12),
+        approximateAccuracy: LocationAccuracy.high,
+        forceLocationManagerForApproximate: true,
+      );
+      final result = await baseline.readCurrent(
+        timeout: const Duration(seconds: 1),
+      );
+      final settings = provider.lastSettings! as AndroidSettings;
+      expect(settings.accuracy, LocationAccuracy.high);
+      expect(settings.forceLocationManager, isTrue);
+      expect(settings.maxUpdateAge, Duration.zero);
+      expect(result.accuracyStatus, DeviceLocationAccuracy.approximate);
+    },
+  );
   test('no confunde precisión ausente con cero metros', () async {
     provider.position = positionFixture(accuracy: 0, hasAccuracy: false);
     expect(
@@ -129,8 +162,15 @@ void main() {
       ),
     );
     expect(provider.cancellations, 1);
+    final report = diagnostics.single;
+    expect(report.accessAccuracy, DeviceLocationAccuracy.approximate);
+    expect(report.failure, DeviceLocationFailure.timeout);
+    expect(report.timeToFirstSample, isNull);
+    expect(report.receivedSamples, 0);
+    expect(report.discardedSampleAges, isEmpty);
   });
   test('descarta muestra histórica y espera una medición nueva', () async {
+    provider.accuracy = LocationAccuracyStatus.reduced;
     provider.position = positionFixture(
       timestamp: DateTime.utc(2026, 10, 28, 11),
     );
@@ -146,12 +186,20 @@ void main() {
     expect(completed, isFalse);
     final freshTimestamp = DateTime.utc(2026, 10, 28, 12, 0, 1);
     provider.stream.add(positionFixture(timestamp: freshTimestamp));
-    expect((await read).timestamp, freshTimestamp);
+    final result = await read;
+    expect(result.timestamp, freshTimestamp);
+    expect(result.accuracyStatus, DeviceLocationAccuracy.approximate);
     expect(provider.cancellations, 1);
+    final report = diagnostics.single;
+    expect(report.failure, isNull);
+    expect(report.timeToFirstSample, isNotNull);
+    expect(report.receivedSamples, 2);
+    expect(report.discardedSampleAges, [const Duration(hours: 1)]);
   });
   test(
     'solo una muestra antigua termina en timeout, no se presenta como actual',
     () async {
+      provider.accuracy = LocationAccuracyStatus.reduced;
       provider.position = positionFixture(
         timestamp: DateTime.utc(2026, 10, 28, 11),
       );
@@ -166,6 +214,11 @@ void main() {
         ),
       );
       expect(provider.cancellations, 1);
+      final report = diagnostics.single;
+      expect(report.failure, DeviceLocationFailure.timeout);
+      expect(report.timeToFirstSample, isNotNull);
+      expect(report.receivedSamples, 1);
+      expect(report.discardedSampleAges, [const Duration(hours: 1)]);
     },
   );
   test(
@@ -187,6 +240,7 @@ void main() {
       service.cancel();
       await assertion;
       expect(provider.cancellations, 1);
+      expect(diagnostics.single.failure, DeviceLocationFailure.cancelled);
       provider.position = positionFixture();
       expect(
         (await service.readCurrent(timeout: const Duration(seconds: 1)))

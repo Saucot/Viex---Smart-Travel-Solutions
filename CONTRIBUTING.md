@@ -103,11 +103,13 @@ Cuando el cambio pueda afectar la compilación Android:
 flutter build apk --debug
 ```
 
-Cuando corresponda comprobar la aplicación manualmente y exista un dispositivo o emulador Android disponible:
+Cuando corresponda una prueba manual, prepara el destino Android con la [guía de Windows](docs/development/setup-windows.md#emulador-o-dispositivo-android). Desde `Mobile/`, el perfil de demostración se inicia con el identificador del dispositivo y un token público de Mapbox:
 
 ```powershell
-flutter run
+flutter run -d "<ID_ANDROID>" "--dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO_MAPBOX>"
 ```
+
+Sustituye los marcadores solo en el entorno local. Para probar Auth y Supabase, o generar un APK debug que arranque tras instalarlo, usa los perfiles del [README de Mobile](Mobile/README.md#ejecución-en-android) y sus [comandos de compilación](Mobile/README.md#apk-debug-para-instalar-en-android). `flutter build apk --debug` sin argumentos sirve como comprobación técnica de compilación.
 
 No todos los cambios requieren exactamente la misma secuencia. La persona que entrega el cambio debe ejecutar las verificaciones pertinentes y reportar con precisión qué comprobó y cuál fue el resultado. Estos comandos son verificaciones locales; no deben describirse como CI.
 
@@ -200,7 +202,7 @@ Las herramientas de IA no son integrantes ni autoras responsables del equipo. Si
 - Ejecutar las verificaciones pertinentes.
 - Asumir responsabilidad por la contribución.
 
-No atribuir automáticamente commits o autoría a una herramienta.
+La persona responsable decide y ejecuta los commits, la publicación, la apertura de Pull Requests y los merges. No atribuir automáticamente commits o autoría a una herramienta.
 
 ## Cuándo una tarea está terminada
 
@@ -215,18 +217,13 @@ Una tarea no está terminada únicamente porque exista código. Debe existir evi
 
 No todas las tareas requieren todas las evidencias. La selección depende del alcance y del riesgo, pero debe comunicarse qué se verificó y qué no pudo verificarse.
 
+Consulta [Verificación y aceptación de VIEX](docs/quality/verification-and-acceptance.md) para relacionar requisitos, pruebas y evidencia de aceptación.
+
 ## Mantener documentación actualizada
 
-Revisar la documentación correspondiente cuando un cambio altere:
+Revisar el documento correspondiente cuando cambie el comportamiento, la arquitectura, el entorno o el procedimiento de desarrollo. El [estado técnico](docs/development/current-state.md#criterio-de-actualización) recoge la integración, las ramas relevantes y las evidencias con fecha, versión y alcance. La [guía Git](docs/development/git-workflow.md) contiene los procedimientos de colaboración. Una decisión confirmada se registra en [decisiones técnicas](docs/development/decisions.md) cuando exista aprobación explícita.
 
-- Preparación del entorno.
-- Comandos de desarrollo o verificación.
-- Arquitectura.
-- Dependencias.
-- Flujo de trabajo.
-- Estado técnico documentado.
-
-No dejar deliberadamente documentación conocida como incorrecta o desactualizada. Los cambios documentales deben mantenerse dentro del mismo alcance técnico que los originó.
+Mantener los cambios documentales dentro del alcance que los originó.
 
 ## Guías relacionadas
 

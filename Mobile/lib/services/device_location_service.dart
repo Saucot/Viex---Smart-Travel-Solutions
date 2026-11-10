@@ -44,15 +44,30 @@ abstract interface class DeviceLocationService {
   Future<bool> openLocationSettings();
 }
 
+/// Resumen opcional por intento. Contiene tiempos y conteos, no posiciones.
+typedef DeviceLocationDiagnostics = ({
+  DeviceLocationAccuracy? accessAccuracy,
+  Duration? timeToFirstSample,
+  int receivedSamples,
+  List<Duration> discardedSampleAges,
+  DeviceLocationFailure? failure,
+});
+
 class GeolocatorDeviceLocationService implements DeviceLocationService {
   GeolocatorDeviceLocationService({
     GeolocatorPlatform? provider,
     DateTime Function()? now,
+    this._approximateAccuracy = LocationAccuracy.medium,
+    this._forceLocationManagerForApproximate = false,
+    this._onDiagnostics,
   }) : _provider = provider ?? GeolocatorPlatform.instance,
        _now = now ?? DateTime.now;
 
   final GeolocatorPlatform _provider;
   final DateTime Function() _now;
+  final LocationAccuracy _approximateAccuracy;
+  final bool _forceLocationManagerForApproximate;
+  final void Function(DeviceLocationDiagnostics)? _onDiagnostics;
   bool _busy = false;
   bool _cancelled = false;
   Completer<Position>? _position;
@@ -74,6 +89,12 @@ class GeolocatorDeviceLocationService implements DeviceLocationService {
     final requestedAt = _now().toUtc();
     StreamSubscription<Position>? subscription;
     DeviceLocationAccuracy? accessAccuracy;
+    final onDiagnostics = _onDiagnostics;
+    final acquisition = onDiagnostics == null ? null : Stopwatch();
+    final discardedAges = onDiagnostics == null ? null : <Duration>[];
+    Duration? timeToFirstSample;
+    var receivedSamples = 0;
+    DeviceLocationFailure? failure;
     try {
       final enabled = await _provider.isLocationServiceEnabled();
       _checkCancelled();
@@ -107,20 +128,32 @@ class GeolocatorDeviceLocationService implements DeviceLocationService {
       _position = position;
       // Una sola muestra mediante stream cancelable. No se configura un servicio
       // foreground ni seguimiento: se cierra al recibirla, cancelar o vencer.
+      final precise = accessAccuracy == DeviceLocationAccuracy.precise;
+      acquisition?.start();
       subscription = _provider
           .getPositionStream(
-            // Android nativo: no exige activar Location Accuracy de Google.
             locationSettings: AndroidSettings(
-              accuracy: LocationAccuracy.high,
-              forceLocationManager: true,
+              accuracy: precise ? LocationAccuracy.high : _approximateAccuracy,
+              // Con permiso preciso conservamos la vía nativa de Android.
+              forceLocationManager:
+                  precise || _forceLocationManagerForApproximate,
               maxUpdateAge: Duration.zero,
             ),
           )
           .listen(
             (value) {
+              if (position.isCompleted) return;
+              if (acquisition != null) {
+                timeToFirstSample ??= acquisition.elapsed;
+                receivedSamples++;
+              }
               // Android puede emitir primero una muestra histórica del sistema.
-              if (value.timestamp.toUtc().isBefore(requestedAt)) return;
-              if (!position.isCompleted) position.complete(value);
+              final timestamp = value.timestamp.toUtc();
+              if (timestamp.isBefore(requestedAt)) {
+                discardedAges?.add(_now().toUtc().difference(timestamp));
+                return;
+              }
+              position.complete(value);
             },
             onError: (Object error, StackTrace stack) {
               if (!position.isCompleted) position.completeError(error, stack);
@@ -144,30 +177,52 @@ class GeolocatorDeviceLocationService implements DeviceLocationService {
         timestamp: value.timestamp,
         accuracyStatus: accessAccuracy,
       );
-    } on DeviceLocationException {
+    } on DeviceLocationException catch (error) {
+      failure = error.kind;
       rethrow;
     } on TimeoutException {
+      failure = DeviceLocationFailure.timeout;
       throw DeviceLocationException(
         DeviceLocationFailure.timeout,
         accuracyStatus: accessAccuracy,
       );
     } on LocationServiceDisabledException {
+      failure = DeviceLocationFailure.serviceDisabled;
       throw const DeviceLocationException(
         DeviceLocationFailure.serviceDisabled,
       );
     } on PermissionDeniedException {
+      failure = DeviceLocationFailure.denied;
       throw const DeviceLocationException(DeviceLocationFailure.denied);
     } on FormatException {
+      failure = DeviceLocationFailure.invalidReading;
       throw const DeviceLocationException(DeviceLocationFailure.invalidReading);
     } catch (_) {
+      failure = DeviceLocationFailure.unexpected;
       // No registrar excepciones del proveedor ni coordenadas.
       throw const DeviceLocationException(DeviceLocationFailure.unexpected);
     } finally {
       _position = null;
       try {
         await subscription?.cancel();
+      } catch (_) {
+        failure = DeviceLocationFailure.unexpected;
+        rethrow;
       } finally {
         _busy = false;
+        if (onDiagnostics != null) {
+          try {
+            onDiagnostics((
+              accessAccuracy: accessAccuracy,
+              timeToFirstSample: timeToFirstSample,
+              receivedSamples: receivedSamples,
+              discardedSampleAges: List<Duration>.unmodifiable(discardedAges!),
+              failure: failure,
+            ));
+          } catch (_) {
+            // El observador de la sonda no modifica el resultado de la lectura.
+          }
+        }
       }
     }
   }
