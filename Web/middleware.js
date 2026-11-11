@@ -1,22 +1,47 @@
-﻿import { NextResponse } from "next/server";
+﻿import { createServerClient } from '@supabase/ssr'
+import { NextResponse } from 'next/server'
 
-export function middleware(request) {
-  // 1. Buscamos exactamente la cookie que inyectamos en el login
-  const token = request.cookies.get("supabase-auth-token");
+export async function middleware(request) {
+  let supabaseResponse = NextResponse.next({
+    request,
+  })
 
-  // 2. Si el usuario intenta entrar a cualquier ruta de /dashboard y NO tiene la cookie...
-  if (request.nextUrl.pathname.startsWith("/dashboard")) {
-    if (!token) {
-      // Lo rebotamos al login
-      return NextResponse.redirect(new URL("/login", request.url));
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll()
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
+          supabaseResponse = NextResponse.next({
+            request,
+          })
+          cookiesToSet.forEach(({ name, value, options }) =>
+            supabaseResponse.cookies.set(name, value, options)
+          )
+        },
+      },
     }
+  )
+
+  const { data: { user } } = await supabase.auth.getUser()
+
+  // Si no hay usuario activo y quiere entrar al dashboard, lo regresa al login
+  if (!user && request.nextUrl.pathname.startsWith('/dashboard')) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    return NextResponse.redirect(url)
   }
 
-  // 3. Si tiene la cookie o está en otra ruta (como /login), lo dejamos pasar
-  return NextResponse.next();
+  return supabaseResponse
 }
 
-// Le decimos al middleware que SOLO vigile la carpeta del dashboard
+// Aplica el middleware solo a las rutas que importan, ignorando imágenes y archivos de sistema
 export const config = {
-  matcher: ["/dashboard/:path*"],
-};
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+  ],
+}
