@@ -2,15 +2,6 @@
 import { useState } from "react";
 import { supabase } from "../../lib/supabase";
 
-// Diagnóstico temporal: muestra a qué servidor de Supabase apunta esta versión.
-const urlSupabase = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-let conexion = "SIN CONFIGURAR";
-try {
-  conexion = new URL(urlSupabase).host;
-} catch {
-  conexion = urlSupabase ? "URL INVÁLIDA" : "SIN CONFIGURAR";
-}
-
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,8 +29,11 @@ export default function Login() {
         return setError("Supabase no devolvió una sesión activa.");
       }
 
-      // Redirección completa para forzar el envío de cookies al Middleware de Next.js
-      window.location.href = "/dashboard";
+      // Le damos 800 milisegundos a @supabase/ssr para que escriba la cookie físicamente
+      setTimeout(() => {
+        window.location.href = "/dashboard";
+      }, 800);
+      
     } catch (err) {
       setLoading(false);
       setError("Ocurrió un error inesperado al intentar ingresar.");
@@ -80,9 +74,7 @@ export default function Login() {
         >
           {loading ? "Ingresando..." : "Iniciar sesión"}
         </button>
-        
-        <p className="text-xs text-slate-400 text-center">Conexión: {conexion}</p>
       </form>
     </main>
   );
-} 
+}
