@@ -1,46 +1,36 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "../../lib/supabase"; // Revisa que esta ruta apunte a tu archivo supabase
-import Sidebar from "../../components/Sidebar"; // Revisa que esta ruta apunte a tu Sidebar
+import { createClient } from "../../lib/supabase";
+import Sidebar from "../../components/Sidebar";
 
 export default function DashboardLayout({ children }) {
+  const supabase = createClient();
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
   const router = useRouter();
-  const [listo, setListo] = useState(false);
 
   useEffect(() => {
-    let activo = true;
-
-    // 1. Verificamos la sesión con paciencia
-    supabase.auth.getSession().then(({ data }) => {
-      if (!activo) return;
-      if (!data.session) {
-        router.replace("/login");
+    async function checkUser() {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        router.push("/login");
       } else {
-        setListo(true);
+        setUser(user);
       }
-    });
+      setLoading(false);
+    }
+    checkUser();
+  }, [router, supabase]);
 
-    // 2. EL SECRETO: Le decimos explícitamente que SOLO expulse si cierran sesión manual
-    const { data: sub } = supabase.auth.onAuthStateChange((evento, session) => {
-      if (evento === "SIGNED_OUT") {
-        router.replace("/login");
-      }
-    });
-
-    return () => {
-      activo = false;
-      sub.subscription.unsubscribe();
-    };
-  }, [router]);
-
-  // Si no está listo, se queda en blanco (evita pantallazos raros)
-  if (!listo) return null;
+  if (loading) {
+    return <div className="p-4 text-center">Cargando...</div>;
+  }
 
   return (
-    <div className="flex">
+    <div className="flex min-h-screen">
       <Sidebar />
-      <section className="flex-1 p-8">{children}</section>
+      <main className="flex-1 p-6">{children}</main>
     </div>
   );
 }
