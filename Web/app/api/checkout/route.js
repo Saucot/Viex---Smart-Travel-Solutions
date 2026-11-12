@@ -3,7 +3,8 @@ import { getStripe } from "../../../lib/stripe";
 import { usuarioDesdeRequest } from "../../../lib/auth-server";
 
 // Crea una sesion de Stripe Checkout en modo de prueba.
-// Solo para usuarios con sesion valida y SOLO con tarjeta (todos los pagos de VIEX son con tarjeta virtual).
+// Solo para usuarios con sesion valida.
+// Los metodos de pago (solo tarjeta) se configuran en el Dashboard de Stripe, no en el codigo.
 export async function POST(req) {
   const usuario = await usuarioDesdeRequest(req);
   if (!usuario) {
@@ -27,7 +28,6 @@ export async function POST(req) {
 
     const session = await getStripe().checkout.sessions.create({
       mode: "payment",
-      payment_method_types: ["card"], // solo tarjeta
       client_reference_id: usuario.id,
       line_items: [
         {

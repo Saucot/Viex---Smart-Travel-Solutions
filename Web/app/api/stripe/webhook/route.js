@@ -1,57 +1,40 @@
 ﻿import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { getStripe } from "../../../../lib/stripe";
+import { createClient } from "@supabase/supabase-js";
 
-// Cliente de Supabase para guardar el pago. Se crea al recibir la peticion, no al cargar el archivo.
-// Lo correcto es una llave de servidor (SUPABASE_SERVICE_ROLE_KEY, SIN prefijo NEXT_PUBLIC_).
-function clienteSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const llaveServidor = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const key = llaveServidor || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return null;
-  if (!llaveServidor) {
-    console.warn("Webhook usando la llave publica de Supabase; conviene configurar SUPABASE_SERVICE_ROLE_KEY");
-  }
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-}
-
-// Stripe avisa aqui cuando un pago de prueba se completa.
-// Requiere el cuerpo SIN procesar para verificar la firma, por eso se usa req.text().
 export async function POST(req) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  const firma = req.headers.get("stripe-signature");
-
-  if (!secret || !firma) {
-    return NextResponse.json({ error: "Falta la firma o el secreto del webhook" }, { status: 400 });
+  const sig = req.headers.get("stripe-signature");
+  if (!sig) {
+    return NextResponse.json({ error: "Falta stripe-signature" }, { status: 400 });
   }
 
-  const cuerpo = await req.text();
-  let evento;
+  const payload = await req.text();
+  let event;
+
   try {
-    evento = getStripe().webhooks.constructEvent(cuerpo, firma, secret);
+    event = getStripe().webhooks.constructEvent(
+      payload,
+      sig,
+      process.env.STRIPE_WEBHOOK_SECRET
+    );
   } catch (err) {
-    console.error("Firma de webhook invalida:", err.message);
     return NextResponse.json({ error: "Firma de Webhook inválida" }, { status: 400 });
   }
 
-  // El MVP solo procesa eventos de Test Mode.
-  if (evento.livemode) {
-    console.error("Evento de modo real rechazado:", evento.id);
-    return NextResponse.json({ error: "Solo se procesan eventos de Test Mode" }, { status: 400 });
+  // Bloquea eventos de producción (defecto 4)
+  if (event.livemode) {
+    return NextResponse.json({ error: "Modo real no permitido" }, { status: 400 });
   }
 
-  if (evento.type === "checkout.session.completed") {
-    const session = evento.data.object;
+  if (event.type === "checkout.session.completed") {
+    const session = event.data.object;
+    const comercioId = session.client_reference_id || (session.metadata && session.metadata.comercio_id);
 
-    // AISLAMIENTO: identificamos que comercio genero este cobro
-    const comercioId = session.client_reference_id || session.metadata?.comercio_id;
-
-    if (comercioId) {
-      const supabase = clienteSupabase();
-      if (!supabase) {
-        console.error("Faltan variables de Supabase para guardar el pago");
-        return NextResponse.json({ error: "Configuración de base de datos incompleta" }, { status: 500 });
-      }
+    if (comercioId && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+      const supabase = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      );
 
       const { error } = await supabase.from("historial_pagos").insert([
         {
@@ -63,13 +46,9 @@ export async function POST(req) {
         },
       ]);
 
-      if (error) {
-        console.error("Error guardando en Supabase:", error);
-        // 500 para que Stripe reintente y el pago no se pierda en silencio
-        return NextResponse.json({ error: "No se pudo guardar el pago" }, { status: 500 });
-      }
+      if (error) console.error("Error guardando en Supabase:", error);
     }
   }
 
-  return NextResponse.json({ received: true });
+  return NextResponse.json({ received: true }, { status: 200 });
 }
