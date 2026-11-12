@@ -1,4 +1,4 @@
-﻿export function leerParametrosPago(searchParams = {}) {
+export function leerParametrosPago(searchParams = {}) {
   const getParam = (key) => {
     if (!searchParams) return null;
     if (typeof searchParams.get === 'function') {
