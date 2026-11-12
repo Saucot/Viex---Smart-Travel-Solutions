@@ -19,9 +19,11 @@ import 'controllers/itinerary_map_controller.dart';
 import 'services/itinerary_service.dart';
 import 'services/device_location_service.dart';
 import 'services/budget_optimizer_service.dart';
+import 'services/coupon_qr_service.dart';
 import 'services/supabase_auth_config.dart';
 import 'services/supabase_auth_service.dart';
 import 'views/budget_view.dart';
+import 'views/coupon_qr_view.dart';
 import 'views/experience_detail_view.dart';
 import 'views/explore_view.dart';
 import 'views/home_view.dart';
@@ -59,6 +61,9 @@ Future<void> main() async {
       authService: authService,
       itineraryService: itineraryService,
       optimizerService: optimizerService,
+      couponQrService: authService is SupabaseAuthService
+          ? CouponQrService(config: config, authService: authService)
+          : null,
     ),
   );
 }
@@ -71,9 +76,10 @@ GoRouter buildViexRouter({
   MapCanvasBuilder? mapCanvasBuilder,
   DeviceLocationService? locationService,
   MissionController? missionController,
+  CouponQrService? couponQrService,
 }) => GoRouter(
   refreshListenable: missionController,
-  observers: [gpsRouteObserver, missionRouteObserver],
+  observers: [gpsRouteObserver, missionRouteObserver, couponQrRouteObserver],
   initialLocation: '/bienvenida',
   routes: [
     GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
@@ -83,6 +89,19 @@ GoRouter buildViexRouter({
       builder: (_, _) => SignInView(controller: authController),
     ),
     GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
+    GoRoute(
+      path: '/cupones/consultar',
+      builder: (context, _) => couponQrService == null
+          ? Scaffold(
+              appBar: AppBar(title: const Text('Consultar cupón')),
+              body: const Center(child: Text('La consulta no está disponible.')),
+            )
+          : CouponQrView(
+              authController: authController,
+              couponService: couponQrService,
+              onExit: () => context.go('/inicio'),
+            ),
+    ),
     GoRoute(
       path: '/gps',
       builder: (_, _) => GpsView(service: locationService),
@@ -177,6 +196,7 @@ class MyApp extends StatefulWidget {
     this.authService = const UnavailableAuthService(),
     this.itineraryService = const UnavailableItineraryService(),
     this.optimizerService,
+    this.couponQrService,
     this.locationService,
     this.missionLocationService,
     this.missionCatalog,
@@ -185,6 +205,7 @@ class MyApp extends StatefulWidget {
   final AuthService authService;
   final ItineraryService itineraryService;
   final BudgetOptimizerService? optimizerService;
+  final CouponQrService? couponQrService;
   final DeviceLocationService? locationService;
   final DeviceLocationService? missionLocationService;
   final Iterable<TouristMission>? missionCatalog;
@@ -227,6 +248,7 @@ class _MyAppState extends State<MyApp> {
     mapController: _mapController,
     locationService: widget.locationService,
     missionController: _missionController,
+    couponQrService: widget.couponQrService,
   );
   late final _mapController = ItineraryMapController(
     itineraries: _itineraryController,
@@ -251,6 +273,7 @@ class _MyAppState extends State<MyApp> {
     _itineraryController.dispose();
     _budgetController.dispose();
     widget.optimizerService?.close();
+    widget.couponQrService?.close();
     _authController.dispose();
     super.dispose();
   }
