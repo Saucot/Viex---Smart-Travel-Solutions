@@ -25,18 +25,19 @@ describe("POST /api/checkout", () => {
     expect(crear).not.toHaveBeenCalled();
   });
 
-  it("crea el pago solo con tarjeta y lo liga al usuario", async () => {
+  it("crea el pago ligado al usuario y sin payment_method_types", async () => {
     usuarioDesdeRequest.mockResolvedValue({ id: "usuario-1" });
     const res = await POST(pedir({ concepto: "Reserva", monto: 100 }));
     expect(res.status).toBe(200);
     expect(crear).toHaveBeenCalledWith(
       expect.objectContaining({
         mode: "payment",
-        payment_method_types: ["card"],
         client_reference_id: "usuario-1",
         metadata: expect.objectContaining({ user_id: "usuario-1" }),
       })
     );
+    // Stripe ya no acepta este campo: la tarjeta se configura en el Dashboard
+    expect(crear.mock.calls[0][0]).not.toHaveProperty("payment_method_types");
   });
 
   it("regresa a la página con session_id para verificar el pago (defecto 3)", async () => {

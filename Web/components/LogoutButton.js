@@ -1,15 +1,21 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { supabase } from "../lib/supabase";
+import { createClient } from "../lib/supabase";
 
 export default function LogoutButton() {
   const router = useRouter();
-  async function salir() {
+  const supabase = createClient();
+
+  const handleLogout = async () => {
     await supabase.auth.signOut();
-    router.replace("/login");
-  }
+    router.push("/login");
+  };
+
   return (
-    <button onClick={salir} className="mt-8 w-full text-left rounded px-3 py-2 text-slate-300 hover:bg-viex-blue">
+    <button
+      onClick={handleLogout}
+      className="px-4 py-2 text-sm text-white bg-red-600 rounded hover:bg-red-700 transition-colors"
+    >
       Cerrar sesión
     </button>
   );

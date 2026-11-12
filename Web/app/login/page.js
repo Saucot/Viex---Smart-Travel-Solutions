@@ -1,90 +1,75 @@
 ﻿"use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase";
 
-export default function Login() {
+export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  
-  // Inicializamos el cliente de Supabase dentro del componente
+  const [error, setError] = useState(null);
+  const router = useRouter();
   const supabase = createClient();
 
-  async function entrar(e) {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    setError("");
-    setLoading(true);
+    setError(null);
 
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
 
-      if (error) {
-        setLoading(false);
-        return setError("No se pudo iniciar sesión: " + error.message);
-      }
-
-      if (!data.session) {
-        setLoading(false);
-        return setError("Supabase no devolvió una sesión activa.");
-      }
-
-      // CONGELAMOS EL PROCESO AQUÍ PARA DIAGNOSTICAR
-      console.log("1. Sesión real devuelta por Supabase:", data.session);
-      console.log("2. Cookies detectadas por el navegador:", document.cookie);
-      
-      setError("✅ LOGIN EXITOSO. Revisa la consola y la pestaña Application > Cookies ahora mismo.");
-      setLoading(false);
-      
-    } catch (err) {
-      setLoading(false);
-      setError("Ocurrió un error inesperado al intentar ingresar.");
+    if (error) {
+      setError(error.message);
+      return;
     }
-  }
+
+    if (data?.user) {
+      router.push("/dashboard");
+      router.refresh();
+    }
+  };
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-viex-dark">
-      <form onSubmit={entrar} className="bg-white p-8 rounded-xl w-full max-w-sm space-y-4">
-        <h1 className="text-2xl font-bold text-viex-blue">VIEX Comercios</h1>
+    <div className="flex min-h-screen items-center justify-center bg-slate-900">
+      <form onSubmit={handleLogin} className="w-full max-w-md p-8 bg-white rounded-lg shadow-md">
+        <h1 className="text-2xl font-bold mb-6 text-center text-blue-900">VIEX Comercios</h1>
         
-        <input 
-          className="w-full border rounded p-2 text-black" 
-          type="email" 
-          placeholder="Correo"
-          value={email} 
-          onChange={(e) => setEmail(e.target.value)} 
-          required 
-          disabled={loading}
-        />
-        
-        <input 
-          className="w-full border rounded p-2 text-black" 
-          type="password" 
-          placeholder="Contraseña"
-          value={password} 
-          onChange={(e) => setPassword(e.target.value)} 
-          required 
-          disabled={loading}
-        />
-        
-        {/* Ahora usaremos el espacio de error para mostrar el mensaje de éxito en verde o errores en rojo */}
         {error && (
-          <p className={`text-sm font-medium ${error.includes('✅') ? 'text-green-600' : 'text-red-600'}`}>
-            {error}
-          </p>
+          <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 text-sm rounded">
+            No se pudo iniciar sesión: {error}
+          </div>
         )}
-        
-        <button 
+
+        <div className="mb-4">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Correo electrónico</label>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-black"
+          />
+        </div>
+
+        <div className="mb-6">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Contraseña</label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-black"
+          />
+        </div>
+
+        <button
           type="submit"
-          className="w-full bg-viex-blue text-white rounded p-2 font-semibold disabled:opacity-50"
-          disabled={loading}
+          className="w-full py-2 px-4 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-md transition duration-200"
         >
-          {loading ? "Ingresando..." : "Iniciar sesión"}
+          Iniciar sesión
         </button>
       </form>
-    </main>
+    </div>
   );
 }
