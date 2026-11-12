@@ -8,7 +8,7 @@
   };
 
   const estado = getParam('estado') || getParam('status');
-  const cancelado = getParam('canceled') === 'true' || getParam('cancelado') === 'true';
+  const cancelado = estado === 'cancelado' || getParam('canceled') === 'true' || getParam('cancelado') === 'true';
   const sessionId = getParam('session_id') || getParam('sessionId');
   const error = getParam('error');
 
