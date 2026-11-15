@@ -19,6 +19,13 @@ export default function Cupones() {
     setCupones(cupones.map((c) => (c.id === id ? { ...c, activo: !c.activo } : c)));
   }
 
+  function borrar(id) {
+    const confirmar = window.confirm("¿Estás seguro de que deseas eliminar este cupón?");
+    if (confirmar) {
+      setCupones(cupones.filter((c) => c.id !== id));
+    }
+  }
+
   return (
     <>
       <h1 className="text-2xl font-bold mb-6">Cupones y ofertas</h1>
@@ -29,12 +36,18 @@ export default function Cupones() {
       </form>
       <ul className="space-y-2">
         {cupones.map((c) => (
-          <li key={c.id} className="bg-white rounded shadow p-4 flex justify-between">
+          <li key={c.id} className="bg-white rounded shadow p-4 flex justify-between items-center">
             <span>{c.titulo}</span>
-            <button onClick={() => alternar(c.id)}
-              className={c.activo ? "text-green-600" : "text-slate-400"}>
-              {c.activo ? "Activo" : "Inactivo"}
-            </button>
+            <div className="flex gap-4">
+              <button onClick={() => alternar(c.id)}
+                className={c.activo ? "text-green-600 font-medium" : "text-slate-400 font-medium"}>
+                {c.activo ? "Activo" : "Inactivo"}
+              </button>
+              <button onClick={() => borrar(c.id)}
+                className="text-red-500 hover:text-red-700 font-medium">
+                Borrar
+              </button>
+            </div>
           </li>
         ))}
       </ul>
