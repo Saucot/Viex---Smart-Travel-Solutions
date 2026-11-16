@@ -94,6 +94,14 @@ jobs:
           npm run test
           npm run build
 
-          echo "Build de VIEX completado correctamente"
-          echo "No se modificó la versión de producción"
+          release="${archive%.tar.gz}"
+
+          echo "Preparando versión: $release"
+
+          sudo -n /usr/local/sbin/viex-prepare "$release"
+
+          sudo -n /usr/local/sbin/viex-publish --check "$release"
+
+          echo "PREPARACION_Y_VALIDACION_OK: $release"
+          echo "La versión de producción no fue modificada"
           REMOTE
