@@ -22,10 +22,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -n "$ORACLE_HOST"
-          test -n "$ORACLE_USER"
-          test -n "$ORACLE_SSH_KEY"
-          test -n "$ORACLE_KNOWN_HOSTS"
+        
+          check_required() {
+            local variable="$1"
+
+            if [[ -z "${!variable:-}" ]]; then
+              echo "::error::$variable no está disponible o está vacío"
+              exit 1
+            fi
+          }
+
+          check_required ORACLE_HOST
+          check_required ORACLE_USER
+          check_required ORACLE_SSH_KEY
+          check_required ORACLE_KNOWN_HOSTS
+
 
           install -d -m 700 "$HOME/.ssh"
 
