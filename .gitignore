@@ -46,3 +46,6 @@
 **/.DS_Store
 **/Thumbs.db
 **/*.log
+
+
+/web-deploy.tar
