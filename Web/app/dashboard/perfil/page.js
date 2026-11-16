@@ -1,10 +1,13 @@
 "use client";
 import { useState } from "react";
-// Asegúrate de que esta importación coincida con cómo usan Supabase en el proyecto
-import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import { createBrowserClient } from "@supabase/ssr";
 
 export default function Perfil() {
-  const supabase = createClientComponentClient();
+  // Inicializa el cliente usando la librería oficial instalada en tu package.json
+  const supabase = createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
   
   const [formulario, setFormulario] = useState({
     nombre: "",
@@ -24,15 +27,15 @@ export default function Perfil() {
     setCargando(true);
     setMensaje("");
 
-    if (!formulario.nombre || !formulario.direccion) {
-      setMensaje("El nombre y la dirección son obligatorios.");
+    if (!formulario.nombre.trim() || !formulario.direccion.trim()) {
+      setMensaje("Error: El nombre y la dirección son obligatorios.");
       setCargando(false);
       return;
     }
 
     /* 
       NOTA PARA SAÚL: 
-      Asegúrate de que 'negocios' sea el nombre correcto de la tabla en Supabase
+      Verificar que 'negocios' sea el nombre exacto de la tabla en Supabase
       y que las columnas se llamen 'nombre', 'giro' y 'direccion'.
     */
     const { error } = await supabase
@@ -46,10 +49,9 @@ export default function Perfil() {
       ]);
 
     if (error) {
-      setMensaje("Error al guardar: " + error.message);
+      setMensaje("Error al guardar en Supabase: " + error.message);
     } else {
       setMensaje("¡Datos guardados correctamente!");
-      // Limpiar formulario tras guardar exitosamente
       setFormulario({ nombre: "", giro: "", direccion: "" });
     }
     
@@ -82,7 +84,6 @@ export default function Perfil() {
           placeholder="Dirección" 
         />
         
-        {/* Mensaje de retroalimentación para el usuario */}
         {mensaje && (
           <p className={`text-sm font-medium ${mensaje.includes('Error') ? 'text-red-500' : 'text-green-600'}`}>
             {mensaje}
@@ -99,4 +100,4 @@ export default function Perfil() {
       </form>
     </>
   );
-}s
+}
