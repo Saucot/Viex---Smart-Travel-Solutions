@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
 // Asegúrate de que esta importación coincida con cómo usan Supabase en el proyecto
-import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import { createClient } from "../../../lib/supabase";
 
 export default function Perfil() {
-  const supabase = createClientComponentClient();
+  const supabase = createClient();
   
   const [formulario, setFormulario] = useState({
     nombre: "",
