@@ -3,12 +3,6 @@ import { useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 
 export default function Perfil() {
-  // Inicializa el cliente usando la librería oficial instalada en tu package.json
-  const supabase = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  );
-  
   const [formulario, setFormulario] = useState({
     nombre: "",
     giro: "",
@@ -33,13 +27,24 @@ export default function Perfil() {
       return;
     }
 
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!url || !key) {
+      setMensaje("Error: Faltan las credenciales de Supabase (NEXT_PUBLIC_SUPABASE_URL) en el servidor.");
+      setCargando(false);
+      return;
+    }
+
+    const supabase = createBrowserClient(url, key);
+
     /* 
       NOTA PARA SAÚL: 
       Verificar que 'negocios' sea el nombre exacto de la tabla en Supabase
       y que las columnas se llamen 'nombre', 'giro' y 'direccion'.
     */
     const { error } = await supabase
-      .from('negocios') 
+      .from("negocios") 
       .insert([
         { 
           nombre: formulario.nombre, 
@@ -85,7 +90,7 @@ export default function Perfil() {
         />
         
         {mensaje && (
-          <p className={`text-sm font-medium ${mensaje.includes('Error') ? 'text-red-500' : 'text-green-600'}`}>
+          <p className={`text-sm font-medium ${mensaje.includes("Error") ? "text-red-500" : "text-green-600"}`}>
             {mensaje}
           </p>
         )}
