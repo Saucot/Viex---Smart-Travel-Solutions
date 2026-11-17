@@ -31,20 +31,15 @@ export default function Perfil() {
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (!url || !key) {
-      setMensaje("Error: Faltan las credenciales de Supabase (NEXT_PUBLIC_SUPABASE_URL) en el servidor.");
+      setMensaje("Error: Faltan las credenciales de Supabase en el servidor.");
       setCargando(false);
       return;
     }
 
     const supabase = createBrowserClient(url, key);
 
-    /* 
-      NOTA PARA SAÚL: 
-      Verificar que 'negocios' sea el nombre exacto de la tabla en Supabase
-      y que las columnas se llamen 'nombre', 'giro' y 'direccion'.
-    */
     const { error } = await supabase
-      .from("negocios") 
+      .from("comercios") 
       .insert([
         { 
           nombre: formulario.nombre, 
