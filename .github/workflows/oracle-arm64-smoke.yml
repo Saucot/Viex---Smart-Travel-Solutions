@@ -1,0 +1,29 @@
+
+name: VIEX - ARM64 Compatibility
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check ARM64 environment
+        run: |
+          uname -m
+          node --version
+          npm --version
+
+      - name: Install and test Web
+        working-directory: Web
+        run: |
+          npm ci
+          npm run test
