@@ -1,11 +1,20 @@
 
+
 name: VIEX - Oracle Web Build
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Web/**'
+      - '.github/workflows/deploy-oracle.yml'
+
   workflow_dispatch:
 
 permissions:
   contents: read
+
 
 concurrency:
   group: viex-oracle-build
