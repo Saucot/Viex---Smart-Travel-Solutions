@@ -27,3 +27,8 @@ jobs:
         run: |
           npm ci
           npm run test
+
+
+      - name: Build Web on ARM64
+        working-directory: Web
+        run: npm run build
