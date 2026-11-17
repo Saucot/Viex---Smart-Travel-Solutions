@@ -41,3 +41,64 @@ jobs:
           test -n "$NEXT_PUBLIC_SITE_URL"
 
           npm run build
+
+      - name: Package ARM64 Web build
+        shell: bash
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -s Web/.next/BUILD_ID
+          test -d Web/node_modules
+          test -f Web/package.json
+          test -f Web/package-lock.json
+
+          STAGING="$RUNNER_TEMP/viex-web-package"
+          ARCHIVE="$RUNNER_TEMP/viex-web-arm64.tar.gz"
+
+          mkdir "$STAGING"
+
+          # Copiar exclusivamente archivos versionados de Web
+          git archive --format=tar HEAD:Web |
+            tar -xf - -C "$STAGING"
+
+          # Rechazar configuraciones de entorno versionadas
+          if [[ -n "$(find "$STAGING" -name '.env*' -print -quit)" ]]; then
+            echo "::error::El código contiene archivos .env"
+            exit 1
+          fi
+
+          # Incorporar compilación y dependencias ARM64
+          cp -a Web/.next Web/node_modules "$STAGING/"
+
+          # Generar configuración pública
+          {
+            printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$NEXT_PUBLIC_SUPABASE_URL"
+            printf 'NEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n' "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            printf 'NEXT_PUBLIC_SITE_URL=%s\n' "$NEXT_PUBLIC_SITE_URL"
+          } > "$STAGING/.env.production"
+
+          chmod 600 "$STAGING/.env.production"
+
+          # Crear un único archivo para transporte
+          tar -czf "$ARCHIVE" -C "$STAGING" .
+
+          # Verificar que se puede leer
+          tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/archive-files.txt"
+
+          echo "PAQUETE_ARM64_OK"
+          du -h "$ARCHIVE"
+          sha256sum "$ARCHIVE"
+
+      - name: Upload ARM64 build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: viex-web-arm64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/viex-web-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
