@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   build-web:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: oracle-temporal
     timeout-minutes: 25
@@ -31,8 +32,12 @@ jobs:
             --output="$RUNNER_TEMP/viex-web.tar.gz" \
             HEAD:Web
 
-          if tar -tzf "$RUNNER_TEMP/viex-web.tar.gz" |
-            grep -Eq '(^|/)(\.env[^/]*|node_modules|\.next)(/|$)'; then
+          tar -tzf "$RUNNER_TEMP/viex-web.tar.gz" \
+            > "$RUNNER_TEMP/archive-files.txt"
+
+          if grep -Eq \
+            '(^|/)(\.env[^/]*|node_modules|\.next)(/|$)' \
+            "$RUNNER_TEMP/archive-files.txt"; then
             echo "::error::El paquete contiene archivos excluidos"
             exit 1
           fi
