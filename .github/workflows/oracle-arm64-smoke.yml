@@ -102,3 +102,74 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
+
+
+  sign-arm64:
+    name: Sign ARM64 release
+    needs: test-arm64
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    environment: oracle-temporal
+    timeout-minutes: 10
+
+    steps:
+      - name: Download ARM64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: viex-web-arm64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/viex-release-input
+
+      - name: Sign release manifest
+        shell: bash
+        env:
+          VIEX_RELEASE_SIGNING_KEY: ${{ secrets.VIEX_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          ARCHIVE="$RUNNER_TEMP/viex-release-input/viex-web-arm64.tar.gz"
+          OUTPUT="$RUNNER_TEMP/viex-release-output"
+          KEY="$RUNNER_TEMP/viex-signing-key"
+
+          mkdir -p "$OUTPUT"
+          test -s "$ARCHIVE"
+          test -n "$VIEX_RELEASE_SIGNING_KEY"
+
+          SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+          {
+            printf 'repository=%s\n' "$GITHUB_REPOSITORY"
+            printf 'ref=%s\n' "$GITHUB_REF"
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'release=%s\n' \
+              "viex-web-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            printf 'archive_sha256=%s\n' "$SHA256"
+          } > "$OUTPUT/release.manifest"
+
+          trap 'rm -f "$KEY"' EXIT
+
+          printf '%s\n' "$VIEX_RELEASE_SIGNING_KEY" |
+            tr -d '\r' > "$KEY"
+
+          chmod 600 "$KEY"
+
+          ssh-keygen -Y sign \
+            -f "$KEY" \
+            -n "viex-release@viex.local" \
+            "$OUTPUT/release.manifest"
+
+          test -s "$OUTPUT/release.manifest.sig"
+
+          echo "MANIFIESTO_FIRMADO_OK"
+          cat "$OUTPUT/release.manifest"
+
+      - name: Upload signed manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: viex-release-signature-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/viex-release-output/
+          if-no-files-found: error
+          retention-days: 3
