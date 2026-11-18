@@ -43,11 +43,9 @@ jobs:
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
         run: |
           set -euo pipefail
-
           test -n "$NEXT_PUBLIC_SUPABASE_URL"
           test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
           test -n "$NEXT_PUBLIC_SITE_URL"
-
           npm run build
 
       - name: Package ARM64 Web build
@@ -112,17 +110,14 @@ jobs:
           compression-level: 0
 
   # JOB 2: Firma digital del artefacto
-
   sign-arm64:
     name: Sign ARM64 release
     needs: test-arm64
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true')
+      vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true')
     runs-on: ubuntu-24.04-arm
-
-
     environment: oracle-temporal
     timeout-minutes: 10
 
@@ -192,16 +187,14 @@ jobs:
           retention-days: 3
 
   # JOB 3: Transferencia del release firmado a Oracle
-
   transfer-arm64:
     name: Transfer signed ARM64 release
     needs: sign-arm64
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true')
+      vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true')
     runs-on: ubuntu-24.04-arm
-
     environment: oracle-temporal
     timeout-minutes: 15
 
@@ -338,11 +331,15 @@ jobs:
           echo "PRODUCCION_NO_MODIFICADA"
           REMOTE
 
-  # Only pushes publish. Manual dispatch retains the signed-artifact diagnostic flow.
+  # JOB 4: Publicación firmada y autenticada
+  # La ejecución manual no publica.
   deploy-signed:
     name: Deploy authenticated release
     needs: transfer-arm64
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true'
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true'
     runs-on: ubuntu-24.04-arm
     environment: oracle-temporal
     timeout-minutes: 35
@@ -368,31 +365,88 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+
           [[ "$GITHUB_REF" == refs/heads/main && "$ORACLE_USER" == viexdeploy ]]
           [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+
+          # Comprobar que la ejecución corresponde al HEAD actual
           latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+
           if [[ "$latest" != "$GITHUB_SHA" ]]; then
             echo "STALE_MAIN_RUN_SKIPPED"
             exit 0
           fi
+
+          # Preparar identidad SSH
           KEY="$RUNNER_TEMP/viex-deploy-key"
           KNOWN="$RUNNER_TEMP/viex-deploy-known-hosts"
+
           trap 'rm -f "$KEY" "$KNOWN"' EXIT
+
           printf '%s\n' "$ORACLE_SSH_KEY" | tr -d '\r' > "$KEY"
           printf '%s\n' "$ORACLE_KNOWN_HOSTS" > "$KNOWN"
+
           chmod 600 "$KEY" "$KNOWN"
-          SSH_OPTS=(-i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes
-            -o IdentitiesOnly=yes -o ForwardAgent=no -o ClearAllForwardings=yes
-            -o "UserKnownHostsFile=$KNOWN" -o ConnectTimeout=15)
+
+          SSH_OPTS=(
+            -i "$KEY"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o IdentitiesOnly=yes
+            -o ForwardAgent=no
+            -o ClearAllForwardings=yes
+            -o "UserKnownHostsFile=$KNOWN"
+            -o ConnectTimeout=15
+          )
+
           DEST="$ORACLE_USER@$ORACLE_HOST"
           RELEASE="viex-web-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          # Consultar el estado productivo en Oracle
           STATUS="$(ssh "${SSH_OPTS[@]}" "$DEST" sudo -n /usr/local/sbin/viex-deploy-signed status)"
-          jq -e '.schema == 1 and .pending == false and .automation_enabled == true' <<<"$STATUS" >/dev/null
+
+          jq -e '.schema == 1 and .pending == false and .automation_enabled == true' \
+            <<<"$STATUS" >/dev/null
+
           BASE="$(jq -er .commit <<<"$STATUS")"
           [[ "$BASE" =~ ^[a-f0-9]{40}$ ]]
-          python3 .github/scripts/build-ancestry-proof.py "$BASE" "$GITHUB_SHA" > "$RUNNER_TEMP/ancestry.json"
-          scp "${SSH_OPTS[@]}" "$RUNNER_TEMP/ancestry.json" "$DEST:/home/viexdeploy/incoming/signed/$RELEASE/ancestry.json"
-          # Both freshness and root ancestry guards apply; run IDs alone grant nothing.
+
+          # Generar prueba de ascendencia Git
+          python3 .github/scripts/build-ancestry-proof.py \
+            "$BASE" \
+            "$GITHUB_SHA" \
+            > "$RUNNER_TEMP/ancestry.json"
+
+          # Transferir la prueba al release firmado
+          scp "${SSH_OPTS[@]}" \
+            "$RUNNER_TEMP/ancestry.json" \
+            "$DEST:/home/viexdeploy/incoming/signed/$RELEASE/ancestry.json"
+
+          # Verificar permisos exigidos por el ejecutor de Oracle
+          ssh "${SSH_OPTS[@]}" "$DEST" bash -se -- "$RELEASE" <<'REMOTE'
+          set -euo pipefail
+
+          release="$1"
+
+          [[ "$release" =~ ^viex-web-[a-f0-9]{40}-[0-9]+-[0-9]+$ ]] || exit 1
+
+          file="/home/viexdeploy/incoming/signed/$release/ancestry.json"
+
+          test -f "$file"
+          test ! -L "$file"
+
+          chmod 600 "$file"
+
+          test "$(stat -c '%a' "$file")" = "600"
+          test "$(stat -c '%U' "$file")" = "viexdeploy"
+
+          echo "ANCESTRY_PERMISSIONS_OK"
+          REMOTE
+
+          # Verificar nuevamente que main no cambió
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 1
-          ssh "${SSH_OPTS[@]}" "$DEST" sudo -n /usr/local/sbin/viex-deploy-signed "$RELEASE"
+
+          # Solicitar despliegue mediante sudo restringido
+          ssh "${SSH_OPTS[@]}" "$DEST" \
+            sudo -n /usr/local/sbin/viex-deploy-signed "$RELEASE"
