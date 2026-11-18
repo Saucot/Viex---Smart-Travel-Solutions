@@ -4,6 +4,7 @@ import { createBrowserClient } from "@supabase/ssr";
 
 export default function Cupones() {
   const [cupones, setCupones] = useState([]);
+  const [comercioId, setComercioId] = useState(null);
   const [titulo, setTitulo] = useState("");
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -16,9 +17,9 @@ export default function Cupones() {
     return createBrowserClient(url, key);
   };
 
-  // Cargar cupones reales desde Supabase al abrir la pestaña
+  // Cargar comercio vinculado y cupones reales desde Supabase
   useEffect(() => {
-    const cargarCupones = async () => {
+    const inicializar = async () => {
       setCargando(true);
       setErrorMsg("");
       const supabase = getSupabase();
@@ -28,6 +29,20 @@ export default function Cupones() {
         return;
       }
 
+      // 1. Obtener el id del comercio del usuario logueado
+      const { data: comercio, error: errComercio } = await supabase
+        .from("comercios")
+        .select("id")
+        .limit(1)
+        .maybeSingle();
+
+      if (errComercio) {
+        setErrorMsg("Error al identificar comercio: " + errComercio.message);
+      } else if (comercio) {
+        setComercioId(comercio.id);
+      }
+
+      // 2. Cargar cupones
       const { data, error } = await supabase
         .from("cupones")
         .select("*")
@@ -41,13 +56,18 @@ export default function Cupones() {
       setCargando(false);
     };
 
-    cargarCupones();
+    inicializar();
   }, []);
 
-  // Crear nuevo cupón en Supabase
+  // Crear nuevo cupón en Supabase con comercio_id y codigo_qr único
   async function crear(e) {
     e.preventDefault();
     if (!titulo.trim()) return;
+
+    if (!comercioId) {
+      setErrorMsg("Error: No se encontró un comercio vinculado a esta cuenta.");
+      return;
+    }
 
     setGuardando(true);
     setErrorMsg("");
@@ -55,7 +75,9 @@ export default function Cupones() {
     if (!supabase) return;
 
     const nuevoCupon = {
+      comercio_id: comercioId,
       titulo: titulo.trim(),
+      codigo_qr: `VIEX-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       activo: true,
     };
 
