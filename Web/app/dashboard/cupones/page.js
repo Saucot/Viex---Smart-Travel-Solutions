@@ -57,7 +57,6 @@ export default function Cupones() {
     const nuevoCupon = {
       titulo: titulo.trim(),
       activo: true,
-      codigo_QR: `VIEX-${Date.now()}`,
     };
 
     const { data, error } = await supabase
