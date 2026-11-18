@@ -1,0 +1,322 @@
+
+name: VIEX - ARM64 Compatibility
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # JOB 1: Pruebas, compilación y empaquetado ARM64
+  test-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check ARM64 environment
+        run: |
+          uname -m
+          node --version
+          npm --version
+
+      - name: Install and test Web
+        working-directory: Web
+        run: |
+          npm ci
+          npm run test
+
+      - name: Build Web on ARM64
+        working-directory: Web
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+        run: |
+          set -euo pipefail
+
+          test -n "$NEXT_PUBLIC_SUPABASE_URL"
+          test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+          test -n "$NEXT_PUBLIC_SITE_URL"
+
+          npm run build
+
+      - name: Package ARM64 Web build
+        shell: bash
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -s Web/.next/BUILD_ID
+          test -d Web/node_modules
+          test -f Web/package.json
+          test -f Web/package-lock.json
+
+          STAGING="$RUNNER_TEMP/viex-web-package"
+          ARCHIVE="$RUNNER_TEMP/viex-web-arm64.tar.gz"
+
+          mkdir "$STAGING"
+
+          # Copiar archivos versionados de Web
+          git archive --format=tar HEAD:Web |
+            tar -xf - -C "$STAGING"
+
+          # Rechazar archivos de entorno versionados
+          if [[ -n "$(find "$STAGING" -name '.env*' -print -quit)" ]]; then
+            echo "::error::El código contiene archivos .env"
+            exit 1
+          fi
+
+          # Incorporar build y dependencias ARM64
+          cp -a Web/.next Web/node_modules "$STAGING/"
+
+          # Crear configuración pública
+          {
+            printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$NEXT_PUBLIC_SUPABASE_URL"
+            printf 'NEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n' "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            printf 'NEXT_PUBLIC_SITE_URL=%s\n' "$NEXT_PUBLIC_SITE_URL"
+          } > "$STAGING/.env.production"
+
+          chmod 600 "$STAGING/.env.production"
+
+          # Generar archivo de transporte
+          tar -czf "$ARCHIVE" -C "$STAGING" .
+
+          # Comprobar que el archivo sea legible
+          tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/archive-files.txt"
+
+          echo "PAQUETE_ARM64_OK"
+          du -h "$ARCHIVE"
+          sha256sum "$ARCHIVE"
+
+      - name: Upload ARM64 build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: viex-web-arm64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/viex-web-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  # JOB 2: Firma digital del artefacto
+  sign-arm64:
+    name: Sign ARM64 release
+    needs: test-arm64
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    environment: oracle-temporal
+    timeout-minutes: 10
+
+    steps:
+      - name: Download ARM64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: viex-web-arm64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/viex-release-input
+
+      - name: Sign release manifest
+        shell: bash
+        env:
+          VIEX_RELEASE_SIGNING_KEY: ${{ secrets.VIEX_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          ARCHIVE="$RUNNER_TEMP/viex-release-input/viex-web-arm64.tar.gz"
+          OUTPUT="$RUNNER_TEMP/viex-release-output"
+          KEY="$RUNNER_TEMP/viex-signing-key"
+
+          mkdir -p "$OUTPUT"
+          test -s "$ARCHIVE"
+          test -n "$VIEX_RELEASE_SIGNING_KEY"
+
+          SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+          # Generar manifiesto
+          {
+            printf 'repository=%s\n' "$GITHUB_REPOSITORY"
+            printf 'ref=%s\n' "$GITHUB_REF"
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'release=%s\n' \
+              "viex-web-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            printf 'archive_sha256=%s\n' "$SHA256"
+          } > "$OUTPUT/release.manifest"
+
+          # Crear archivo temporal de clave privada
+          trap 'rm -f "$KEY"' EXIT
+
+          printf '%s\n' "$VIEX_RELEASE_SIGNING_KEY" |
+            tr -d '\r' > "$KEY"
+
+          chmod 600 "$KEY"
+
+          # Firmar manifiesto con Ed25519
+          ssh-keygen -Y sign \
+            -f "$KEY" \
+            -n "viex-release@viex.local" \
+            "$OUTPUT/release.manifest"
+
+          test -s "$OUTPUT/release.manifest.sig"
+
+          echo "MANIFIESTO_FIRMADO_OK"
+          cat "$OUTPUT/release.manifest"
+
+      - name: Upload signed manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: viex-release-signature-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/viex-release-output/
+          if-no-files-found: error
+          retention-days: 3
+
+  # JOB 3: Transferencia del release firmado a Oracle
+  transfer-arm64:
+    name: Transfer signed ARM64 release
+    needs: sign-arm64
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    environment: oracle-temporal
+    timeout-minutes: 15
+
+    steps:
+      - name: Download ARM64 build
+        uses: actions/download-artifact@v4
+        with:
+          name: viex-web-arm64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transfer-build
+
+      - name: Download signed manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: viex-release-signature-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transfer-signature
+
+      - name: Transfer signed release to Oracle
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ vars.ORACLE_HOST }}
+          ORACLE_USER: ${{ vars.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_KNOWN_HOSTS: ${{ secrets.ORACLE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          # Validar configuración SSH
+          for name in ORACLE_HOST ORACLE_USER ORACLE_SSH_KEY ORACLE_KNOWN_HOSTS; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Falta configuración: $name"
+              exit 1
+            fi
+          done
+
+          [[ "$ORACLE_USER" == "viexdeploy" ]] || exit 1
+
+          RELEASE="viex-web-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          ARCHIVE="$RUNNER_TEMP/transfer-build/viex-web-arm64.tar.gz"
+          MANIFEST="$RUNNER_TEMP/transfer-signature/release.manifest"
+          SIGNATURE="$RUNNER_TEMP/transfer-signature/release.manifest.sig"
+
+          # Verificar que estén los tres archivos
+          for file in "$ARCHIVE" "$MANIFEST" "$SIGNATURE"; do
+            test -s "$file"
+          done
+
+          # Verificar identidad de la ejecución
+          grep -Fx "repository=$GITHUB_REPOSITORY" "$MANIFEST"
+          grep -Fx "ref=refs/heads/main" "$MANIFEST"
+          grep -Fx "commit=$GITHUB_SHA" "$MANIFEST"
+          grep -Fx "run_id=$GITHUB_RUN_ID" "$MANIFEST"
+          grep -Fx "run_attempt=$GITHUB_RUN_ATTEMPT" "$MANIFEST"
+          grep -Fx "release=$RELEASE" "$MANIFEST"
+
+          # Verificar SHA-256 antes de transferir
+          EXPECTED="$(sed -n 's/^archive_sha256=//p' "$MANIFEST")"
+          ACTUAL="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+
+          if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+            echo "::error::Hash del paquete incorrecto"
+            exit 1
+          fi
+
+          # Preparar identidad SSH
+          install -d -m 700 "$HOME/.ssh"
+
+          printf '%s\n' "$ORACLE_SSH_KEY" \
+            > "$HOME/.ssh/id_ed25519"
+
+          printf '%s\n' "$ORACLE_KNOWN_HOSTS" \
+            > "$HOME/.ssh/known_hosts"
+
+          chmod 600 \
+            "$HOME/.ssh/id_ed25519" \
+            "$HOME/.ssh/known_hosts"
+
+          SSH_OPTS=(
+            -i "$HOME/.ssh/id_ed25519"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o IdentitiesOnly=yes
+            -o ConnectTimeout=15
+          )
+
+          # Crear un directorio exclusivo para el release
+          ssh "${SSH_OPTS[@]}" "$ORACLE_USER@$ORACLE_HOST" \
+            bash -se -- "$RELEASE" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+
+          release="$1"
+
+          [[ "$release" =~ ^viex-web-[a-f0-9]{40}-[0-9]+-[0-9]+$ ]] || exit 1
+
+          mkdir -p -m 700 "$HOME/incoming/signed"
+          mkdir -m 700 "$HOME/incoming/signed/$release"
+          REMOTE
+
+          DEST="/home/viexdeploy/incoming/signed/$RELEASE"
+
+          # Transferir paquete, manifiesto y firma
+          scp "${SSH_OPTS[@]}" \
+            "$ARCHIVE" \
+            "$MANIFEST" \
+            "$SIGNATURE" \
+            "$ORACLE_USER@$ORACLE_HOST:$DEST/"
+
+          # Comprobar integridad después de transferir
+          ssh "${SSH_OPTS[@]}" "$ORACLE_USER@$ORACLE_HOST" \
+            bash -se -- "$RELEASE" <<'REMOTE'
+          set -euo pipefail
+
+          release="$1"
+
+          [[ "$release" =~ ^viex-web-[a-f0-9]{40}-[0-9]+-[0-9]+$ ]] || exit 1
+
+          dir="$HOME/incoming/signed/$release"
+
+          test -s "$dir/viex-web-arm64.tar.gz"
+          test -s "$dir/release.manifest"
+          test -s "$dir/release.manifest.sig"
+
+          expected="$(sed -n 's/^archive_sha256=//p' "$dir/release.manifest")"
+          actual="$(sha256sum "$dir/viex-web-arm64.tar.gz" | awk '{print $1}')"
+
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$actual" == "$expected" ]] || exit 1
+
+          echo "TRANSFERENCIA_ARM64_OK: $release"
+          echo "PRODUCCION_NO_MODIFICADA"
+          REMOTE
