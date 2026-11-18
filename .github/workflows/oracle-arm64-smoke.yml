@@ -2,7 +2,13 @@
 name: VIEX - ARM64 Compatibility
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: viex-oracle-signed-main
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -106,11 +112,17 @@ jobs:
           compression-level: 0
 
   # JOB 2: Firma digital del artefacto
+
   sign-arm64:
     name: Sign ARM64 release
     needs: test-arm64
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true')
     runs-on: ubuntu-24.04-arm
+
+
     environment: oracle-temporal
     timeout-minutes: 10
 
@@ -180,11 +192,16 @@ jobs:
           retention-days: 3
 
   # JOB 3: Transferencia del release firmado a Oracle
+
   transfer-arm64:
     name: Transfer signed ARM64 release
     needs: sign-arm64
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true')
     runs-on: ubuntu-24.04-arm
+
     environment: oracle-temporal
     timeout-minutes: 15
 
@@ -320,3 +337,62 @@ jobs:
           echo "TRANSFERENCIA_ARM64_OK: $release"
           echo "PRODUCCION_NO_MODIFICADA"
           REMOTE
+
+  # Only pushes publish. Manual dispatch retains the signed-artifact diagnostic flow.
+  deploy-signed:
+    name: Deploy authenticated release
+    needs: transfer-arm64
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.VIEX_DEPLOY_AUTOMATION_ENABLED == 'true'
+    runs-on: ubuntu-24.04-arm
+    environment: oracle-temporal
+    timeout-minutes: 35
+    permissions:
+      contents: read
+
+    steps:
+      - name: Read commit objects for ancestry proof
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Submit restricted deployment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORACLE_HOST: ${{ vars.ORACLE_HOST }}
+          ORACLE_USER: ${{ vars.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_KNOWN_HOSTS: ${{ secrets.ORACLE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$GITHUB_REF" == refs/heads/main && "$ORACLE_USER" == viexdeploy ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "STALE_MAIN_RUN_SKIPPED"
+            exit 0
+          fi
+          KEY="$RUNNER_TEMP/viex-deploy-key"
+          KNOWN="$RUNNER_TEMP/viex-deploy-known-hosts"
+          trap 'rm -f "$KEY" "$KNOWN"' EXIT
+          printf '%s\n' "$ORACLE_SSH_KEY" | tr -d '\r' > "$KEY"
+          printf '%s\n' "$ORACLE_KNOWN_HOSTS" > "$KNOWN"
+          chmod 600 "$KEY" "$KNOWN"
+          SSH_OPTS=(-i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes
+            -o IdentitiesOnly=yes -o ForwardAgent=no -o ClearAllForwardings=yes
+            -o "UserKnownHostsFile=$KNOWN" -o ConnectTimeout=15)
+          DEST="$ORACLE_USER@$ORACLE_HOST"
+          RELEASE="viex-web-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          STATUS="$(ssh "${SSH_OPTS[@]}" "$DEST" sudo -n /usr/local/sbin/viex-deploy-signed status)"
+          jq -e '.schema == 1 and .pending == false and .automation_enabled == true' <<<"$STATUS" >/dev/null
+          BASE="$(jq -er .commit <<<"$STATUS")"
+          [[ "$BASE" =~ ^[a-f0-9]{40}$ ]]
+          python3 .github/scripts/build-ancestry-proof.py "$BASE" "$GITHUB_SHA" > "$RUNNER_TEMP/ancestry.json"
+          scp "${SSH_OPTS[@]}" "$RUNNER_TEMP/ancestry.json" "$DEST:/home/viexdeploy/incoming/signed/$RELEASE/ancestry.json"
+          # Both freshness and root ancestry guards apply; run IDs alone grant nothing.
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 1
+          ssh "${SSH_OPTS[@]}" "$DEST" sudo -n /usr/local/sbin/viex-deploy-signed "$RELEASE"
