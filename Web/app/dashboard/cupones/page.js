@@ -31,7 +31,7 @@ export default function Cupones() {
       const { data, error } = await supabase
         .from("cupones")
         .select("*")
-        .order("createt_at", { ascending: false });
+        .order("created_at", { ascending: false });
 
       if (error) {
         setErrorMsg("Error al cargar cupones: " + error.message);
