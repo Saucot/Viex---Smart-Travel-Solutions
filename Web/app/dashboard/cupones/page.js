@@ -17,7 +17,6 @@ export default function Cupones() {
     return createBrowserClient(url, key);
   };
 
-  // Cargar comercio vinculado y cupones reales desde Supabase
   useEffect(() => {
     const inicializar = async () => {
       setCargando(true);
@@ -29,24 +28,40 @@ export default function Cupones() {
         return;
       }
 
-      // 1. Obtener el id del comercio del usuario logueado
+      // 1. Verificar usuario autenticado
+      const { data: { user }, error: errUser } = await supabase.auth.getUser();
+      if (errUser || !user) {
+        setErrorMsg("Error: No hay sesión activa. Inicia sesión con comercio@viex.com.");
+        setCargando(false);
+        return;
+      }
+
+      // 2. Buscar el comercio que pertenece exactamente a este usuario
       const { data: comercio, error: errComercio } = await supabase
         .from("comercios")
         .select("id")
-        .limit(1)
+        .eq("usuario_id", user.id)
         .maybeSingle();
 
       if (errComercio) {
         setErrorMsg("Error al identificar comercio: " + errComercio.message);
-      } else if (comercio) {
+      } else if (!comercio) {
+        setErrorMsg(`Error: El usuario ${user.email} no tiene un comercio asignado en public.comercios.`);
+      } else {
         setComercioId(comercio.id);
       }
 
-      // 2. Cargar cupones
-      const { data, error } = await supabase
+      // 3. Cargar cupones del comercio
+      let query = supabase
         .from("cupones")
         .select("*")
         .order("created_at", { ascending: false });
+
+      if (comercio?.id) {
+        query = query.eq("comercio_id", comercio.id);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         setErrorMsg("Error al cargar cupones: " + error.message);
@@ -59,13 +74,12 @@ export default function Cupones() {
     inicializar();
   }, []);
 
-  // Crear nuevo cupón en Supabase con comercio_id y codigo_qr único
   async function crear(e) {
     e.preventDefault();
     if (!titulo.trim()) return;
 
     if (!comercioId) {
-      setErrorMsg("Error: No se encontró un comercio vinculado a esta cuenta.");
+      setErrorMsg("Error: No se encontró el comercio vinculado a tu sesión.");
       return;
     }
 
@@ -96,7 +110,6 @@ export default function Cupones() {
     setGuardando(false);
   }
 
-  // Cambiar estado Activo / Inactivo en Supabase
   async function alternar(id, estadoActual) {
     setErrorMsg("");
     const supabase = getSupabase();
@@ -117,7 +130,6 @@ export default function Cupones() {
     }
   }
 
-  // Eliminar cupón en Supabase
   async function borrar(id) {
     const confirmar = window.confirm("¿Estás seguro de que deseas eliminar este cupón?");
     if (!confirmar) return;
