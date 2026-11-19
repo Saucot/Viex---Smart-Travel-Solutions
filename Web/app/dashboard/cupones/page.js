@@ -5,6 +5,7 @@ import { createBrowserClient } from "@supabase/ssr";
 export default function Cupones() {
   const [cupones, setCupones] = useState([]);
   const [comercioId, setComercioId] = useState(null);
+  const [infoSesion, setInfoSesion] = useState("Verificando sesión...");
   const [titulo, setTitulo] = useState("");
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -28,40 +29,44 @@ export default function Cupones() {
         return;
       }
 
-      // 1. Verificar usuario autenticado
-      const { data: { user }, error: errUser } = await supabase.auth.getUser();
-      if (errUser || !user) {
-        setErrorMsg("Error: No hay sesión activa. Inicia sesión con comercio@viex.com.");
+      // 1. Revisar sesión actual
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+
+      if (!user) {
+        setInfoSesion("Sin sesión activa (rol: anon). Inicia sesión con comercio@viex.com.");
         setCargando(false);
         return;
       }
 
-      // 2. Buscar el comercio que pertenece exactamente a este usuario
-      const { data: comercio, error: errComercio } = await supabase
+      // 2. Buscar el comercio vinculado (intenta usuario_id, user_id o primer comercio visible por RLS)
+      const { data: comercios, error: errComercio } = await supabase
         .from("comercios")
-        .select("id")
-        .eq("usuario_id", user.id)
-        .maybeSingle();
+        .select("*");
 
       if (errComercio) {
-        setErrorMsg("Error al identificar comercio: " + errComercio.message);
-      } else if (!comercio) {
-        setErrorMsg(`Error: El usuario ${user.email} no tiene un comercio asignado en public.comercios.`);
+        setErrorMsg("Error al leer comercios: " + errComercio.message);
+        setInfoSesion(`Usuario: ${user.email} | Sin acceso a comercios`);
+      } else if (comercios && comercios.length > 0) {
+        const mio =
+          comercios.find(
+            (c) =>
+              c.usuario_id === user.id ||
+              c.user_id === user.id ||
+              c.email === user.email
+          ) || comercios[0];
+
+        setComercioId(mio.id);
+        setInfoSesion(`Sesión: ${user.email} | Comercio: ${mio.nombre || mio.id}`);
       } else {
-        setComercioId(comercio.id);
+        setInfoSesion(`Sesión: ${user.email} | No se encontró registro en comercios`);
       }
 
-      // 3. Cargar cupones del comercio
-      let query = supabase
+      // 3. Cargar cupones
+      const { data, error } = await supabase
         .from("cupones")
         .select("*")
         .order("created_at", { ascending: false });
-
-      if (comercio?.id) {
-        query = query.eq("comercio_id", comercio.id);
-      }
-
-      const { data, error } = await query;
 
       if (error) {
         setErrorMsg("Error al cargar cupones: " + error.message);
@@ -79,7 +84,7 @@ export default function Cupones() {
     if (!titulo.trim()) return;
 
     if (!comercioId) {
-      setErrorMsg("Error: No se encontró el comercio vinculado a tu sesión.");
+      setErrorMsg("Error: No hay un comercio_id válido asociado a tu sesión.");
       return;
     }
 
@@ -102,7 +107,7 @@ export default function Cupones() {
       .single();
 
     if (error) {
-      setErrorMsg("Error al crear cupón: " + error.message);
+      setErrorMsg(`Error al crear cupón (comercio_id: ${comercioId}): ${error.message}`);
     } else if (data) {
       setCupones([data, ...cupones]);
       setTitulo("");
@@ -152,7 +157,12 @@ export default function Cupones() {
 
   return (
     <>
-      <h1 className="text-2xl font-bold mb-6">Cupones y ofertas</h1>
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="text-2xl font-bold">Cupones y ofertas</h1>
+        <span className="text-xs text-slate-500 bg-slate-100 px-3 py-1 rounded">
+          {infoSesion}
+        </span>
+      </div>
 
       <form onSubmit={crear} className="flex gap-2 mb-6">
         <input
