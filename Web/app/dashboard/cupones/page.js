@@ -31,31 +31,32 @@ export default function Cupones() {
       const user = session?.user;
 
       if (!user) {
-        setInfoSesion("Sin sesión activa. Inicia sesión en el portal.");
+        setInfoSesion("Sin sesión activa.");
         setCargando(false);
         return;
       }
 
-      const { data: comercios } = await supabase.from("comercios").select("*");
-      if (comercios && comercios.length > 0) {
-        const mio =
-          comercios.find(
-            (c) =>
-              c.usuario_id === user.id ||
-              c.user_id === user.id ||
-              c.email === user.email
-          ) || comercios[0];
+      const esAdmin = user.email === "viexcomercio@gmail.com";
 
-        setComercioId(mio.id);
-        setInfoSesion(`Comercio: ${mio.nombre || mio.id}`);
+      let queryComercios = supabase.from("comercios").select("*");
+      if (!esAdmin) queryComercios = queryComercios.eq("usuario_id", user.id);
+      const { data: misComercios } = await queryComercios;
+      
+      if (misComercios && misComercios.length > 0) {
+        setComercioId(misComercios[0].id);
+        setInfoSesion(esAdmin ? "Modo Administrador (VIEX)" : `Comercio: ${misComercios[0].nombre}`);
+
+        let queryCupones = supabase.from("cupones").select("*").order("created_at", { ascending: false });
+        if (!esAdmin) {
+          const comercioIds = misComercios.map(c => c.id);
+          queryCupones = queryCupones.in("comercio_id", comercioIds);
+        }
+
+        const { data: misCupones, error } = await queryCupones;
+        if (!error) setCupones(misCupones || []);
+      } else {
+        setInfoSesion("Registra un negocio en tu Perfil primero.");
       }
-
-      const { data, error } = await supabase
-        .from("cupones")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (!error) setCupones(data || []);
       setCargando(false);
     };
 
@@ -103,7 +104,6 @@ export default function Cupones() {
     }
   }
 
-  // Validador de QR
   function validarQR(e) {
     e.preventDefault();
     const limpio = codigoValidar.trim();
@@ -131,7 +131,6 @@ export default function Cupones() {
         </span>
       </div>
 
-      {/* Validador de cupón */}
       <div className="bg-slate-50 border rounded-lg p-4 mb-6">
         <h2 className="text-sm font-semibold text-slate-700 mb-2">Validar / Canjear cupón QR</h2>
         <form onSubmit={validarQR} className="flex gap-2">
@@ -152,7 +151,6 @@ export default function Cupones() {
         )}
       </div>
 
-      {/* Formulario de creación */}
       <form onSubmit={crear} className="flex gap-2 mb-6">
         <input
           className="border rounded p-2 flex-1"

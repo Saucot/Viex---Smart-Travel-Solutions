@@ -6,11 +6,7 @@ import Link from "next/link";
 export default function Resumen() {
   const [cargando, setCargando] = useState(true);
   const [usuarioEmail, setUsuarioEmail] = useState("");
-  const [estadisticas, setEstadisticas] = useState({
-    negocios: 0,
-    totalCupones: 0,
-    cuponesActivos: 0,
-  });
+  const [estadisticas, setEstadisticas] = useState({ negocios: 0, totalCupones: 0, cuponesActivos: 0 });
   const [cuponesRecientes, setCuponesRecientes] = useState([]);
 
   const getSupabase = () => {
@@ -27,38 +23,39 @@ export default function Resumen() {
 
       const { data: { session } } = await supabase.auth.getSession();
       const user = session?.user;
+      if (!user) return;
+      
+      setUsuarioEmail(user.email);
+      const esAdmin = user.email === "viexcomercio@gmail.com";
 
-      if (!user) {
+      let queryComercios = supabase.from("comercios").select("*");
+      if (!esAdmin) queryComercios = queryComercios.eq("usuario_id", user.id);
+      const { data: misComercios } = await queryComercios;
+      
+      if (!misComercios || (misComercios.length === 0 && !esAdmin)) {
         setCargando(false);
         return;
       }
 
-      setUsuarioEmail(user.email);
-
-      // 1. Traer los comercios (Supabase ya filtra automáticamente los tuyos por RLS)
-      const { data: comercios } = await supabase.from("comercios").select("*");
-      const misComercios = comercios || [];
-
-      // 2. Traer todos los cupones (Supabase ya filtra automáticamente los tuyos por RLS)
-      const { data: cupones } = await supabase
-        .from("cupones")
-        .select("*")
-        .order("created_at", { ascending: false });
+      let queryCupones = supabase.from("cupones").select("*").order("created_at", { ascending: false });
+      if (!esAdmin) {
+        const comercioIds = misComercios.map(c => c.id);
+        queryCupones = queryCupones.in("comercio_id", comercioIds);
+      }
+      
+      const { data: cupones } = await queryCupones;
 
       const listaCupones = cupones || [];
       const activos = listaCupones.filter((c) => c.activo).length;
 
-      setEstadisticas({
-        negocios: misComercios.length,
-        totalCupones: listaCupones.length,
-        cuponesActivos: activos,
+      setEstadisticas({ 
+        negocios: misComercios?.length || 0, 
+        totalCupones: listaCupones.length, 
+        cuponesActivos: activos 
       });
-
-      // Guardar solo los últimos 4 cupones para la tabla de actividad
       setCuponesRecientes(listaCupones.slice(0, 4));
       setCargando(false);
     };
-
     cargarResumen();
   }, []);
 
@@ -66,73 +63,46 @@ export default function Resumen() {
     <>
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-slate-800">Resumen general</h1>
-        <p className="text-slate-500">
-          Hola{usuarioEmail ? `, ${usuarioEmail}` : ""}. Aquí está el estado de tus negocios.
-        </p>
+        <p className="text-slate-500">Hola{usuarioEmail ? `, ${usuarioEmail}` : ""}.</p>
       </div>
 
-      {cargando ? (
-        <p className="text-slate-500">Calculando métricas...</p>
-      ) : (
+      {cargando ? <p className="text-slate-500">Cargando métricas...</p> : (
         <>
-          {/* Tarjetas de métricas */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
             <div className="bg-white rounded-xl shadow p-6 border-t-4 border-slate-800">
               <h3 className="text-sm font-medium text-slate-500 mb-1">Negocios registrados</h3>
-              <p className="text-3xl font-bold text-slate-800">{estadisticas.negocios}</p>
+              <p className="text-3xl font-bold">{estadisticas.negocios}</p>
             </div>
-            
             <div className="bg-white rounded-xl shadow p-6 border-t-4 border-viex-blue">
               <h3 className="text-sm font-medium text-slate-500 mb-1">Total de cupones</h3>
-              <p className="text-3xl font-bold text-slate-800">{estadisticas.totalCupones}</p>
+              <p className="text-3xl font-bold">{estadisticas.totalCupones}</p>
             </div>
-
             <div className="bg-white rounded-xl shadow p-6 border-t-4 border-green-500">
               <h3 className="text-sm font-medium text-slate-500 mb-1">Cupones activos</h3>
-              <p className="text-3xl font-bold text-slate-800">{estadisticas.cuponesActivos}</p>
+              <p className="text-3xl font-bold">{estadisticas.cuponesActivos}</p>
             </div>
           </div>
 
-          {/* Actividad reciente */}
           <div className="bg-white rounded-xl shadow p-6 max-w-4xl">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold text-slate-800">Cupones recientes</h2>
-              <Link href="/dashboard/cupones" className="text-sm font-medium text-viex-blue hover:underline">
-                Ver todos
-              </Link>
-            </div>
-
-            {cuponesRecientes.length === 0 ? (
-              <p className="text-slate-500 text-sm py-4 border-t">No has creado cupones aún.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-t">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Título del cupón</th>
-                      <th className="px-4 py-3 font-medium">Código QR</th>
-                      <th className="px-4 py-3 font-medium">Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {cuponesRecientes.map((cupon) => (
-                      <tr key={cupon.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-medium text-slate-800">{cupon.titulo}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-slate-500">{cupon.codigo_qr}</td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`px-2 py-1 rounded text-xs font-medium ${
-                              cupon.activo ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {cupon.activo ? "Activo" : "Inactivo"}
+            <h2 className="text-lg font-bold text-slate-800 mb-4">Cupones recientes</h2>
+            {cuponesRecientes.length === 0 ? <p className="text-slate-500 text-sm">No hay cupones aún.</p> : (
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-600 border-b">
+                  <tr><th className="px-4 py-2">Cupón</th><th className="px-4 py-2">Código</th><th className="px-4 py-2">Estado</th></tr>
+                </thead>
+                <tbody className="divide-y">
+                  {cuponesRecientes.map((c) => (
+                    <tr key={c.id}>
+                      <td className="px-4 py-2">{c.titulo}</td><td className="px-4 py-2 font-mono text-xs">{c.codigo_qr}</td>
+                      <td className="px-4 py-2">
+                         <span className={`px-2 py-1 rounded text-xs font-medium ${c.activo ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"}`}>
+                            {c.activo ? "Activo" : "Inactivo"}
                           </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </div>
         </>
