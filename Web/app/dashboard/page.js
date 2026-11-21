@@ -35,29 +35,14 @@ export default function Resumen() {
 
       setUsuarioEmail(user.email);
 
-      // 1. Consultar los negocios del usuario
+      // 1. Traer los comercios (Supabase ya filtra automáticamente los tuyos por RLS)
       const { data: comercios } = await supabase.from("comercios").select("*");
-      
-      let misComercios = [];
-      if (comercios) {
-        misComercios = comercios.filter(
-          (c) => c.usuario_id === user.id || c.user_id === user.id || c.email === user.email
-        );
-      }
+      const misComercios = comercios || [];
 
-      if (misComercios.length === 0) {
-        setCargando(false);
-        return;
-      }
-
-      // 2. Extraer los IDs de los negocios para buscar sus cupones
-      const comercioIds = misComercios.map((c) => c.id);
-
-      // 3. Consultar todos los cupones vinculados a esos negocios
+      // 2. Traer todos los cupones (Supabase ya filtra automáticamente los tuyos por RLS)
       const { data: cupones } = await supabase
         .from("cupones")
         .select("*")
-        .in("comercio_id", comercioIds)
         .order("created_at", { ascending: false });
 
       const listaCupones = cupones || [];
@@ -69,7 +54,7 @@ export default function Resumen() {
         cuponesActivos: activos,
       });
 
-      // Guardar solo los últimos 4 cupones para la tabla de actividad reciente
+      // Guardar solo los últimos 4 cupones para la tabla de actividad
       setCuponesRecientes(listaCupones.slice(0, 4));
       setCargando(false);
     };
@@ -90,7 +75,7 @@ export default function Resumen() {
         <p className="text-slate-500">Calculando métricas...</p>
       ) : (
         <>
-          {/* Tarjetas de métricas (KPIs) */}
+          {/* Tarjetas de métricas */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
             <div className="bg-white rounded-xl shadow p-6 border-t-4 border-slate-800">
               <h3 className="text-sm font-medium text-slate-500 mb-1">Negocios registrados</h3>
