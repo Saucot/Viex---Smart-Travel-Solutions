@@ -56,6 +56,17 @@ export default function Perfil() {
     }
 
     const supabase = getSupabase();
+    
+    // Obtenemos el ID del usuario en el instante exacto de guardar
+    const { data: { session } } = await supabase.auth.getSession();
+    const userIdActual = session?.user?.id;
+
+    if (!userIdActual) {
+      setMensaje("Error: No pudimos detectar tu sesión activa.");
+      setCargando(false);
+      return;
+    }
+
     const datosGuardar = {
       nombre: formulario.nombre.trim(),
       categoria: formulario.giro.trim(),
@@ -64,20 +75,26 @@ export default function Perfil() {
 
     if (editandoId) {
       const { error } = await supabase.from("comercios").update(datosGuardar).eq("id", editandoId);
-      if (!error) {
+      if (error) {
+        setMensaje(`Error al actualizar: ${error.message}`);
+      } else {
         setComercios(comercios.map(c => c.id === editandoId ? { ...c, ...datosGuardar } : c));
         setMensaje("¡Negocio actualizado correctamente!");
         setEditandoId(null);
         setFormulario({ nombre: "", giro: "", direccion: "" });
       }
     } else {
+      // Inserción forzando el usuario_id correcto
       const { data, error } = await supabase
         .from("comercios")
-        .insert([{ ...datosGuardar, usuario_id: usuarioId }])
+        .insert([{ ...datosGuardar, usuario_id: userIdActual }])
         .select()
         .single();
         
-      if (!error && data) {
+      if (error) {
+        // AHORA SÍ TE MOSTRARÁ EL ERROR EN PANTALLA
+        setMensaje(`Error de base de datos: ${error.message}`);
+      } else if (data) {
         setComercios([...comercios, data]);
         setMensaje("¡Negocio agregado correctamente!");
         setFormulario({ nombre: "", giro: "", direccion: "" });
@@ -119,7 +136,11 @@ export default function Perfil() {
           <label className="block text-sm font-medium text-slate-700 mb-1">Dirección completa</label>
           <input name="direccion" value={formulario.direccion} onChange={manejarCambio} className="w-full border rounded p-2" />
         </div>
-        {mensaje && <p className="text-sm font-medium mb-4 p-2 bg-slate-50 rounded">{mensaje}</p>}
+        {mensaje && (
+          <p className={`text-sm font-medium mb-4 p-2 rounded ${mensaje.includes("Error") ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
+            {mensaje}
+          </p>
+        )}
         <div className="flex gap-2">
           <button type="submit" disabled={cargando} className="bg-viex-blue text-white rounded px-4 py-2 font-medium disabled:bg-gray-400">
             {cargando ? "Guardando..." : editandoId ? "Guardar cambios" : "Registrar negocio"}

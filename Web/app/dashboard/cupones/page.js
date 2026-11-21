@@ -65,20 +65,40 @@ export default function Cupones() {
 
   async function crear(e) {
     e.preventDefault();
-    if (!titulo.trim() || !comercioId) return;
+    if (!titulo.trim() || !comercioId) {
+      setErrorMsg("Por favor, ingresa el título del cupón y asegúrate de tener un negocio registrado.");
+      return;
+    }
+    
     setGuardando(true);
+    setErrorMsg(""); // Limpiamos errores anteriores
+    
     const supabase = getSupabase();
+    
+    // Capturamos el ID del usuario en el instante exacto
+    const { data: { session } } = await supabase.auth.getSession();
+    const userIdActual = session?.user?.id;
 
+    if (!userIdActual) {
+      setErrorMsg("Error: No pudimos detectar tu sesión activa.");
+      setGuardando(false);
+      return;
+    }
+
+    // Le pasamos también el usuario_id por si la base de datos lo exige por seguridad
     const nuevoCupon = {
       comercio_id: comercioId,
+      usuario_id: userIdActual,
       titulo: titulo.trim(),
       codigo_qr: `VIEX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 1000)}`,
       activo: true,
     };
 
     const { data, error } = await supabase.from("cupones").insert([nuevoCupon]).select().single();
-    if (error) setErrorMsg(error.message);
-    else if (data) {
+    
+    if (error) {
+      setErrorMsg(`Error de base de datos: ${error.message}`);
+    } else if (data) {
       setCupones([data, ...cupones]);
       setTitulo("");
     }
@@ -101,6 +121,8 @@ export default function Cupones() {
     const { error } = await supabase.from("cupones").delete().eq("id", id);
     if (!error) {
       setCupones(cupones.filter((c) => c.id !== id));
+    } else {
+      setErrorMsg(`Error al borrar: ${error.message}`);
     }
   }
 
@@ -114,7 +136,7 @@ export default function Cupones() {
     );
 
     if (!encontrado) {
-      setResultadoValidacion({ valido: false, texto: "Código QR no encontrado." });
+      setResultadoValidacion({ valido: false, texto: "Código QR no encontrado en tus registros." });
     } else if (!encontrado.activo) {
       setResultadoValidacion({ valido: false, texto: `El cupón "${encontrado.titulo}" está INACTIVO.` });
     } else {
@@ -126,7 +148,7 @@ export default function Cupones() {
     <>
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-bold">Cupones y ofertas</h1>
-        <span className="text-xs text-slate-500 bg-slate-100 px-3 py-1 rounded">
+        <span className="text-xs text-slate-500 bg-slate-100 px-3 py-1 rounded border">
           {infoSesion}
         </span>
       </div>
@@ -140,7 +162,7 @@ export default function Cupones() {
             value={codigoValidar}
             onChange={(e) => setCodigoValidar(e.target.value)}
           />
-          <button type="submit" className="bg-slate-800 text-white text-sm rounded px-4 py-2">
+          <button type="submit" className="bg-slate-800 text-white text-sm rounded px-4 py-2 hover:bg-slate-700">
             Validar QR
           </button>
         </form>
@@ -151,50 +173,55 @@ export default function Cupones() {
         )}
       </div>
 
-      <form onSubmit={crear} className="flex gap-2 mb-6">
+      <form onSubmit={crear} className="flex gap-2 mb-4">
         <input
           className="border rounded p-2 flex-1"
           placeholder="Nuevo cupón (ej. 20% en postres)"
           value={titulo}
           onChange={(e) => setTitulo(e.target.value)}
         />
-        <button type="submit" disabled={guardando} className="bg-viex-blue text-white rounded px-4 disabled:bg-gray-400">
+        <button type="submit" disabled={guardando} className="bg-viex-blue text-white rounded px-6 font-medium disabled:bg-gray-400">
           {guardando ? "Creando..." : "Crear"}
         </button>
       </form>
 
-      {errorMsg && <p className="text-sm font-medium text-red-500 mb-4">{errorMsg}</p>}
+      {/* Aquí es donde el error aparecerá bien visible si falla */}
+      {errorMsg && (
+        <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-3 rounded mb-6 text-sm font-medium">
+          {errorMsg}
+        </div>
+      )}
 
       {cargando ? (
         <p className="text-slate-500">Cargando cupones...</p>
       ) : cupones.length === 0 ? (
-        <p className="text-slate-500">No hay cupones registrados aún.</p>
+        <p className="text-slate-500 bg-slate-50 p-4 rounded border">No hay cupones registrados aún.</p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-3 mt-4">
           {cupones.map((c) => (
-            <li key={c.id} className="bg-white rounded shadow p-4 flex justify-between items-center gap-4">
+            <li key={c.id} className="bg-white rounded shadow p-4 flex flex-col md:flex-row justify-between md:items-center gap-4 border-l-4 border-viex-blue">
               <div className="flex items-center gap-4">
                 {c.codigo_qr && (
                   <img
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=72x72&data=${encodeURIComponent(c.codigo_qr)}`}
                     alt="QR"
-                    className="w-16 h-16 border rounded p-1 bg-white"
+                    className="w-16 h-16 border rounded p-1 bg-white shadow-sm"
                   />
                 )}
                 <div>
-                  <p className="font-semibold text-slate-800">{c.titulo}</p>
-                  <p className="text-xs text-slate-500 font-mono mt-1">Código: {c.codigo_qr}</p>
+                  <p className="font-bold text-slate-800 text-lg">{c.titulo}</p>
+                  <p className="text-sm text-slate-500 font-mono mt-1 bg-slate-100 inline-block px-2 py-1 rounded">Código: {c.codigo_qr}</p>
                 </div>
               </div>
 
-              <div className="flex gap-4">
+              <div className="flex gap-4 items-center">
                 <button
                   onClick={() => alternar(c.id, c.activo)}
-                  className={c.activo ? "text-green-600 font-medium" : "text-slate-400 font-medium"}
+                  className={`px-3 py-1 text-sm font-medium rounded ${c.activo ? "bg-green-100 text-green-700 hover:bg-green-200" : "bg-slate-200 text-slate-600 hover:bg-slate-300"}`}
                 >
                   {c.activo ? "Activo" : "Inactivo"}
                 </button>
-                <button onClick={() => borrar(c.id)} className="text-red-500 hover:text-red-700 font-medium">
+                <button onClick={() => borrar(c.id)} className="text-red-500 hover:text-red-700 font-medium text-sm underline">
                   Borrar
                 </button>
               </div>
