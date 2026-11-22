@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { fetchGeminiWithRetry } from "./gemini_retry.ts";
 
 const jsonHeaders = { "Content-Type": "application/json" };
 
@@ -304,7 +305,7 @@ Para cada actividad incluye también:
 No inventes coordenadas. La latitud y longitud se obtendrán posteriormente mediante Mapbox.
 `;
 
-    const respuestaGemini = await fetch(
+    const respuestaGemini = await fetchGeminiWithRetry(
       "https://generativelanguage.googleapis.com/v1beta/interactions",
       {
         method: "POST",
