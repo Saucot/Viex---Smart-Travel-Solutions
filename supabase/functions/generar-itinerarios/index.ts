@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { fetchGeminiWithRetry } from "./gemini_retry.ts";
 
 const jsonHeaders = { "Content-Type": "application/json" };
 
@@ -290,6 +291,9 @@ export async function handler(req: Request) {
     const prompt = `
 Genera un itinerario turístico para ${itinerario.destino}.
 
+El campo "destino" del JSON debe ser exactamente ${JSON.stringify(itinerario.destino)}.
+Conserva el nombre completo, incluidos el estado y la puntuación.
+
 Presupuesto máximo: ${itinerario.presupuesto} MXN.
 Fecha de inicio: ${itinerario.fecha_inicio}.
 Fecha de fin: ${itinerario.fecha_fin}.
@@ -304,7 +308,7 @@ Para cada actividad incluye también:
 No inventes coordenadas. La latitud y longitud se obtendrán posteriormente mediante Mapbox.
 `;
 
-    const respuestaGemini = await fetch(
+    const respuestaGemini = await fetchGeminiWithRetry(
       "https://generativelanguage.googleapis.com/v1beta/interactions",
       {
         method: "POST",
@@ -323,6 +327,7 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
               properties: {
                 destino: {
                   type: "string",
+                  enum: [itinerario.destino],
                 },
 
                 presupuesto_maximo: {
