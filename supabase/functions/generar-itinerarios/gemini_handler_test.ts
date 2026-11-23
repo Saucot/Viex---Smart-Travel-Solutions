@@ -8,7 +8,7 @@ const itineraryId = "f9200000-0000-4000-8000-000000000001";
 const profileId = "f9200000-0000-4000-8000-000000000002";
 const authId = "f9200000-0000-4000-8000-000000000003";
 const generated = {
-  destino: "Torreón",
+  destino: "Torreón, Coahuila",
   presupuesto_maximo: 1500,
   dias: [{
     dia: 1,
@@ -23,7 +23,9 @@ const generated = {
   costo_total_estimado: 120,
 };
 
-for (const scenario of ["recupera", "agotado", "red"] as const) {
+for (
+  const scenario of ["recupera", "agotado", "red", "destino_distinto"] as const
+) {
   Deno.test(`handler: ${scenario} conserva el estado y confirma el resultado correcto`, async () => {
     const originalFetch = globalThis.fetch;
     const originalError = console.error;
@@ -56,6 +58,19 @@ for (const scenario of ["recupera", "agotado", "red"] as const) {
         const method = init?.method ?? "GET";
         if (url.hostname === "generativelanguage.googleapis.com") {
           providerCalls++;
+          const requestBody = JSON.parse(String(init?.body));
+          const allowedDestinations = requestBody.response_format?.schema
+            ?.properties?.destino?.enum;
+          assert(
+            Array.isArray(allowedDestinations) &&
+              allowedDestinations.length === 1 &&
+              allowedDestinations[0] === generated.destino,
+            "El esquema no limita el destino al solicitado",
+          );
+          assert(
+            requestBody.input.includes(JSON.stringify(generated.destino)),
+            "El prompt no pide conservar el destino completo",
+          );
           if (scenario === "red") {
             throw new TypeError("simulated network failure");
           }
@@ -67,7 +82,14 @@ for (const scenario of ["recupera", "agotado", "red"] as const) {
           return Response.json({
             steps: [{
               type: "model_output",
-              content: [{ type: "text", text: JSON.stringify(generated) }],
+              content: [{
+                type: "text",
+                text: JSON.stringify(
+                  scenario === "destino_distinto"
+                    ? { ...generated, destino: "Lerdo" }
+                    : generated,
+                ),
+              }],
             }],
           });
         }
@@ -96,7 +118,7 @@ for (const scenario of ["recupera", "agotado", "red"] as const) {
             id: itineraryId,
             usuario_id: profileId,
             estado: state,
-            destino: "Torreón",
+            destino: "Torreón, Coahuila",
             presupuesto: 1500,
             fecha_inicio: "2026-11-27",
             fecha_fin: "2026-11-27",
@@ -162,17 +184,24 @@ for (const scenario of ["recupera", "agotado", "red"] as const) {
         );
       } else {
         assert(
-          response.status === (scenario === "agotado" ? 502 : 500),
+          response.status === (scenario === "red" ? 500 : 502),
           "Estado HTTP incorrecto",
         );
         assert(
           state === "planeado" && saved === 0 && reset === 1,
           "No se restauró el borrador",
         );
+        const expectedCalls = { agotado: 3, red: 1, destino_distinto: 2 };
         assert(
-          providerCalls === (scenario === "agotado" ? 3 : 1),
+          providerCalls === expectedCalls[scenario],
           "Intentos incorrectos",
         );
+        if (scenario === "destino_distinto") {
+          assert(
+            body.error === "La respuesta de IA no cumple el contrato esperado",
+            "Se perdió el rechazo del destino incorrecto",
+          );
+        }
         assert(
           loggedErrors.length > 0 && !body.itinerario_generado,
           "Se informó éxito ante un fallo",

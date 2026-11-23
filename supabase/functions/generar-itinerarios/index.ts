@@ -291,6 +291,9 @@ export async function handler(req: Request) {
     const prompt = `
 Genera un itinerario turístico para ${itinerario.destino}.
 
+El campo "destino" del JSON debe ser exactamente ${JSON.stringify(itinerario.destino)}.
+Conserva el nombre completo, incluidos el estado y la puntuación.
+
 Presupuesto máximo: ${itinerario.presupuesto} MXN.
 Fecha de inicio: ${itinerario.fecha_inicio}.
 Fecha de fin: ${itinerario.fecha_fin}.
@@ -324,6 +327,7 @@ No inventes coordenadas. La latitud y longitud se obtendrán posteriormente medi
               properties: {
                 destino: {
                   type: "string",
+                  enum: [itinerario.destino],
                 },
 
                 presupuesto_maximo: {

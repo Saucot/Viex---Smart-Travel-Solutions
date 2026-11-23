@@ -119,3 +119,24 @@ Deno.test("rechaza una cantidad de días que no coincide con las fechas", () => 
   );
   assert(!result.ok, "Se aceptó una cantidad de días incorrecta");
 });
+
+Deno.test("acepta el destino completo con estado solicitado", () => {
+  const result = validateGeneratedItinerary(
+    { ...validGeneratedItinerary, destino: "Torreón, Coahuila" },
+    { ...sourceItinerary, destino: "Torreón, Coahuila" },
+  );
+  assert(result.ok, "Se rechazó el destino completo solicitado");
+});
+
+Deno.test("rechaza el destino abreviado aunque los costos y días sean válidos", () => {
+  const result = validateGeneratedItinerary(
+    { ...validGeneratedItinerary, destino: "Torreón" },
+    { ...sourceItinerary, destino: "Torreón, Coahuila" },
+  );
+  assert(!result.ok, "Se aceptó un destino diferente al texto solicitado");
+  assert(
+    !result.ok &&
+      result.reason === "El destino no coincide con el itinerario solicitado",
+    "El rechazo se debió a otra validación",
+  );
+});
