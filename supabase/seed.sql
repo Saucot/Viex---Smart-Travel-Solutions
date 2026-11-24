@@ -1,0 +1,2 @@
+-- VIEX no requiere datos de prueba automáticos durante un reset local.
+-- Las pruebas deben crear sus propios registros explícitamente.

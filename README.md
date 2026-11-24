@@ -33,9 +33,9 @@ El alcance general propuesto contempla:
 | Navegación con `go_router` | Dependencia preparada | `go_router` está declarado y resuelto, pero todavía no se utiliza en el código. |
 | Consumo HTTP | Dependencia preparada | `http` está declarado y resuelto, pero todavía no existe una integración de API. |
 | Pruebas automatizadas | Base generada | Solo existe la prueba predeterminada del contador de Flutter. |
-| Supabase | Planificado | No hay integración, configuración ni esquema implementado en el repositorio. |
-| Gemini | Planificado | No hay integración implementada ni contrato de servicio definido. |
-| Mapbox | Planificado | No hay integración implementada ni configuración de mapas. |
+| Supabase | Integrado con verificación pendiente | El repositorio contiene configuración, migraciones, RLS, índice, creación de perfiles, la Edge Function `generar-itinerarios` y un smoke test autenticado. El remoto está alineado y la función está desplegada; falta ejecutar la prueba con una sesión real. |
+| Gemini | Preparado | La Edge Function consulta Gemini, valida el JSON generado y guarda el resultado; faltan pruebas remotas reproducibles. |
+| Mapbox | Verificado con contrato en revisión | La integración base de Mapbox está implementada en Mobile. La rama `fix/mobile-coordinate-contract` permite coordenadas ausentes mientras se geocodifica y queda pendiente de revisión e integración por Mobile. |
 | Next.js y Tailwind CSS | Planificado | El portal web B2B aún no existe en el repositorio. |
 | Stripe | Planificado | No hay integración de pagos implementada. |
 | Autenticación, GPS, itinerarios, presupuesto, misiones, geofencing y cupones QR | Planificado | No existe implementación comprobable en el estado actual. |
@@ -53,6 +53,7 @@ Los documentos del repositorio cumplen funciones diferentes y deben consultarse 
 7. [Preparación del entorno en Windows](docs/development/setup-windows.md): indica **cómo preparar una computadora Windows** para trabajar con VIEX.
 8. [README de Mobile](Mobile/README.md): documenta **cómo trabajar con el componente Flutter actual**. Los componentes futuros deberán contar con documentación propia cuando realmente existan.
 9. [Scripts de desarrollo](scripts/README.md): describe **qué automatizaciones locales existen** y cuál es su alcance.
+10. [Flujo de Supabase](docs/development/supabase-workflow.md): documenta **cómo versionar, revisar, probar y desplegar** migraciones y Edge Functions sin exponer secretos.
 
 Antes de modificar un componente, revisar al menos su estado actual, la arquitectura aplicable, las decisiones relacionadas y las reglas de contribución. Si una estructura o integración figura únicamente como planificada o pendiente, su mención no autoriza implementarla ni crear carpetas por anticipado.
 
@@ -193,8 +194,8 @@ La ruta de lectura anterior reúne la documentación técnica necesaria para ent
 - La aplicación móvil aún corresponde a la plantilla inicial de Flutter.
 - Las carpetas de la arquitectura académica todavía no contienen implementación.
 - La navegación y el consumo HTTP no están conectados al código de la aplicación.
-- No existe en el repositorio evidencia verificable de un backend, un esquema de datos ejecutable o una autenticación integrada.
+- El backend de Supabase y la autenticación cuentan con artefactos versionados; todavía falta verificar el despliegue remoto y las políticas en ejecución.
 - No existe portal web B2B en el repositorio.
-- No existe en el repositorio evidencia verificable de integraciones implementadas con Supabase, Gemini, Mapbox o Stripe.
+- Supabase, Gemini y la integración base de Mapbox cuentan con evidencia versionada; las pruebas remotas de Supabase/Gemini y Stripe continúan pendientes.
 - No existen actualmente contratos de API versionados y verificables en el repositorio, no hay modelos de dominio implementados en `Mobile/` y no existen flujos funcionales completos verificables en código. Esta observación no niega la existencia de diseños o documentación académica fuera del repositorio.
 - Existe un harness local de verificación para Mobile; todavía no existe CI/CD.

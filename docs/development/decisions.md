@@ -164,7 +164,39 @@ D-009 sustituye íntegramente la propuesta P-001. La convención de mensajes de 
 
 ## Propuestas vigentes
 
-No existen actualmente propuestas registradas en esta sección. La convención de mensajes de commit continúa documentada como recomendación en las guías de colaboración, pero no constituye una decisión confirmada.
+### P-002 — Flujo autenticado para la generación de itinerarios
+
+**Estado:** IMPLEMENTADA; pendiente de confirmación funcional
+
+**Fecha de registro:** 2026-10-14
+
+**Propuesta:** Mobile invoca `generar-itinerarios` con el token de un usuario autenticado. La función valida el token, relaciona `auth.users.id` con `usuarios.auth_id` y solo genera itinerarios cuyo `usuario_id` pertenece a ese perfil.
+
+**Motivo:** Evitar que una persona pueda consultar o sobrescribir el itinerario de otra cuando la función utiliza la clave de servicio en el backend.
+
+**Pendiente:** Confirmar con el equipo y ejecutar los casos de autorización autenticados en Supabase.
+
+### P-003 — Coordenadas resueltas por Mobile mediante Mapbox
+
+**Estado:** PROPUESTA
+
+**Fecha de registro:** 2026-10-14
+
+**Propuesta:** Gemini entrega `nombre_lugar` y `direccion`; Mobile obtiene posteriormente `latitud` y `longitud` mediante Mapbox. La actividad puede existir temporalmente sin coordenadas durante la geocodificación.
+
+**Motivo:** Mantener la generación de itinerarios independiente del proveedor de mapas y evitar que Gemini invente coordenadas.
+
+**Pendiente:** Confirmar el contrato Backend–Mobile y la representación de coordenadas faltantes.
+
+### P-004 — Creación automática de perfiles de viajero
+
+**Estado:** IMPLEMENTADA; pendiente de definir roles de comercio
+
+**Fecha de registro:** 2026-10-14
+
+**Decisión:** Un trigger `SECURITY DEFINER` crea una fila en `public.usuarios` después de un registro en `auth.users`, usando el nombre del metadata o el prefijo del correo como respaldo. Los clientes no reciben privilegios adicionales.
+
+**Pendiente:** Definir un rol o metadata explícito para separar futuros registros de comerciantes de los perfiles de viajeros.
 
 ## Pendientes de decisión
 
@@ -175,9 +207,9 @@ No existen actualmente propuestas registradas en esta sección. La convención d
 | Firma release Android | **PENDIENTE** | La configuración release utiliza actualmente la firma debug. |
 | Contratos de API | **PENDIENTE** | No existen contratos versionados y verificables. |
 | Modelos de dominio | **PENDIENTE** | No hay modelos implementados en Mobile ni una definición versionada suficiente. |
-| Esquema de datos | **PENDIENTE** | No existe un esquema ejecutable o versionado en el repositorio. |
-| Configuración técnica de Supabase | **PENDIENTE** | No existe integración o configuración versionada. |
-| Integración técnica de Gemini | **PENDIENTE** | No existen contrato, modelo, prompts ni flujo técnico definidos en el repositorio. |
+| Esquema de datos | **IMPLEMENTADO** | Las tablas, relaciones, restricciones, RLS, permisos e índices están versionados en `supabase/migrations/` y alineados con el remoto. |
+| Configuración técnica de Supabase | **INTEGRADO** | Existen configuración, migraciones, trigger de perfiles, Edge Function y guía de flujo; faltan las pruebas autenticadas. La protección de contraseñas filtradas está limitada al plan Pro. |
+| Integración técnica de Gemini | **INTEGRADO** | La Edge Function, las validaciones y el contrato JSON están versionados y desplegados; falta completar la evidencia de pruebas autenticadas. |
 | Capacidades posteriores de Mapbox | **PENDIENTE** | La integración base está verificada, pero siguen sin definirse itinerarios, GPS, geofencing y el diseño final de la pantalla de mapa. |
 | Arquitectura del portal B2B | **PENDIENTE** | No existe un módulo Next.js/Tailwind versionado. |
 | Flujo de pagos con Stripe | **PENDIENTE** | No existe integración o contrato de pagos versionado. |

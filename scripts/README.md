@@ -2,7 +2,7 @@
 
 ## Propósito
 
-Esta carpeta contiene utilidades locales versionadas para apoyar el desarrollo y la verificación técnica de VIEX. Actualmente solo incluye `verify-mobile.ps1`; no representa una plataforma completa de automatización.
+Esta carpeta contiene utilidades locales versionadas para apoyar el desarrollo y la verificación técnica de VIEX. Incluye la verificación de Mobile y una prueba de humo autenticada para la Edge Function de Supabase; no representa una plataforma completa de automatización.
 
 ## `verify-mobile.ps1`
 
@@ -41,6 +41,23 @@ El script calcula la raíz del repositorio a partir de su propia ubicación. No 
 - Exit code distinto de `0`: falló una condición previa o una comprobación obligatoria.
 
 Un resultado `PASS` confirma únicamente la línea base que existe actualmente en Mobile. No demuestra que las funcionalidades futuras de VIEX estén implementadas.
+
+## `supabase-auth-smoke.mjs`
+
+Ejecuta los tres casos autenticados de `generar-itinerarios`: UUID inválido, itinerario de otro
+usuario e itinerario propio. Recibe la URL, el token de sesión y los dos UUID mediante variables
+de entorno; no guarda ni imprime el token.
+
+```bash
+VIEX_SUPABASE_URL="https://<project-ref>.supabase.co" \\
+VIEX_ACCESS_TOKEN="<token-de-la-sesion-local>" \\
+VIEX_OWN_ITINERARIO_ID="<uuid-propio>" \\
+VIEX_OTHER_ITINERARIO_ID="<uuid-de-otro-usuario>" \\
+node scripts/supabase-auth-smoke.mjs
+```
+
+El resultado esperado es `400`, `404` y `200`, respectivamente. Los valores se deben usar solo
+en la terminal local.
 
 ## Ejecución interactiva
 
