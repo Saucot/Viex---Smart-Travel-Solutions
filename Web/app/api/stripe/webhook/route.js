@@ -25,23 +25,36 @@ export async function POST(req) {
     return NextResponse.json({ error: "Modo real no permitido" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object;
-    const comercioId = session.metadata?.comercio_id || session.client_reference_id;
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "payment_intent.succeeded"
+  ) {
+    const obj = event.data.object;
+    const comercioId =
+      obj.metadata?.comercioId ||
+      obj.metadata?.comercio_id ||
+      obj.client_reference_id;
+
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (comercioId && process.env.NEXT_PUBLIC_SUPABASE_URL && supabaseKey) {
       const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, supabaseKey);
-      const montoPagado = (session.amount_total || 0) / 100;
+      const montoCentavos =
+        event.type === "checkout.session.completed"
+          ? obj.amount_total
+          : obj.amount_received || obj.amount;
+      const montoPagado = (montoCentavos || 0) / 100;
       const hoy = new Date().toISOString().split("T")[0];
 
       // 1. Guarda el registro en historial_pagos
       const { error: errorHistorial } = await supabase.from("historial_pagos").insert([
         {
-          stripe_session_id: session.id,
+          stripe_session_id: obj.id,
           comercio_id: comercioId,
           monto: montoPagado,
-          estado: session.payment_status || "completado",
+          estado: "completado",
         },
       ]);
 
