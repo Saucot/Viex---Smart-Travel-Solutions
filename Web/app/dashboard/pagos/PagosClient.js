@@ -125,11 +125,23 @@ export default function PagosClient({ searchParams }) {
     setProcesandoStripe(true);
     setMensaje("");
     try {
+      const supabase = getSupabase();
+      const { data: { session } } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        setMensaje("Tu sesión expiró. Vuelve a iniciar sesión.");
+        setProcesandoStripe(false);
+        return;
+      }
+
       const montoAPagar = Number(miComercio?.monto_adeudo) >= 10 ? Number(miComercio.monto_adeudo) : 499;
 
       const res = await fetch("/api/checkout", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+        },
         body: JSON.stringify({
           comercioId: miComercio?.id,
           concepto: `Suscripción VIEX - ${miComercio?.nombre || "Negocio"}`,
