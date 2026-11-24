@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../controllers/auth_controller.dart';
 import 'widgets/demo_experience.dart';
 import 'widgets/viex_ui.dart';
 
 /// Figma 2:32. Recomendaciones locales de ejemplo (sin conexión de datos).
 class HomeView extends StatelessWidget {
-  const HomeView({super.key});
+  const HomeView({super.key, required this.authController});
+
+  final AuthController authController;
 
   @override
   Widget build(BuildContext context) {
@@ -21,19 +24,33 @@ class HomeView extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Text('Hola, Paola 👋',
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-                  ),
-                  CircleAvatar(
-                    radius: 25,
-                    backgroundColor: const Color(0xFFE9EEF3),
-                    child: ClipOval(
-                      child: Image.asset('assets/figma/avatar.png', width: 50,
-                        height: 50, fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => const Icon(Icons.person),
-                      ),
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: authController,
+                      builder: (context, _) {
+                        final profile = authController.profile;
+                        final name = profile?.name.trim() ?? '';
+                        final hasConfirmedProfile =
+                            authController.status == AuthStatus.authenticated &&
+                            profile?.authId == authController.user?.id &&
+                            name.isNotEmpty;
+
+                        return Text(
+                          hasConfirmedProfile ? 'Hola, $name' : 'Hola 👋',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        );
+                      },
                     ),
+                  ),
+                  const CircleAvatar(
+                    radius: 25,
+                    backgroundColor: Color(0xFFE9EEF3),
+                    child: Icon(Icons.person),
                   ),
                   IconButton(
                     tooltip: 'Abrir presupuesto',
