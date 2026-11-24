@@ -1,6 +1,136 @@
 "use client";
 import { useState, useEffect } from "react";
 import { createBrowserClient } from "@supabase/ssr";
+import { loadStripe } from "@stripe/stripe-js";
+import { Elements, CardElement, useStripe, useElements } from "@stripe/react-stripe-js";
+
+const stripePromise = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+  ? loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
+  : null;
+
+function FormularioTarjetaEmbebido({ miComercio, montoVisual, onPagoExitoso }) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [titular, setTitular] = useState("");
+  const [procesando, setProcesando] = useState(false);
+  const [errorCard, setErrorCard] = useState("");
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!stripe || !elements) return;
+
+    setProcesando(true);
+    setErrorCard("");
+
+    try {
+      const supabase = createBrowserClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      );
+      const { data: { session } } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        setErrorCard("Tu sesión expiró. Vuelve a iniciar sesión.");
+        setProcesando(false);
+        return;
+      }
+
+      const res = await fetch("/api/create-payment-intent", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          comercioId: miComercio?.id,
+          concepto: `Suscripción VIEX - ${miComercio?.nombre || "Negocio"}`,
+          monto: montoVisual,
+        }),
+      });
+
+      const data = await res.json();
+      if (!data.clientSecret) {
+        setErrorCard(data.error || "No se pudo preparar el cobro.");
+        setProcesando(false);
+        return;
+      }
+
+      const cardElement = elements.getElement(CardElement);
+      const { error, paymentIntent } = await stripe.confirmCardPayment(data.clientSecret, {
+        payment_method: {
+          card: cardElement,
+          billing_details: { name: titular || miComercio?.nombre || "Cliente VIEX" },
+        },
+      });
+
+      if (error) {
+        setErrorCard(error.message || "La tarjeta fue rechazada.");
+      } else if (paymentIntent?.status === "succeeded") {
+        cardElement.clear();
+        setTitular("");
+        onPagoExitoso(montoVisual);
+      }
+    } catch (err) {
+      setErrorCard("Error de conexión al procesar la tarjeta.");
+    }
+
+    setProcesando(false);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">
+          Nombre del titular de la tarjeta
+        </label>
+        <input
+          type="text"
+          required
+          placeholder="Como aparece en la tarjeta"
+          value={titular}
+          onChange={(e) => setTitular(e.target.value)}
+          className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
+        />
+      </div>
+
+      <div>
+        <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">
+          Datos de la tarjeta (Número, Fecha y CVC)
+        </label>
+        <div className="border border-slate-300 rounded-lg p-3 bg-white">
+          <CardElement
+            options={{
+              style: {
+                base: {
+                  fontSize: "15px",
+                  color: "#1e293b",
+                  "::placeholder": { color: "#94a3b8" },
+                },
+                invalid: { color: "#dc2626" },
+              },
+            }}
+          />
+        </div>
+      </div>
+
+      {errorCard && (
+        <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm font-medium border border-red-200">
+          {errorCard}
+        </div>
+      )}
+
+      <button
+        type="submit"
+        disabled={!stripe || procesando}
+        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg transition disabled:bg-slate-400"
+      >
+        {procesando
+          ? "Procesando tarjeta..."
+          : `Pagar $${montoVisual.toLocaleString("es-MX")} MXN`}
+      </button>
+    </form>
+  );
+}
 
 export default function PagosClient({ searchParams }) {
   const [comercios, setComercios] = useState([]);
@@ -11,7 +141,7 @@ export default function PagosClient({ searchParams }) {
   const [editandoId, setEditandoId] = useState(null);
   const [formPago, setFormPago] = useState({ estado_pago: "Pendiente", monto_adeudo: 0 });
   const [mensaje, setMensaje] = useState("");
-  const [procesandoStripe, setProcesandoStripe] = useState(false);
+  const [pagoCompletadoMsg, setPagoCompletadoMsg] = useState("");
 
   const getSupabase = () => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -44,7 +174,6 @@ export default function PagosClient({ searchParams }) {
 
         if (!error && data) setComercios(data);
 
-        // Trae el historial global de pagos con el nombre del comercio
         const { data: histData } = await supabase
           .from("historial_pagos")
           .select("id, monto, estado, fecha, comercios(nombre)")
@@ -62,7 +191,6 @@ export default function PagosClient({ searchParams }) {
         if (!error && data) {
           setMiComercio(data);
 
-          // Trae únicamente los pagos de este negocio
           const { data: histData } = await supabase
             .from("historial_pagos")
             .select("id, monto, estado, fecha")
@@ -90,11 +218,19 @@ export default function PagosClient({ searchParams }) {
   const guardarCambios = async (id) => {
     const supabase = getSupabase();
     const hoy = new Date().toISOString().split("T")[0];
+    const nuevoMonto = Number(formPago.monto_adeudo) || 0;
+
+    let estadoFinal = formPago.estado_pago;
+    if (nuevoMonto > 0 && estadoFinal === "Pagado") {
+      estadoFinal = "Pendiente";
+    } else if (nuevoMonto === 0 && estadoFinal !== "Vencido") {
+      estadoFinal = "Pagado";
+    }
 
     const datosActualizar = {
-      estado_pago: formPago.estado_pago,
-      monto_adeudo: Number(formPago.monto_adeudo) || 0,
-      ...(formPago.estado_pago === "Pagado" ? { ultimo_pago: hoy } : {}),
+      estado_pago: estadoFinal,
+      monto_adeudo: nuevoMonto,
+      ...(estadoFinal === "Pagado" ? { ultimo_pago: hoy } : {}),
     };
 
     const { error } = await supabase.from("comercios").update(datosActualizar).eq("id", id);
@@ -119,45 +255,6 @@ export default function PagosClient({ searchParams }) {
       setComercios(comercios.map((c) => (c.id === id ? { ...c, ...datosActualizar } : c)));
       setMensaje("Pago registrado correctamente.");
     }
-  };
-
-  const pagarConStripe = async () => {
-    setProcesandoStripe(true);
-    setMensaje("");
-    try {
-      const supabase = getSupabase();
-      const { data: { session } } = await supabase.auth.getSession();
-
-      if (!session?.access_token) {
-        setMensaje("Tu sesión expiró. Vuelve a iniciar sesión.");
-        setProcesandoStripe(false);
-        return;
-      }
-
-      const montoAPagar = Number(miComercio?.monto_adeudo) >= 10 ? Number(miComercio.monto_adeudo) : 499;
-
-      const res = await fetch("/api/checkout", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          comercioId: miComercio?.id,
-          concepto: `Suscripción VIEX - ${miComercio?.nombre || "Negocio"}`,
-          monto: montoAPagar,
-        }),
-      });
-      const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else {
-        setMensaje(data.error || "No se pudo iniciar el pago con Stripe. Verifica tu configuración.");
-      }
-    } catch (error) {
-      setMensaje("Error al conectar con Stripe.");
-    }
-    setProcesandoStripe(false);
   };
 
   if (cargando) {
@@ -258,7 +355,17 @@ export default function PagosClient({ searchParams }) {
                             min="0"
                             step="0.01"
                             value={formPago.monto_adeudo}
-                            onChange={(e) => setFormPago({ ...formPago, monto_adeudo: e.target.value })}
+                            onChange={(e) => {
+                              const valor = e.target.value;
+                              setFormPago({
+                                ...formPago,
+                                monto_adeudo: valor,
+                                estado_pago:
+                                  Number(valor) > 0 && formPago.estado_pago === "Pagado"
+                                    ? "Pendiente"
+                                    : formPago.estado_pago,
+                              });
+                            }}
                             className="border rounded p-1.5 w-28 text-sm"
                           />
                         ) : (
@@ -311,7 +418,6 @@ export default function PagosClient({ searchParams }) {
           </table>
         </div>
 
-        {/* Historial de pagos recibidos vía Stripe */}
         <h2 className="text-xl font-bold mb-4 text-slate-800">Historial de Pagos Recibidos (Stripe)</h2>
         <div className="bg-white rounded-xl shadow overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -358,7 +464,7 @@ export default function PagosClient({ searchParams }) {
   }
 
   // ==========================================
-  // VISTA 2: NEGOCIOS REGISTRADOS (STRIPE)
+  // VISTA 2: NEGOCIOS REGISTRADOS (TARJETA EMBEBIDA)
   // ==========================================
   const montoVisual = Number(miComercio?.monto_adeudo) >= 10 ? Number(miComercio.monto_adeudo) : 499;
 
@@ -406,23 +512,33 @@ export default function PagosClient({ searchParams }) {
               </div>
             </div>
 
-            {mensaje && (
-              <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm font-medium border border-red-200">
-                {mensaje}
+            {pagoCompletadoMsg && (
+              <div className="mb-4 p-3 rounded-lg bg-green-50 text-green-800 text-sm font-medium border border-green-200">
+                {pagoCompletadoMsg}
               </div>
             )}
 
-            <button
-              onClick={pagarConStripe}
-              disabled={procesandoStripe}
-              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg transition disabled:bg-slate-400"
-            >
-              {procesandoStripe
-                ? "Redirigiendo a Stripe..."
-                : `Pagar $${montoVisual.toLocaleString("es-MX")} MXN con Stripe`}
-            </button>
+            {stripePromise ? (
+              <Elements stripe={stripePromise}>
+                <FormularioTarjetaEmbebido
+                  miComercio={miComercio}
+                  montoVisual={montoVisual}
+                  onPagoExitoso={(montoPagado) => {
+                    const hoy = new Date().toISOString().split("T")[0];
+                    setMiComercio({ ...miComercio, estado_pago: "Pagado", monto_adeudo: 0, ultimo_pago: hoy });
+                    setHistorial([{ id: Date.now(), monto: montoPagado, fecha: new Date().toISOString() }, ...historial]);
+                    setPagoCompletadoMsg("¡Pago aprobado! Puedes ingresar otra tarjeta si deseas realizar un nuevo pago.");
+                  }}
+                />
+              </Elements>
+            ) : (
+              <p className="text-sm text-red-600">
+                Falta configurar NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY en las variables de entorno.
+              </p>
+            )}
+
             <p className="text-xs text-center text-slate-400 mt-3">
-              Pagos procesados de forma segura con Stripe.
+              Pagos procesados de forma segura con Stripe. Puedes usar cualquier tarjeta de crédito o débito.
             </p>
           </div>
 
