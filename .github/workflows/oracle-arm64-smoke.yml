@@ -1,4 +1,3 @@
-
 name: VIEX - ARM64 Compatibility
 
 on:
@@ -417,6 +416,9 @@ jobs:
             "$BASE" \
             "$GITHUB_SHA" \
             > "$RUNNER_TEMP/ancestry.json"
+
+          # Asegurar que la carpeta destino exista antes de subir ancestry.json
+          ssh "${SSH_OPTS[@]}" "$DEST" "mkdir -p -m 700 /home/viexdeploy/incoming/signed/$RELEASE"
 
           # Transferir la prueba al release firmado
           scp "${SSH_OPTS[@]}" \
