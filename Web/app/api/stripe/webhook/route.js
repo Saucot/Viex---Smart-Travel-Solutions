@@ -21,32 +21,43 @@ export async function POST(req) {
     return NextResponse.json({ error: "Firma de Webhook inválida" }, { status: 400 });
   }
 
-  // Bloquea eventos de producción (defecto 4)
   if (event.livemode) {
     return NextResponse.json({ error: "Modo real no permitido" }, { status: 400 });
   }
 
   if (event.type === "checkout.session.completed") {
     const session = event.data.object;
-    const comercioId = session.client_reference_id || (session.metadata && session.metadata.comercio_id);
+    const comercioId = session.metadata?.comercio_id || session.client_reference_id;
+    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-    if (comercioId && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-      );
+    if (comercioId && process.env.NEXT_PUBLIC_SUPABASE_URL && supabaseKey) {
+      const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, supabaseKey);
+      const montoPagado = (session.amount_total || 0) / 100;
+      const hoy = new Date().toISOString().split("T")[0];
 
-      const { error } = await supabase.from("historial_pagos").insert([
+      // 1. Guarda el registro en historial_pagos
+      const { error: errorHistorial } = await supabase.from("historial_pagos").insert([
         {
           stripe_session_id: session.id,
           comercio_id: comercioId,
-          monto: session.amount_total / 100,
-          estado: session.payment_status,
-          fecha_pago: new Date().toISOString(),
+          monto: montoPagado,
+          estado: session.payment_status || "completado",
         },
       ]);
 
-      if (error) console.error("Error guardando en Supabase:", error);
+      if (errorHistorial) console.error("Error guardando historial:", errorHistorial);
+
+      // 2. Actualiza el estado y adeudo del comercio
+      const { error: errorComercio } = await supabase
+        .from("comercios")
+        .update({
+          estado_pago: "Pagado",
+          monto_adeudo: 0,
+          ultimo_pago: hoy,
+        })
+        .eq("id", comercioId);
+
+      if (errorComercio) console.error("Error actualizando comercio:", errorComercio);
     }
   }
 

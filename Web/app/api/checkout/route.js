@@ -2,9 +2,6 @@ import { NextResponse } from "next/server";
 import { getStripe } from "../../../lib/stripe";
 import { usuarioDesdeRequest } from "../../../lib/auth-server";
 
-// Crea una sesion de Stripe Checkout en modo de prueba.
-// Solo para usuarios con sesion valida.
-// Los metodos de pago (solo tarjeta) se configuran en el Dashboard de Stripe, no en el codigo.
 export async function POST(req) {
   const usuario = await usuarioDesdeRequest(req);
   if (!usuario) {
@@ -12,9 +9,10 @@ export async function POST(req) {
   }
 
   try {
-    const { concepto, monto } = await req.json();
+    const body = await req.json();
+    const { concepto, monto, comercioId } = body;
 
-    const nombre = String(concepto || "").trim().slice(0, 80);
+    const nombre = String(concepto || "Suscripción Mensual VIEX").trim().slice(0, 80);
     const pesos = Number(monto);
 
     if (!nombre) {
@@ -28,21 +26,24 @@ export async function POST(req) {
 
     const session = await getStripe().checkout.sessions.create({
       mode: "payment",
-      client_reference_id: usuario.id,
+      client_reference_id: comercioId || usuario.id,
       line_items: [
         {
           quantity: 1,
           price_data: {
             currency: "mxn",
-            unit_amount: Math.round(pesos * 100), // Stripe usa centavos
+            unit_amount: Math.round(pesos * 100),
             product_data: { name: nombre },
           },
         },
       ],
-      // Stripe reemplaza {CHECKOUT_SESSION_ID}; la pagina verifica el pago con el servidor.
       success_url: `${origin}/dashboard/pagos?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/dashboard/pagos?estado=cancelado`,
-      metadata: { origen: "viex-b2b", user_id: usuario.id },
+      metadata: {
+        origen: "viex-b2b",
+        user_id: usuario.id,
+        comercio_id: comercioId || "",
+      },
     });
 
     return NextResponse.json({ url: session.url });

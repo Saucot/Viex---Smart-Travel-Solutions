@@ -5,6 +5,7 @@ import { createBrowserClient } from "@supabase/ssr";
 export default function PagosClient({ searchParams }) {
   const [comercios, setComercios] = useState([]);
   const [miComercio, setMiComercio] = useState(null);
+  const [historial, setHistorial] = useState([]);
   const [esAdmin, setEsAdmin] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [editandoId, setEditandoId] = useState(null);
@@ -42,6 +43,14 @@ export default function PagosClient({ searchParams }) {
           .order("id", { ascending: true });
 
         if (!error && data) setComercios(data);
+
+        // Trae el historial global de pagos con el nombre del comercio
+        const { data: histData } = await supabase
+          .from("historial_pagos")
+          .select("id, monto, estado, fecha, comercios(nombre)")
+          .order("fecha", { ascending: false });
+
+        if (histData) setHistorial(histData);
       } else {
         const { data, error } = await supabase
           .from("comercios")
@@ -50,7 +59,18 @@ export default function PagosClient({ searchParams }) {
           .limit(1)
           .single();
 
-        if (!error && data) setMiComercio(data);
+        if (!error && data) {
+          setMiComercio(data);
+
+          // Trae únicamente los pagos de este negocio
+          const { data: histData } = await supabase
+            .from("historial_pagos")
+            .select("id, monto, estado, fecha")
+            .eq("comercio_id", data.id)
+            .order("fecha", { ascending: false });
+
+          if (histData) setHistorial(histData);
+        }
       }
       setCargando(false);
     };
@@ -103,20 +123,24 @@ export default function PagosClient({ searchParams }) {
 
   const pagarConStripe = async () => {
     setProcesandoStripe(true);
+    setMensaje("");
     try {
+      const montoAPagar = Number(miComercio?.monto_adeudo) >= 10 ? Number(miComercio.monto_adeudo) : 499;
+
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           comercioId: miComercio?.id,
-          monto: miComercio?.monto_adeudo || 0,
+          concepto: `Suscripción VIEX - ${miComercio?.nombre || "Negocio"}`,
+          monto: montoAPagar,
         }),
       });
       const data = await res.json();
       if (data.url) {
         window.location.href = data.url;
       } else {
-        setMensaje("No se pudo iniciar el pago con Stripe. Verifica tu configuración.");
+        setMensaje(data.error || "No se pudo iniciar el pago con Stripe. Verifica tu configuración.");
       }
     } catch (error) {
       setMensaje("Error al conectar con Stripe.");
@@ -128,6 +152,9 @@ export default function PagosClient({ searchParams }) {
     return <p className="text-slate-500 p-4">Cargando sección de pagos...</p>;
   }
 
+  // ==========================================
+  // VISTA 1: ADMINISTRADOR (viexcomercio@gmail.com)
+  // ==========================================
   if (esAdmin) {
     const totalPorCobrar = comercios.reduce((acc, c) => acc + (Number(c.monto_adeudo) || 0), 0);
     const negociosPagados = comercios.filter((c) => c.estado_pago === "Pagado").length;
@@ -160,7 +187,7 @@ export default function PagosClient({ searchParams }) {
           </div>
         )}
 
-        <div className="bg-white rounded-xl shadow overflow-x-auto">
+        <div className="bg-white rounded-xl shadow overflow-x-auto mb-8">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
@@ -271,9 +298,57 @@ export default function PagosClient({ searchParams }) {
             </tbody>
           </table>
         </div>
+
+        {/* Historial de pagos recibidos vía Stripe */}
+        <h2 className="text-xl font-bold mb-4 text-slate-800">Historial de Pagos Recibidos (Stripe)</h2>
+        <div className="bg-white rounded-xl shadow overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                <th className="p-4">Negocio</th>
+                <th className="p-4">Fecha</th>
+                <th className="p-4">Monto (MXN)</th>
+                <th className="p-4">Estado</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y text-sm">
+              {historial.length === 0 ? (
+                <tr>
+                  <td colSpan="4" className="p-6 text-center text-slate-500">
+                    Aún no hay pagos registrados desde Stripe.
+                  </td>
+                </tr>
+              ) : (
+                historial.map((h) => (
+                  <tr key={h.id} className="hover:bg-slate-50">
+                    <td className="p-4 font-bold text-slate-800">
+                      {h.comercios?.nombre || "Negocio"}
+                    </td>
+                    <td className="p-4 text-slate-600">
+                      {new Date(h.fecha).toLocaleDateString("es-MX")}
+                    </td>
+                    <td className="p-4 font-mono font-bold text-green-700">
+                      ${Number(h.monto).toLocaleString("es-MX", { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="p-4">
+                      <span className="inline-block px-2.5 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700">
+                        {h.estado}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     );
   }
+
+  // ==========================================
+  // VISTA 2: NEGOCIOS REGISTRADOS (STRIPE)
+  // ==========================================
+  const montoVisual = Number(miComercio?.monto_adeudo) >= 10 ? Number(miComercio.monto_adeudo) : 499;
 
   return (
     <div className="max-w-xl">
@@ -284,55 +359,79 @@ export default function PagosClient({ searchParams }) {
           Primero registra tu negocio en la sección de <strong>Perfil</strong> para gestionar tus pagos.
         </div>
       ) : (
-        <div className="bg-white rounded-xl shadow p-6 border-t-4 border-viex-blue">
-          <div className="flex justify-between items-center mb-4">
-            <div>
-              <p className="text-xs text-slate-500 uppercase font-semibold">Negocio</p>
-              <h2 className="text-xl font-bold text-slate-800">{miComercio.nombre}</h2>
+        <>
+          <div className="bg-white rounded-xl shadow p-6 border-t-4 border-viex-blue mb-6">
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <p className="text-xs text-slate-500 uppercase font-semibold">Negocio</p>
+                <h2 className="text-xl font-bold text-slate-800">{miComercio.nombre}</h2>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                  miComercio.estado_pago === "Pagado"
+                    ? "bg-green-100 text-green-700"
+                    : miComercio.estado_pago === "Vencido"
+                    ? "bg-red-100 text-red-700"
+                    : "bg-amber-100 text-amber-700"
+                }`}
+              >
+                {miComercio.estado_pago || "Pendiente"}
+              </span>
             </div>
-            <span
-              className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                miComercio.estado_pago === "Pagado"
-                  ? "bg-green-100 text-green-700"
-                  : miComercio.estado_pago === "Vencido"
-                  ? "bg-red-100 text-red-700"
-                  : "bg-amber-100 text-amber-700"
-              }`}
+
+            <div className="bg-slate-50 rounded-lg p-4 mb-6 flex justify-between items-center border">
+              <div>
+                <p className="text-sm text-slate-600">
+                  {Number(miComercio.monto_adeudo) >= 10 ? "Saldo pendiente" : "Mensualidad / Renovación"}
+                </p>
+                <p className="text-2xl font-bold text-slate-900">
+                  ${montoVisual.toLocaleString("es-MX", { minimumFractionDigits: 2 })} MXN
+                </p>
+              </div>
+              <div className="text-right text-xs text-slate-500">
+                <p>Último pago:</p>
+                <p className="font-medium text-slate-700">{miComercio.ultimo_pago || "Sin registro"}</p>
+              </div>
+            </div>
+
+            {mensaje && (
+              <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm font-medium border border-red-200">
+                {mensaje}
+              </div>
+            )}
+
+            <button
+              onClick={pagarConStripe}
+              disabled={procesandoStripe}
+              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg transition disabled:bg-slate-400"
             >
-              {miComercio.estado_pago || "Pendiente"}
-            </span>
+              {procesandoStripe
+                ? "Redirigiendo a Stripe..."
+                : `Pagar $${montoVisual.toLocaleString("es-MX")} MXN con Stripe`}
+            </button>
+            <p className="text-xs text-center text-slate-400 mt-3">
+              Pagos procesados de forma segura con Stripe.
+            </p>
           </div>
 
-          <div className="bg-slate-50 rounded-lg p-4 mb-6 flex justify-between items-center border">
-            <div>
-              <p className="text-sm text-slate-600">Saldo pendiente</p>
-              <p className="text-2xl font-bold text-slate-900">
-                ${(Number(miComercio.monto_adeudo) || 0).toLocaleString("es-MX", { minimumFractionDigits: 2 })} MXN
-              </p>
-            </div>
-            <div className="text-right text-xs text-slate-500">
-              <p>Último pago:</p>
-              <p className="font-medium text-slate-700">{miComercio.ultimo_pago || "Sin registro"}</p>
-            </div>
-          </div>
-
-          {mensaje && (
-            <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm font-medium border border-red-200">
-              {mensaje}
+          {historial.length > 0 && (
+            <div className="bg-white rounded-xl shadow p-6">
+              <h3 className="text-lg font-bold text-slate-800 mb-3">Mis pagos realizados</h3>
+              <div className="divide-y text-sm">
+                {historial.map((h) => (
+                  <div key={h.id} className="py-2.5 flex justify-between items-center">
+                    <span className="text-slate-600">
+                      {new Date(h.fecha).toLocaleDateString("es-MX")}
+                    </span>
+                    <span className="font-mono font-bold text-green-700">
+                      ${Number(h.monto).toLocaleString("es-MX", { minimumFractionDigits: 2 })} MXN
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
-
-          <button
-            onClick={pagarConStripe}
-            disabled={procesandoStripe}
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg transition disabled:bg-slate-400"
-          >
-            {procesandoStripe ? "Redirigiendo a Stripe..." : "Pagar con Stripe"}
-          </button>
-          <p className="text-xs text-center text-slate-400 mt-3">
-            Pagos procesados de forma segura con Stripe.
-          </p>
-        </div>
+        </>
       )}
     </div>
   );
