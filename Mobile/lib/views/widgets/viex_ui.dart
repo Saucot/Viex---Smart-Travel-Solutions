@@ -175,7 +175,7 @@ class ViexBottomNav extends StatelessWidget {
             _item(context, Icons.calendar_month_outlined, 'Itinerarios', 2,
                 () => context.go('/itinerarios')),
             _item(context, Icons.account_circle_outlined, 'Perfil', 3,
-                () => showPendingFeature(context, 'Perfil')),
+                () => context.go('/perfil')),
           ],
         ),
       ),
