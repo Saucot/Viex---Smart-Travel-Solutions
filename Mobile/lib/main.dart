@@ -16,6 +16,7 @@ import 'views/widgets/mission_ui.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/itinerary_controller.dart';
 import 'controllers/itinerary_map_controller.dart';
+import 'controllers/profile_color_controller.dart';
 import 'services/itinerary_service.dart';
 import 'services/device_location_service.dart';
 import 'services/budget_optimizer_service.dart';
@@ -30,6 +31,7 @@ import 'views/home_view.dart';
 import 'views/itineraries_view.dart';
 import 'views/gps_view.dart';
 import 'views/map_view.dart';
+import 'views/profile_view.dart';
 import 'views/sign_in_view.dart';
 import 'views/sign_up_view.dart';
 import 'views/welcome_view.dart';
@@ -78,6 +80,7 @@ GoRouter buildViexRouter({
   DeviceLocationService? locationService,
   MissionController? missionController,
   CouponQrService? couponQrService,
+  ProfileColorController? profileColors,
 }) => GoRouter(
   refreshListenable: missionController,
   observers: [gpsRouteObserver, missionRouteObserver, couponQrRouteObserver],
@@ -155,6 +158,7 @@ GoRouter buildViexRouter({
         authController: authController,
       ),
     ),
+    _profileRoute(authController, profileColors ?? ProfileColorController()),
     GoRoute(
       path: '/presupuesto',
       builder: (_, _) => BudgetView(
@@ -178,6 +182,15 @@ GoRouter buildViexRouter({
       ),
     ),
   ],
+);
+
+GoRoute _profileRoute(
+  AuthController authController,
+  ProfileColorController colors,
+) => GoRoute(
+  path: '/perfil',
+  builder: (_, _) =>
+      ProfileView(authController: authController, colors: colors),
 );
 
 String? _missionRedirect(

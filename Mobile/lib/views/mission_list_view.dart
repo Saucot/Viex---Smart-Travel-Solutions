@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import '../controllers/mission_controller.dart';
 import '../models/tourist_mission.dart';
 import 'widgets/mission_ui.dart';
-import 'widgets/viex_ui.dart';
 
 /// Figma 127:8990. Catálogo local; no dibuja objetivos sin coordenadas aprobadas.
 class MissionListView extends StatelessWidget {
@@ -42,11 +41,7 @@ class MissionListView extends StatelessWidget {
                 context.push(path);
               }
             }),
-            _nav(
-              'profile',
-              'Perfil',
-              () => showPendingFeature(context, 'Perfil'),
-            ),
+            _nav('profile', 'Perfil', () => context.push('/perfil')),
           ],
         ),
       ),
