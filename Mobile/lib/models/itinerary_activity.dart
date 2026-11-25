@@ -10,6 +10,9 @@ class ItineraryActivity {
     this.address,
     this.latitude,
     this.longitude,
+    this.day = 1,
+    this.description,
+    this.category,
   });
 
   final String id;
@@ -21,6 +24,9 @@ class ItineraryActivity {
   final String? address;
   final double? latitude;
   final double? longitude;
+  final int day;
+  final String? description;
+  final String? category;
 
   bool get hasValidCoordinates =>
       latitude != null &&
@@ -64,6 +70,8 @@ class ItineraryActivity {
         }
 
         final cost = raw['costo_estimado'];
+        String? optionalText(Object? value) =>
+            value is String && value.trim().isNotEmpty ? value.trim() : null;
         result.add(
           ItineraryActivity(
             id: explicitId.isEmpty
@@ -79,6 +87,9 @@ class ItineraryActivity {
             address: text('direccion'),
             latitude: coordinate('latitud'),
             longitude: coordinate('longitud'),
+            day: dayNumber,
+            description: optionalText(raw['descripcion']),
+            category: optionalText(raw['categoria']),
           ),
         );
       }

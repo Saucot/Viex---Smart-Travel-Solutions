@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../controllers/mission_controller.dart';
 import '../models/tourist_mission.dart';
 import 'widgets/mission_ui.dart';
+import 'widgets/viex_ui.dart';
 
 /// Figma 127:9428. La ruta y el controlador autorizan el acceso al acertijo.
 class MissionRiddleView extends StatefulWidget {
@@ -36,7 +36,7 @@ class _MissionRiddleViewState extends State<MissionRiddleView> {
     if (result == MissionAnswerResult.completed ||
         result == MissionAnswerResult.alreadyCompleted) {
       if (controller.stage != MissionStage.completed) return;
-      context.go(missionCompletedPath(mission.id));
+      replaceMissionStage(context, missionCompletedPath(mission.id));
     } else {
       if (controller.stage != MissionStage.riddleUnlocked) return;
       setState(
@@ -61,7 +61,7 @@ class _MissionRiddleViewState extends State<MissionRiddleView> {
               child: Column(
                 children: [
                   MissionBack(
-                    onPressed: () => context.go('/misiones'),
+                    onPressed: () => returnFromMission(context),
                     white: true,
                   ),
                   const SizedBox(height: 102),
@@ -124,9 +124,9 @@ class _MissionRiddleViewState extends State<MissionRiddleView> {
                                   ),
                                   padding: const EdgeInsets.all(26),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFF0F6FF),
+                                    color: ViexPalette.ivory,
                                     border: Border.all(
-                                      color: const Color(0xFFD5E6FC),
+                                      color: ViexPalette.lightGrey,
                                     ),
                                     borderRadius: BorderRadius.circular(15),
                                   ),
@@ -164,14 +164,14 @@ class _MissionRiddleViewState extends State<MissionRiddleView> {
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(15),
                                       borderSide: const BorderSide(
-                                        color: missionCyan,
+                                        color: missionBlue,
                                         width: 2.5,
                                       ),
                                     ),
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(15),
                                       borderSide: const BorderSide(
-                                        color: missionCyan,
+                                        color: missionBlue,
                                         width: 2.5,
                                       ),
                                     ),
@@ -182,7 +182,9 @@ class _MissionRiddleViewState extends State<MissionRiddleView> {
                                   Text(
                                     _error!,
                                     key: const Key('mission-answer-error'),
-                                    style: const TextStyle(color: Colors.red),
+                                    style: const TextStyle(
+                                      color: ViexPalette.error,
+                                    ),
                                   ),
                                 ],
                                 const SizedBox(height: 24),

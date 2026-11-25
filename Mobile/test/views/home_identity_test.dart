@@ -12,7 +12,7 @@ import 'package:viex/views/welcome_view.dart';
 import '../fixtures/auth_fixture.dart';
 
 void main() {
-  const guestGreeting = 'Hola 👋';
+  const guestGreeting = '¡Hola!';
   const profileA = UserProfile(
     id: testProfileId,
     authId: testAuthId,

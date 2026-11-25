@@ -132,9 +132,18 @@ Future<({GoRouter router, MissionController controller})> openMissions(
 
 Future<void> select(WidgetTester tester, String id) async {
   final card = find.byKey(ValueKey('mission-$id'));
-  await tester.ensureVisible(card);
+  await tester.scrollUntilVisible(card.hitTestable(), 120);
+  await tester.pumpAndSettle();
   await tester.tap(card);
   await tester.pumpAndSettle();
+  if (find.text('Detalle de misión').evaluate().isNotEmpty) {
+    await tester.scrollUntilVisible(
+      find.text('Continuar misión').hitTestable(),
+      120,
+    );
+    await tester.pumpAndSettle();
+    await action(tester, 'Continuar misión');
+  }
 }
 
 Future<void> action(
@@ -269,7 +278,10 @@ void main() {
       await capture(tester, '05-completada-sintetica');
       await action(tester, 'Volver a misiones');
       expect(
-        find.textContaining('Misión completada en esta sesión.'),
+        find.descendant(
+          of: find.byKey(const ValueKey('mission-one')),
+          matching: find.text('Completada'),
+        ),
         findsOneWidget,
       );
       await select(tester, 'one');
@@ -457,9 +469,9 @@ void main() {
       );
       await select(tester, 'one');
       await action(tester, 'Verificar ubicación', settle: false);
-      await tester.ensureVisible(find.byTooltip('Volver a misiones'));
+      await tester.ensureVisible(find.byTooltip('Volver'));
       await tester.pump();
-      await tester.tap(find.byTooltip('Volver a misiones'));
+      await tester.tap(find.byTooltip('Volver'));
       service.pending!.complete(syntheticReading());
       await tester.idle();
       await tester.pumpAndSettle();
@@ -542,9 +554,9 @@ void main() {
       await select(tester, 'one');
       await action(tester, 'Verificar ubicación', settle: false);
       if (exit == 'volver') {
-        await tester.ensureVisible(find.byTooltip('Volver a misiones'));
+        await tester.ensureVisible(find.byTooltip('Volver'));
         await tester.pump();
-        await tester.tap(find.byTooltip('Volver a misiones'));
+        await tester.tap(find.byTooltip('Volver'));
       } else {
         h.router.push('/explorar');
       }
@@ -556,7 +568,11 @@ void main() {
       service.pending = null;
       service.result = syntheticReading();
       if (exit == 'volver') {
-        await select(tester, 'one');
+        expect(
+          h.router.routerDelegate.currentConfiguration.last.matchedLocation,
+          '/misiones',
+        );
+        await action(tester, 'Continuar');
       } else {
         h.router.pop();
         await tester.pumpAndSettle();
@@ -607,15 +623,16 @@ void main() {
     testWidgets(
       'finalización reentrante con $change no navega para una selección invalidada',
       (tester) async {
-        final service = FakeDeviceLocationService()
-          ..result = syntheticReading();
+        final service = FakeDeviceLocationService();
         final h = await openMissions(
           tester,
           service,
           catalog: [syntheticMission('one'), syntheticMission('two')],
         );
         await select(tester, 'one');
+        service.result = syntheticReading();
         await verify(tester);
+        expect(h.controller.stage, MissionStage.riddleUnlocked);
         await action(tester, 'Continuar al acertijo');
         var changed = false;
         h.controller.addListener(() {
@@ -682,6 +699,74 @@ void main() {
     expect(h.controller.selectedMission, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Atrás conserva el origen y el avance, e Inicio no ofrece continuar una misión completada',
+    (tester) async {
+      final service = FakeDeviceLocationService()..result = syntheticReading();
+      final h = await openMissions(
+        tester,
+        service,
+        catalog: [syntheticMission('one')],
+      );
+      await select(tester, 'one');
+      h.router.go('/inicio');
+      await tester.pumpAndSettle();
+      expect(find.text('Progreso de misiones'), findsOneWidget);
+      expect(find.text('Progreso del viaje'), findsNothing);
+
+      Future<void> resume() async {
+        final mission = find.text('Orientación de prueba one');
+        await tester.scrollUntilVisible(
+          mission.hitTestable(),
+          140,
+          scrollable: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(mission);
+        await tester.pumpAndSettle();
+      }
+
+      await resume();
+      expect(find.byType(MissionLocationView), findsOneWidget);
+      await verify(tester);
+      await action(tester, 'Continuar al acertijo');
+      expect(find.byType(MissionRiddleView), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Progreso de misiones'), findsOneWidget);
+      expect(h.controller.stage, MissionStage.riddleUnlocked);
+
+      await resume();
+      expect(find.byType(MissionRiddleView), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('mission-answer')), 'mapa');
+      await action(tester, 'Resolver Acertijo');
+      expect(find.byType(MissionCompletedView), findsOneWidget);
+      await tester.tap(find.byTooltip('Volver'));
+      await tester.pumpAndSettle();
+      expect(find.text('Progreso de misiones'), findsOneWidget);
+      expect(h.controller.stage, MissionStage.completed);
+      await tester.scrollUntilVisible(
+        find.text('Continuar actividades'),
+        100,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Orientación de prueba one'), findsNothing);
+      expect(
+        find.text('Elige un itinerario o una misión para retomar aquí.'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'pantallas de misiones conservan acciones con texto grande y altura reducida',

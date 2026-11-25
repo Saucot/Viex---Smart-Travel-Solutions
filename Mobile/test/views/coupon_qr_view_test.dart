@@ -335,21 +335,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  flowTest('Inicio abre la ruta de consulta con el Auth de la app', (
-    tester,
-  ) async {
-    authService.user = null;
-    await tester.binding.setSurfaceSize(const Size(430, 932));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MyApp(authService: authService, couponQrService: service),
-    );
-    final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
-    router.go('/inicio');
-    await tester.pumpAndSettle();
-    await tap(tester, find.byTooltip('Consultar cupón'));
-    await tester.pumpAndSettle();
-    expect(find.text('Inicia sesión para consultar un cupón.'), findsOneWidget);
-    expect(codes, isEmpty);
-  });
+  flowTest(
+    'Explorar abre la consulta con el Auth compartido y recupera su contexto',
+    (tester) async {
+      authService.user = null;
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MyApp(authService: authService, couponQrService: service),
+      );
+      final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
+      router.go('/explorar');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Abrir cámara'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Inicia sesión para consultar un cupón.'),
+        findsOneWidget,
+      );
+      expect(codes, isEmpty);
+      await tap(tester, find.byTooltip('Volver'));
+      expect(find.text('Escanear cupón'), findsOneWidget);
+    },
+  );
 }

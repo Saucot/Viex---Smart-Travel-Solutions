@@ -1,203 +1,295 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../controllers/auth_controller.dart';
 import 'widgets/demo_experience.dart';
+import 'widgets/natural_experiences.dart';
+import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
 
-/// Figma 39:57. Búsqueda y categorías sobre datos locales de demostración.
-class ExploreView extends StatefulWidget {
-  const ExploreView({super.key});
+/// Conserva la búsqueda mientras se navega entre pestañas de la misma sesión.
+class ExploreSearchState {
+  int? _sessionRevision;
+  String _query = '';
+  String? _category;
 
+  void _resetFor(int revision) {
+    if (_sessionRevision == revision) return;
+    _sessionRevision = revision;
+    _query = '';
+    _category = null;
+  }
+}
+
+class ExploreView extends StatefulWidget {
+  const ExploreView({
+    super.key,
+    required this.authController,
+    required this.search,
+  });
+  final AuthController authController;
+  final ExploreSearchState search;
   @override
   State<ExploreView> createState() => _ExploreViewState();
 }
 
 class _ExploreViewState extends State<ExploreView> {
-  final _search = TextEditingController();
-  String? _category;
+  late final TextEditingController _search;
+  ExploreSearchState get _state => widget.search;
+  AuthController get _auth => widget.authController;
+  bool get _demo =>
+      _auth.status == AuthStatus.unauthenticated && !_auth.isLoading;
+
+  @override
+  void initState() {
+    super.initState();
+    _state._resetFor(_auth.sessionRevision);
+    _search = TextEditingController(text: _state._query);
+    _auth.addListener(_updateSession);
+  }
+
+  void _updateSession() {
+    if (_state._sessionRevision == _auth.sessionRevision) return;
+    setState(() {
+      _state._resetFor(_auth.sessionRevision);
+      _search.clear();
+    });
+  }
 
   @override
   void dispose() {
+    _auth.removeListener(_updateSession);
     _search.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final query = _search.text.trim().toLowerCase();
-    final matches = demoExperiences.where((experience) {
-      final textMatch = experience.title.toLowerCase().contains(query) ||
-          experience.description.toLowerCase().contains(query);
-      return textMatch && (_category == null || experience.category == _category);
-    }).toList();
-
-    return Scaffold(
-      backgroundColor: Colors.white,
-      bottomNavigationBar: const ViexBottomNav(active: 1),
-      body: SafeArea(
-        child: Column(
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Text('VIEX',
-                  style: TextStyle(fontSize: 37, fontWeight: FontWeight.w900,
-                    letterSpacing: 4, color: Color(0xFF005BAF))),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _search,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: 'Buscar experiencias',
-                        hintStyle: const TextStyle(color: Color(0xFFB4B4B4)),
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  ElevatedButton(
-                    onPressed: () => _showFilters(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: ViexPalette.blue,
-                      foregroundColor: Colors.white,
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const Text('Filtros'),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(
-              height: 52,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                children: [
-                  for (final category in const ['Aventura', 'Culinario', 'Cultura', 'Naturaleza'])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(category),
-                        selected: _category == category,
-                        onSelected: (selected) => setState(() {
-                          _category = selected ? category : null;
-                        }),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: matches.isEmpty
-                  ? const Center(child: Text('No hay experiencias de demostración para este filtro.'))
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 18),
-                      itemCount: matches.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) => _ExploreCard(experience: matches[index]),
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showFilters(BuildContext context) {
-    showModalBottomSheet<void>(
+  Future<void> _filters() async {
+    final revision = _auth.sessionRevision;
+    final selected = await showModalBottomSheet<({String? category})>(
       context: context,
-      builder: (bottomContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Filtrar por categoría',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              for (final category in const ['Todas', 'Aventura', 'Culinario', 'Cultura', 'Naturaleza'])
-                ListTile(
-                  title: Text(category),
-                  onTap: () {
-                    setState(() => _category = category == 'Todas' ? null : category);
-                    Navigator.of(bottomContext).pop();
-                  },
+      useSafeArea: true,
+      builder: (sheet) => ListenableBuilder(
+        listenable: _auth,
+        builder: (_, _) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Filtrar catálogo de demostración',
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-            ],
+                const SizedBox(height: 12),
+                if (!_demo || _auth.sessionRevision != revision)
+                  const Text(
+                    'La búsqueda de demostración ya no está disponible en esta sesión.',
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final category in <String?>{
+                        null,
+                        ...demoExperiences.map((item) => item.category),
+                      })
+                        ChoiceChip(
+                          label: Text(category ?? 'Todas'),
+                          selected: _state._category == category,
+                          onSelected: (_) =>
+                              Navigator.of(sheet).pop((category: category)),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
+    if (!mounted ||
+        selected == null ||
+        !_demo ||
+        _auth.sessionRevision != revision) {
+      return;
+    }
+    setState(() => _state._category = selected.category);
   }
-}
 
-class _ExploreCard extends StatelessWidget {
-  const _ExploreCard({required this.experience});
-  final DemoExperience experience;
+  void _clearSearch() {
+    _search.clear();
+    _state._query = '';
+  }
 
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFDFDFDF),
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => context.go('/experiencia/${experience.id}'),
-        child: SizedBox(
-          height: 168,
-          child: Row(
-            children: [
-              SizedBox(
-                width: 145,
-                child: Column(
+  Widget build(BuildContext context) => NaturalScaffold(
+    title: 'Explorar',
+    active: 1,
+    auth: widget.authController,
+    body: ListenableBuilder(
+      listenable: widget.authController,
+      builder: (context, _) {
+        final demo = _demo;
+        final query = _search.text
+            .trim()
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .toLowerCase();
+        final matches = demoExperiences
+            .where(
+              (item) =>
+                  (_state._category == null ||
+                      item.category == _state._category) &&
+                  '${item.title} ${item.description}'.toLowerCase().contains(
+                    query,
+                  ),
+            )
+            .toList();
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          children: [
+            TextField(
+              controller: _search,
+              enabled: demo,
+              onChanged: (text) => setState(() => _state._query = text),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Buscar lugares, experiencias…',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: ViexExperienceImage(
-                        asset: experience.imageAsset, height: 127),
+                    if (_search.text.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Limpiar búsqueda',
+                        onPressed: demo ? () => setState(_clearSearch) : null,
+                        icon: const Icon(Icons.close),
+                      ),
+                    IconButton(
+                      tooltip: 'Filtros',
+                      onPressed: demo ? _filters : null,
+                      icon: const Icon(Icons.filter_list),
                     ),
-                    Expanded(child: Center(
-                      child: Text(experience.priceLabel,
-                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-                    )),
                   ],
                 ),
               ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(experience.title, maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 6),
-                      Expanded(child: Text(experience.description,
-                        maxLines: 3, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 15, height: 1.3))),
-                      const Row(
-                        children: [
-                          Text('★★★★★', style: TextStyle(color: Colors.orange, fontSize: 19)),
-                          Spacer(),
-                          Text('5.0', style: TextStyle(fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ],
+            ),
+            if (!demo)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                child: Text(
+                  _auth.isLoading ? 'Comprobando sesión…' : 'La búsqueda y los filtros estarán disponibles con el catálogo.',
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: ViexPalette.muted),
+                ),
+              ),
+            if (demo && _state._category != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: InputChip(
+                  label: Text(_state._category!),
+                  onDeleted: () => setState(() => _state._category = null),
+                ),
+              ),
+            const SizedBox(height: 14),
+            NaturalCard(
+              color: ViexPalette.sky,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Escanear cupón',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 6),
+                        const Text('Consulta la vigencia de un cupón VIEX.'),
+                        const SizedBox(height: 8),
+                        FilledButton(
+                          onPressed: () => context.push('/cupones/consultar'),
+                          child: const Text('Abrir cámara'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const ExcludeSemantics(
+                    child: Icon(
+                      Icons.qr_code_scanner,
+                      size: 56,
+                      color: ViexPalette.blueDeep,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            NaturalMapCard(
+              title: 'Mapa general',
+              actionLabel: 'Expandir mapa',
+              tooltip: 'Abrir mapa Mapbox',
+              onOpen: () => context.push('/mapa?vista=general'),
+            ),
+            const SizedBox(height: 24),
+            const NaturalSection(
+              title: 'Lugares turísticos',
+              child: NaturalCard(
+                child: Text('El catálogo de lugares aún no está disponible.'),
+              ),
+            ),
+            const NaturalSection(
+              title: 'Lugares cercanos',
+              child: NaturalCard(
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.near_me_outlined),
+                  title: Text('Sin ubicaciones verificadas'),
+                  subtitle: Text(
+                    'Las distancias estarán disponibles con un catálogo de lugares georreferenciados.',
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+            ),
+            NaturalSection(
+              title: 'Experiencias',
+              child: !demo
+                  ? const NaturalCard(
+                      child: Text(
+                        'El catálogo de experiencias aún no está disponible.',
+                      ),
+                    )
+                  : matches.isEmpty
+                  ? NaturalCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('No hay experiencias que coincidan.'),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _clearSearch();
+                              _state._category = null;
+                            }),
+                            child: const Text('Restaurar catálogo'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Catálogo de demostración'),
+                        const SizedBox(height: 8),
+                        ExperienceStrip(experiences: matches, wide: true),
+                      ],
+                    ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

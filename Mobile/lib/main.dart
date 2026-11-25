@@ -10,6 +10,7 @@ import 'models/tourist_mission.dart';
 import 'services/gps_mission_location_verifier.dart';
 import 'views/mission_list_view.dart';
 import 'views/mission_location_view.dart';
+import 'views/mission_natural_views.dart';
 import 'views/mission_riddle_view.dart';
 import 'views/mission_completed_view.dart';
 import 'views/widgets/mission_ui.dart';
@@ -28,6 +29,7 @@ import 'views/coupon_qr_view.dart';
 import 'views/experience_detail_view.dart';
 import 'views/explore_view.dart';
 import 'views/home_view.dart';
+import 'views/itinerary_draft_view.dart';
 import 'views/itineraries_view.dart';
 import 'views/gps_view.dart';
 import 'views/map_view.dart';
@@ -35,6 +37,7 @@ import 'views/profile_view.dart';
 import 'views/sign_in_view.dart';
 import 'views/sign_up_view.dart';
 import 'views/welcome_view.dart';
+import 'views/widgets/natural_ui.dart';
 
 const _mapboxAccessToken = String.fromEnvironment('ACCESS_TOKEN');
 
@@ -87,26 +90,36 @@ GoRouter buildViexRouter({
   initialLocation: '/bienvenida',
   routes: [
     GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
-    GoRoute(path: '/registro', builder: (_, _) => const SignUpView()),
+    GoRoute(
+      path: '/registro',
+      builder: (_, _) => SignUpView(auth: authController),
+    ),
     GoRoute(
       path: '/iniciar-sesion',
       builder: (_, _) => SignInView(controller: authController),
     ),
     GoRoute(
       path: '/inicio',
-      builder: (_, _) => HomeView(authController: authController),
+      builder: (_, _) => HomeView(
+        authController: authController,
+        itineraries: itineraryController,
+        missions: missionController,
+      ),
     ),
     GoRoute(
       path: '/cupones/consultar',
       builder: (context, _) => couponQrService == null
           ? Scaffold(
               appBar: AppBar(title: const Text('Consultar cupón')),
-              body: const Center(child: Text('La consulta no está disponible.')),
+              body: const Center(
+                child: Text('La consulta no está disponible.'),
+              ),
             )
           : CouponQrView(
               authController: authController,
               couponService: couponQrService,
-              onExit: () => context.go('/inicio'),
+              onExit: () =>
+                  context.canPop() ? context.pop() : context.go('/explorar'),
             ),
     ),
     GoRoute(
@@ -116,7 +129,33 @@ GoRouter buildViexRouter({
     GoRoute(
       path: '/misiones',
       redirect: (_, _) => missionController == null ? '/inicio' : null,
-      builder: (_, _) => MissionListView(controller: missionController!),
+      builder: (_, _) =>
+          MissionListView(controller: missionController!, auth: authController),
+    ),
+    GoRoute(
+      path: '/misiones/progreso',
+      builder: (_, _) => MissionProgressView(controller: missionController),
+    ),
+    GoRoute(
+      path: '/misiones/acertijo-del-dia',
+      builder: (_, _) => ListenableBuilder(
+        listenable: authController,
+        builder: (_, _) => DailyRiddleView(
+          key: ValueKey((authController.status, authController.user?.id)),
+          isDemo:
+              authController.status == AuthStatus.unauthenticated &&
+              !authController.isLoading,
+        ),
+      ),
+    ),
+    GoRoute(
+      path: '/misiones/:missionId/detalle',
+      redirect: (_, state) =>
+          missionController?.selectedMission?.id ==
+              state.pathParameters['missionId']
+          ? null
+          : '/misiones',
+      builder: (_, _) => MissionDetailView(controller: missionController!),
     ),
     GoRoute(
       path: '/misiones/:missionId/ubicacion',
@@ -150,12 +189,25 @@ GoRouter buildViexRouter({
         controller: missionController!,
       ),
     ),
-    GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
+    _exploreRoute(authController),
     GoRoute(
       path: '/itinerarios',
       builder: (_, _) => ItinerariesView(
         controller: itineraryController,
         authController: authController,
+        budgetController: budgetController,
+      ),
+    ),
+    GoRoute(
+      path: '/itinerarios/crear',
+      builder: (_, _) => ListenableBuilder(
+        listenable: authController,
+        builder: (_, _) => ItineraryDraftView(
+          key: ValueKey((authController.status, authController.user?.id)),
+          isDemo:
+              authController.status == AuthStatus.unauthenticated &&
+              !authController.isLoading,
+        ),
       ),
     ),
     _profileRoute(authController, profileColors ?? ProfileColorController()),
@@ -168,29 +220,46 @@ GoRouter buildViexRouter({
     ),
     GoRoute(
       path: '/experiencia/:id',
-      builder: (_, state) =>
-          ExperienceDetailView(experienceId: state.pathParameters['id']!),
+      builder: (_, state) => ExperienceDetailView(
+        experienceId: state.pathParameters['id']!,
+        auth: authController,
+      ),
     ),
     GoRoute(
       path: '/mapa',
-      builder: (_, _) => Scaffold(
-        appBar: AppBar(title: const Text('Mapa VIEX')),
-        body: MapView(
-          controller: mapController,
-          mapCanvasBuilder: mapCanvasBuilder,
-        ),
-      ),
+      builder: (_, state) {
+        final general = state.uri.queryParameters['vista'] == 'general';
+        return Scaffold(
+          appBar: AppBar(title: Text(general ? 'Mapa general' : 'Mapa VIEX')),
+          body: MapView(
+            controller: general ? null : mapController,
+            mapCanvasBuilder: mapCanvasBuilder,
+            general: general,
+          ),
+        );
+      },
     ),
   ],
 );
+
+GoRoute _exploreRoute(AuthController auth) {
+  final search = ExploreSearchState();
+  return GoRoute(
+    path: '/explorar',
+    builder: (_, _) => ExploreView(authController: auth, search: search),
+  );
+}
 
 GoRoute _profileRoute(
   AuthController authController,
   ProfileColorController colors,
 ) => GoRoute(
   path: '/perfil',
-  builder: (_, _) =>
-      ProfileView(authController: authController, colors: colors),
+  builder: (_, state) => ProfileView(
+    authController: authController,
+    colors: colors,
+    openColors: state.uri.queryParameters['color'] == '1',
+  ),
 );
 
 String? _missionRedirect(
@@ -308,15 +377,7 @@ class _MyAppState extends State<MyApp> {
       title: 'VIEX',
       debugShowCheckedModeBanner: false,
       routerConfig: _router,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0176A9)),
-        scaffoldBackgroundColor: Colors.white,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-        ),
-      ),
+      theme: naturalTheme(),
     );
   }
 }

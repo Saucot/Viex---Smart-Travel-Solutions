@@ -1,232 +1,261 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../controllers/auth_controller.dart';
 import '../controllers/mission_controller.dart';
 import '../models/tourist_mission.dart';
 import 'widgets/mission_ui.dart';
+import 'widgets/natural_ui.dart';
+import 'widgets/viex_ui.dart';
 
-/// Figma 127:8990. Catálogo local; no dibuja objetivos sin coordenadas aprobadas.
 class MissionListView extends StatelessWidget {
-  const MissionListView({super.key, required this.controller});
+  const MissionListView({
+    super.key,
+    required this.controller,
+    required this.auth,
+  });
   final MissionController controller;
-  void _open(BuildContext context, String id) {
-    if (!missionViewIsActive(context) || !controller.selectMission(id)) return;
-    // selectMission notifica síncronamente: la vista o la selección pueden cambiar.
-    if (!missionViewIsActive(context)) return;
-    final path = missionNextPath(controller, expectedMissionId: id);
-    if (path != null) context.push(path);
+  final AuthController auth;
+
+  void _open(BuildContext context, TouristMission mission) {
+    if (!missionViewIsActive(context) ||
+        !controller.selectMission(mission.id)) {
+      return;
+    }
+    if (!missionViewIsActive(context) ||
+        controller.selectedMission?.id != mission.id) {
+      return;
+    }
+    context.push('/misiones/${mission.id}/detalle');
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFFEAF5FC),
-    bottomNavigationBar: SafeArea(
-      top: false,
-      child: Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
+  Widget build(BuildContext context) => NaturalScaffold(
+    title: 'Misiones y retos',
+    active: 3,
+    auth: auth,
+    headerAction: _progressAction(context),
+    body: ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final mission = controller.selectedMission;
+        final stage = controller.stage;
+        final active = mission != null && stage != MissionStage.completed;
+        final hasLocation = mission?.locationRequirement != null;
+        final route = missionNextPath(controller);
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           children: [
-            _nav('map', 'Mapa', () => context.push('/mapa')),
-            _nav('help', 'Acertijos', () {
-              if (!missionViewIsActive(context)) return;
-              final path = missionNextPath(controller);
-              if (path == null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Selecciona una misión primero.'),
-                  ),
-                );
-              } else {
-                context.push(path);
-              }
-            }),
-            _nav('profile', 'Perfil', () => context.push('/perfil')),
-          ],
-        ),
-      ),
-    ),
-    body: SafeArea(
-      child: Column(
-        children: [
-          Container(
-            height: 80,
-            color: missionBlue,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                missionAsset('compass', 27),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'VIEX',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 30,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => context.go('/inicio'),
-                  child: const Text(
-                    'Inicio',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (_, _) => SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+            NaturalSection(
+              title: 'Misiones activas',
+              child: NaturalCard(
+                color: ViexPalette.sand,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Misiones Disponibles',
-                      style: TextStyle(
-                        fontSize: 23,
-                        color: missionMuted,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Text(
+                      active ? mission.title : 'Tu siguiente reto',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    const SizedBox(height: 18),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDDF2FC).withValues(alpha: 0.6),
-                        border: Border.all(
-                          color: const Color(0xFFB9DEF5),
-                          width: 2.5,
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(18),
-                        child: Stack(
-                          children: [
-                            const Positioned.fill(child: _MissionDots()),
-                            Padding(
-                              padding: const EdgeInsets.all(18),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const Text(
-                                    'Misiones de demostración',
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w700,
-                                      color: missionBlue,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  const Text(
-                                    'Los objetivos pendientes no se representan con marcadores.',
-                                    style: TextStyle(color: missionMuted),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: () => context.push('/mapa'),
-                                    icon: missionAsset('map', 26),
-                                    label: const Text('Abrir Mapa VIEX'),
-                                  ),
-                                  for (final mission
-                                      in controller.missions) ...[
-                                    const SizedBox(height: 12),
-                                    Card(
-                                      color: Colors.white,
-                                      elevation: 0,
-                                      child: ListTile(
-                                        key: ValueKey('mission-${mission.id}'),
-                                        contentPadding: const EdgeInsets.all(
-                                          16,
-                                        ),
-                                        title: Text(
-                                          mission.title,
-                                          style: const TextStyle(
-                                            color: missionInk,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        subtitle: Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 8,
-                                          ),
-                                          child: Text(
-                                            [
-                                              if (mission.isDemo)
-                                                'Demostración · progreso local',
-                                              mission.description,
-                                              if (mission.locationRequirement ==
-                                                  null)
-                                                'Ubicación geográfica sin configurar.',
-                                              if (controller.progress[mission
-                                                      .id] ==
-                                                  MissionStage.completed)
-                                                'Misión completada en esta sesión.',
-                                            ].join('\n'),
-                                          ),
-                                        ),
-                                        trailing: const Icon(
-                                          Icons.chevron_right,
-                                          color: missionBlue,
-                                        ),
-                                        onTap: () => _open(context, mission.id),
-                                      ),
-                                    ),
-                                  ],
-                                  if (controller.missions.isEmpty)
-                                    const Text('No hay misiones disponibles.'),
-                                ],
-                              ),
-                            ),
-                          ],
+                    const SizedBox(height: 8),
+                    Text(
+                      active
+                          ? stage == MissionStage.riddleUnlocked
+                                ? 'Acertijo desbloqueado'
+                                : hasLocation
+                                ? 'Verificación de ubicación pendiente'
+                                : 'Ubicación sin configurar'
+                          : 'Elige una misión del catálogo para comenzar.',
+                    ),
+                    if (active && route != null) ...[
+                      const SizedBox(height: 10),
+                      Semantics(
+                        label: 'Etapas de la misión local',
+                        child: LinearProgressIndicator(
+                          value: stage == MissionStage.riddleUnlocked ? .5 : 0,
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: FilledButton(
+                          onPressed: hasLocation
+                              ? () => context.push(route)
+                              : () => _open(context, mission),
+                          child: Text(
+                            hasLocation ? 'Continuar' : 'Ver detalle',
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-    ),
-  );
-  Widget _nav(String asset, String label, VoidCallback action) => Expanded(
-    child: TextButton(
-      onPressed: action,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          missionAsset(asset, 26),
-          const SizedBox(height: 9),
-          Text(
-            label,
-            style: const TextStyle(
-              color: missionMuted,
-              fontWeight: FontWeight.w700,
+            NaturalCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.my_location,
+                    color: ViexPalette.blue,
+                    size: 33,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Verificación de ubicación',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          !active
+                              ? 'Selecciona una misión para comprobar tu llegada.'
+                              : !hasLocation
+                              ? 'Esta misión aún no tiene ubicación configurada.'
+                              : stage == MissionStage.riddleUnlocked
+                              ? 'Verificación completada para esta misión.'
+                              : 'La ubicación se solicita al verificar esta misión.',
+                        ),
+                        if (active &&
+                            hasLocation &&
+                            stage == MissionStage.awaitingLocation &&
+                            route != null)
+                          TextButton(
+                            onPressed: () => context.push(route),
+                            child: const Text('Verificar ubicación'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+            const SizedBox(height: 24),
+            NaturalSection(
+              title: 'Catálogo de misiones',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (controller.missions.any((item) => item.isDemo))
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 10),
+                      child: Text('Misiones de demostración · progreso local'),
+                    ),
+                  if (controller.missions.isEmpty)
+                    const NaturalCard(
+                      child: Text('No hay misiones disponibles.'),
+                    ),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.maxWidth >= 300 ? 2 : 1;
+                      final width =
+                          (constraints.maxWidth - (columns - 1) * 10) / columns;
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final item in controller.missions)
+                            SizedBox(
+                              width: width,
+                              child: Card(
+                                margin: EdgeInsets.zero,
+                                child: InkWell(
+                                  key: ValueKey('mission-${item.id}'),
+                                  borderRadius: BorderRadius.circular(18),
+                                  onTap: () => _open(context, item),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        switch (controller.progress[item.id]) {
+                                          MissionStage.completed => const Icon(
+                                            Icons.check_circle_outline,
+                                            color: ViexPalette.success,
+                                          ),
+                                          MissionStage.riddleUnlocked =>
+                                            const Icon(
+                                              Icons.lock_open_outlined,
+                                              color: ViexPalette.blueDeep,
+                                            ),
+                                          _ => const Icon(
+                                            Icons.lock_outline,
+                                            color: ViexPalette.muted,
+                                          ),
+                                        },
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          item.title,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          missionStatusLabel(
+                                            controller.progress[item.id],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Card(
+              margin: EdgeInsets.zero,
+              color: ViexPalette.terracotta,
+              child: ListTile(
+                textColor: Colors.white,
+                iconColor: Colors.white,
+                leading: const Icon(Icons.question_mark),
+                title: const Text('Acertijo del día'),
+                subtitle: const Text('Reto cultural'),
+                trailing: const Icon(Icons.arrow_outward),
+                onTap: () => context.push('/misiones/acertijo-del-dia'),
+              ),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/misiones/progreso'),
+              icon: const Icon(Icons.emoji_events_outlined),
+              label: const Text('Progreso detallado'),
+            ),
+          ],
+        );
+      },
     ),
   );
-}
 
-class _MissionDots extends StatelessWidget {
-  const _MissionDots();
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (_, s) => Stack(
-      children: [
-        for (var x = 3.0; x < s.maxWidth; x += 29)
-          for (var y = 5.0; y < s.maxHeight; y += 29)
-            Positioned(left: x, top: y, child: missionAsset('dot', 2)),
-      ],
-    ),
-  );
+  Widget _progressAction(BuildContext context) {
+    const tooltip = 'Puntos aún no disponibles. Abrir progreso de misiones';
+    const icon = Icon(Icons.emoji_events_outlined, color: ViexPalette.medal);
+    void openProgress() => context.push('/misiones/progreso');
+
+    final narrow = MediaQuery.sizeOf(context).width < 360;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 17;
+    if (narrow || largeText) {
+      return IconButton(tooltip: tooltip, icon: icon, onPressed: openProgress);
+    }
+    return Tooltip(
+      message: tooltip,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(backgroundColor: ViexPalette.ivory),
+        icon: icon,
+        label: const Text('Puntos —'),
+        onPressed: openProgress,
+      ),
+    );
+  }
 }

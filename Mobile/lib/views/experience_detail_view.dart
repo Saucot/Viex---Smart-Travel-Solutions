@@ -1,135 +1,76 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../controllers/auth_controller.dart';
 import 'widgets/demo_experience.dart';
+import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
 
-/// Figma 39:6 representa Hiking. Otros ítems usan una ficha genérica de demo.
 class ExperienceDetailView extends StatelessWidget {
-  const ExperienceDetailView({super.key, required this.experienceId});
+  const ExperienceDetailView({
+    super.key,
+    required this.experienceId,
+    required this.auth,
+  });
   final String experienceId;
+  final AuthController auth;
 
   @override
-  Widget build(BuildContext context) {
-    final experience = demoExperienceById(experienceId);
-    if (experience == null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: Text('Experiencia no encontrada')),
-      );
-    }
-    final isHiking = experience.id == 'hiking';
-    return Scaffold(
-      backgroundColor: Colors.white,
-      bottomNavigationBar: const ViexBottomNav(active: 1),
-      body: Stack(
-        children: [
-          SingleChildScrollView(
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 305,
-                  child: ViexExperienceImage(
-                    asset: experience.imageAsset, height: 305,
-                  ),
-                ),
-                Transform.translate(
-                  offset: const Offset(0, -32),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Center(
-                          child: Text(experience.title, textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            const Text('★★★★★',
-                              style: TextStyle(color: Colors.orange, fontSize: 23)),
-                            const SizedBox(width: 8),
-                            const Text('5.0', style: TextStyle(fontWeight: FontWeight.bold)),
-                            const Spacer(),
-                            Text(experience.priceLabel,
-                              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
-                          ],
-                        ),
-                        const SizedBox(height: 19),
-                        ViexPillButton(
-                          label: 'Reservar Ahora',
-                          onPressed: () => showPendingFeature(context, 'Reservas'),
-                        ),
-                        const SizedBox(height: 19),
-                        const Text('Qué incluye',
-                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 23)),
-                        const SizedBox(height: 6),
-                        Text(isHiking
-                            ? 'Guía turístico para el momento del ascenso, hidratación, desayuno y atención médica en caso de ser necesario.'
-                            : 'Información de servicios incluidos pendiente de integración.',
-                          style: const TextStyle(fontSize: 14)),
-                        const SizedBox(height: 18),
-                        const Text('Itinerario',
-                          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 23)),
-                        const SizedBox(height: 7),
-                        if (isHiking) ...[
-                          const _ScheduleLine(icon: Icons.hiking,
-                            text: 'Se inicia ascenso 4 am para esperar el amanecer...'),
-                          const SizedBox(height: 10),
-                          const _ScheduleLine(icon: Icons.terrain,
-                            text: 'Se observa y toman fotografías desde la punta y se inicia el descenso 8 am'),
-                        ] else
-                          const Text('Itinerario detallado pendiente de integración.'),
-                        const SizedBox(height: 16),
-                        const Text('Reseñas',
-                          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 23)),
-                        const Text('Las reseñas reales todavía no están conectadas.',
-                          style: TextStyle(color: ViexPalette.muted)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: CircleAvatar(
-                backgroundColor: Colors.white,
-                child: IconButton(
-                  tooltip: 'Volver',
-                  onPressed: () => context.go('/explorar'),
-                  icon: const Icon(Icons.arrow_back, color: Colors.black),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Experiencia'),
+      leading: IconButton(
+        tooltip: 'Volver',
+        icon: const Icon(Icons.arrow_back),
+        onPressed: () =>
+            context.canPop() ? context.pop() : context.go('/explorar'),
+      ),
+    ),
+    body: SafeArea(
+      child: ListenableBuilder(
+        listenable: auth,
+        builder: (context, _) {
+          final item = demoExperienceById(experienceId);
+          final demo =
+              !auth.isLoading && auth.status == AuthStatus.unauthenticated;
+          if (!demo || item == null) {
+            return const Center(child: Text('Experiencia no disponible.'));
+          }
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: ViexExperienceImage(asset: item.imageAsset, height: 218),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                item.title,
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              const SizedBox(height: 8),
+              Text('${item.category} · Demostración'),
+              const SizedBox(height: 16),
+              NaturalCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item.description),
+                    const SizedBox(height: 8),
+                    Text('Precio ilustrativo: ${item.priceLabel}'),
+                  ],
                 ),
               ),
-            ),
-          ),
-        ],
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () => context.push('/itinerarios/crear'),
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('Planificar un viaje'),
+              ),
+            ],
+          );
+        },
       ),
-    );
-  }
-}
-
-class _ScheduleLine extends StatelessWidget {
-  const _ScheduleLine({required this.icon, required this.text});
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 27, color: ViexPalette.muted),
-        const SizedBox(width: 10),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
-      ],
-    );
-  }
+    ),
+  );
 }

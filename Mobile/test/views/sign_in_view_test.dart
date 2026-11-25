@@ -96,8 +96,8 @@ void main() {
     expect(router.routeInformationProvider.value.uri.path, '/iniciar-sesion');
     expect(
       tester
-          .widget<TextButton>(
-            find.widgetWithText(TextButton, 'Iniciando sesión…'),
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Iniciando sesión…'),
           )
           .onPressed,
       isNull,

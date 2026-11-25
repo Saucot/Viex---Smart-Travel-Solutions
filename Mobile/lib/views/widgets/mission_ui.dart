@@ -3,16 +3,37 @@ import 'package:go_router/go_router.dart';
 
 import '../../controllers/mission_controller.dart';
 import '../../models/tourist_mission.dart';
+import 'viex_ui.dart';
 
-const missionBlue = Color(0xFF005BD1);
-const missionCyan = Color(0xFF00B0FC);
-const missionOrange = Color(0xFFFF9651);
-const missionInk = Color(0xFF222936);
-const missionMuted = Color(0xFF515B6A);
+const missionBlue = ViexPalette.blue;
+const missionInk = ViexPalette.ink;
+const missionMuted = ViexPalette.muted;
+String missionStatusLabel(MissionStage? stage) => switch (stage) {
+  MissionStage.completed => 'Completada',
+  MissionStage.riddleUnlocked => 'Acertijo disponible',
+  MissionStage.awaitingLocation || null => 'Ubicación pendiente',
+};
 final missionRouteObserver = RouteObserver<ModalRoute<dynamic>>();
 String missionLocationPath(String id) => '/misiones/$id/ubicacion';
 String missionRiddlePath(String id) => '/misiones/$id/acertijo';
 String missionCompletedPath(String id) => '/misiones/$id/completada';
+
+void returnFromMission(BuildContext context) {
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go('/misiones');
+  }
+}
+
+/// Sustituye la etapa actual y conserva la sección desde la que se abrió.
+void replaceMissionStage(BuildContext context, String path) {
+  if (context.canPop()) {
+    context.pushReplacement(path);
+  } else {
+    context.go(path);
+  }
+}
 
 /// ModalRoute se actualiza al reconstruir el Navigator. El delegado del router
 /// permite detectar también una navegación solicitada dentro de un listener.
@@ -69,7 +90,7 @@ class MissionAction extends StatelessWidget {
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 70),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-        backgroundColor: white ? Colors.white : missionOrange,
+        backgroundColor: white ? Colors.white : missionBlue,
         foregroundColor: white ? missionBlue : Colors.white,
         disabledBackgroundColor: const Color(0xFFE5E7EB),
         disabledForegroundColor: missionMuted,
@@ -107,7 +128,7 @@ class MissionGradient extends StatelessWidget {
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [missionCyan, missionBlue],
+        colors: [missionBlue, ViexPalette.blueDeep],
       ),
     ),
     child: LayoutBuilder(
@@ -156,7 +177,7 @@ class MissionBack extends StatelessWidget {
   Widget build(BuildContext context) => Align(
     alignment: Alignment.centerLeft,
     child: IconButton(
-      tooltip: 'Volver a misiones',
+      tooltip: 'Volver',
       onPressed: onPressed,
       color: white ? Colors.white : missionBlue,
       icon: const Icon(Icons.arrow_back),

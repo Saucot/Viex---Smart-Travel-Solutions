@@ -82,6 +82,11 @@ Future<void> _choose(WidgetTester tester, String label) async {
   await _tap(tester, find.byTooltip(label));
 }
 
+Future<void> _openProfile(WidgetTester tester) async {
+  await _tap(tester, find.byTooltip('Abrir menú de cuenta'));
+  await _tap(tester, find.text('Información de cuenta'));
+}
+
 bool? _isSelected(WidgetTester tester, String label) => tester
     .widget<IconButton>(
       find.byWidgetPredicate(
@@ -139,7 +144,7 @@ void main() {
     _expectColor(tester, _mint);
   });
 
-  testWidgets('el cuarto icono abre Perfil con la sesión compartida', (
+  testWidgets('el menú de cuenta abre Perfil con la sesión compartida', (
     tester,
   ) async {
     final rig = MapTestRig();
@@ -148,9 +153,8 @@ void main() {
     await _mount(tester, rig, location: '/inicio');
 
     expect(find.text('Hola, Álex de la Peña'), findsOneWidget);
-    expect(_isSelected(tester, 'Perfil'), false);
-    await _tap(tester, find.byTooltip('Perfil'));
-    expect(_isSelected(tester, 'Perfil'), true);
+    await _openProfile(tester);
+    expect(find.byType(NavigationBar), findsNothing);
     expect(
       tester.widget<ProfileView>(find.byType(ProfileView)).authController,
       same(rig.auth),
@@ -159,7 +163,11 @@ void main() {
     expect(find.text(_profileA.name), findsNWidgets(2));
     expect(find.text(_profileA.email), findsNWidgets(2));
     expect(find.text('ÁP'), findsOneWidget);
-    await _tap(tester, find.byTooltip('Itinerarios'));
+    await _tap(tester, find.byTooltip('Volver'));
+    await _tap(
+      tester,
+      find.widgetWithText(NavigationDestination, 'Itinerarios'),
+    );
     expect(find.text('Mis itinerarios'), findsOneWidget);
     expect(rig.authService.profileRequests, [testAuthId]);
   });
@@ -176,11 +184,11 @@ void main() {
       missions: missions,
     );
 
-    await _tap(tester, find.text('Perfil'));
+    await _openProfile(tester);
     expect(find.byType(ProfileView), findsOneWidget);
     router.pop();
     await tester.pumpAndSettle();
-    expect(find.text('Misiones Disponibles'), findsOneWidget);
+    expect(find.text('Catálogo de misiones'), findsOneWidget);
   });
 
   for (final (name, initials) in [
@@ -304,8 +312,8 @@ void main() {
       await tester.pumpAndSettle();
       _expectColor(tester, _sky);
       await _choose(tester, 'Menta');
-      await _tap(tester, find.byTooltip('Inicio'));
-      await _tap(tester, find.byTooltip('Perfil'));
+      await _tap(tester, find.byTooltip('Volver'));
+      await _openProfile(tester);
       _expectColor(tester, _mint);
 
       rig.authService.emit(_userB);

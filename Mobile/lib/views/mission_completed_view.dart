@@ -18,7 +18,7 @@ class MissionCompletedView extends StatelessWidget {
           child: Column(
             children: [
               MissionBack(
-                onPressed: () => context.go('/misiones'),
+                onPressed: () => returnFromMission(context),
                 white: true,
               ),
               const SizedBox(height: 58),

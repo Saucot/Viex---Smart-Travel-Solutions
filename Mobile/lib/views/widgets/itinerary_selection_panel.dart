@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../controllers/itinerary_controller.dart';
 import '../../models/user_itinerary.dart';
+import 'natural_travel.dart';
 import 'viex_ui.dart';
 
 class ItinerarySelectionPanel extends StatelessWidget {
@@ -9,10 +10,12 @@ class ItinerarySelectionPanel extends StatelessWidget {
     super.key,
     required this.controller,
     this.showHeading = true,
+    this.travelCards = false,
   });
 
   final ItineraryController controller;
   final bool showHeading;
+  final bool travelCards;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -31,10 +34,11 @@ class ItinerarySelectionPanel extends StatelessWidget {
           ),
           const SizedBox(height: 8),
         ],
-        const Text(
-          'Estos datos son independientes de la demostración local. '
-          'La selección no modifica ni guarda el itinerario.',
-        ),
+        if (!travelCards)
+          const Text(
+            'Estos datos son independientes de la demostración local. '
+            'La selección no modifica ni guarda el itinerario.',
+          ),
         const SizedBox(height: 8),
         if (controller.status == ItineraryStatus.signedOut)
           const Text('Inicia sesión para consultar tus itinerarios.'),
@@ -67,68 +71,76 @@ class ItinerarySelectionPanel extends StatelessWidget {
                 : 'Actualizar itinerarios',
           ),
         ),
-        for (final itinerary in controller.itineraries)
-          Card(
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              side: const BorderSide(color: ViexPalette.lightGrey),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: ListTile(
-              selected: controller.selected?.id == itinerary.id,
-              title: Text(
-                itinerary.name.trim().isEmpty
-                    ? 'Itinerario sin nombre'
-                    : itinerary.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+        if (travelCards && controller.itineraries.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: TravelStrip(controller: controller),
+          )
+        else
+          for (final itinerary in controller.itineraries)
+            Card(
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                side: const BorderSide(color: ViexPalette.lightGrey),
+                borderRadius: BorderRadius.circular(15),
               ),
-              subtitle: Text(
-                [
-                  itinerary.destination.trim().isEmpty
-                      ? 'Destino sin indicar'
-                      : itinerary.destination,
-                  if (itinerary.budget != null)
-                    'Presupuesto registrado: ${itinerary.budget!.toStringAsFixed(2)}',
-                  if (itinerary.state != null) 'Estado: ${itinerary.state}',
-                  switch (itinerary.generatedContentStatus) {
-                    GeneratedContentStatus.missing =>
-                      'Sin contenido generado. No disponible para simular.',
-                    GeneratedContentStatus.incompatible =>
-                      'Contenido generado incompatible con el optimizador.',
-                    GeneratedContentStatus.compatible =>
-                      'Contenido compatible con el optimizador.',
-                  },
-                ].join('\n'),
-              ),
-              trailing: TextButton(
-                key: Key('select-itinerary-${itinerary.id}'),
-                onPressed: itinerary.canRequestSimulation
-                    ? () => controller.selectItinerary(itinerary.id)
-                    : null,
-                child: Text(
-                  controller.selected?.id == itinerary.id
-                      ? 'Elegido'
-                      : 'Elegir',
+              child: ListTile(
+                selected: controller.selected?.id == itinerary.id,
+                title: Text(
+                  itinerary.name.trim().isEmpty
+                      ? 'Itinerario sin nombre'
+                      : itinerary.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  [
+                    itinerary.destination.trim().isEmpty
+                        ? 'Destino sin indicar'
+                        : itinerary.destination,
+                    if (itinerary.budget != null)
+                      'Presupuesto registrado: ${itinerary.budget!.toStringAsFixed(2)}',
+                    if (itinerary.state != null) 'Estado: ${itinerary.state}',
+                    switch (itinerary.generatedContentStatus) {
+                      GeneratedContentStatus.missing =>
+                        'Sin contenido generado. No disponible para simular.',
+                      GeneratedContentStatus.incompatible =>
+                        'Contenido generado incompatible con el optimizador.',
+                      GeneratedContentStatus.compatible =>
+                        'Contenido compatible con el optimizador.',
+                    },
+                  ].join('\n'),
+                ),
+                trailing: TextButton(
+                  key: Key('select-itinerary-${itinerary.id}'),
+                  onPressed: itinerary.canRequestSimulation
+                      ? () => controller.selectItinerary(itinerary.id)
+                      : null,
+                  child: Text(
+                    controller.selected?.id == itinerary.id
+                        ? 'Elegido'
+                        : 'Elegir',
+                  ),
                 ),
               ),
             ),
-          ),
         if (controller.selected != null) ...[
-          const Text(
-            'Itinerario propio seleccionado.',
-            key: Key('itinerary-selected'),
-          ),
+          if (!travelCards)
+            const Text(
+              'Itinerario propio seleccionado.',
+              key: Key('itinerary-selected'),
+            ),
           TextButton(
             onPressed: () => controller.selectItinerary(null),
             child: const Text('Quitar selección'),
           ),
         ],
         const SizedBox(height: 12),
-        const Text(
-          'Para simular, elige un itinerario compatible e introduce un presupuesto válido. '
-          'La simulación no guarda cambios.',
-        ),
+        if (!travelCards)
+          const Text(
+            'Para simular, elige un itinerario compatible e introduce un presupuesto válido. '
+            'La simulación no guarda cambios.',
+          ),
         const SizedBox(height: 12),
       ],
     ),

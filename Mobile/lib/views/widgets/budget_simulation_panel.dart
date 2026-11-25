@@ -13,7 +13,7 @@ class BudgetSimulationPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       key: const Key('simulation-result'),
-      color: const Color(0xFFEFF7FB),
+      color: ViexPalette.sand,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -24,7 +24,7 @@ class BudgetSimulationPanel extends StatelessWidget {
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
-                color: ViexPalette.blue,
+                color: ViexPalette.blueDeep,
               ),
             ),
             const SizedBox(height: 8),
@@ -60,7 +60,7 @@ class BudgetSimulationPanel extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 color: simulation.withinBudget
-                    ? ViexPalette.blue
+                    ? ViexPalette.success
                     : Theme.of(context).colorScheme.error,
               ),
             ),

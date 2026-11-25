@@ -12,33 +12,33 @@ import 'package:viex/views/welcome_view.dart';
 import '../fixtures/device_location_fixture.dart';
 
 void main() {
-  testWidgets(
-    'Inicio abre GPS sin leer automáticamente y conserva navegación',
-    (tester) async {
-      tester.view.physicalSize = const Size(430, 932);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final service = FakeDeviceLocationService();
-      await tester.pumpWidget(MyApp(locationService: service));
-      final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
-      router.go('/inicio');
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('GPS puntual · S6-01'));
-      await tester.pumpAndSettle();
-      expect(service.reads, 0);
-      await tester.tap(find.text('Obtener ubicación actual'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('gps-latitude')), findsOneWidget);
-      router.pop();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('GPS puntual · S6-01'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('gps-latitude')), findsNothing);
-      expect(service.reads, 1);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('la ruta GPS técnica sigue disponible sin exponerla en Inicio', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = FakeDeviceLocationService();
+    await tester.pumpWidget(MyApp(locationService: service));
+    final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
+    router.go('/inicio');
+    await tester.pumpAndSettle();
+    expect(find.text('GPS puntual · S6-01'), findsNothing);
+    router.push('/gps');
+    await tester.pumpAndSettle();
+    expect(service.reads, 0);
+    await tester.tap(find.text('Obtener ubicación actual'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('gps-latitude')), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    router.push('/gps');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('gps-latitude')), findsNothing);
+    expect(service.reads, 1);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('muestra ubicación aproximada y precisión no disponible', (
     tester,
   ) async {

@@ -2,194 +2,218 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
+import '../controllers/itinerary_controller.dart';
+import '../controllers/mission_controller.dart';
+import '../models/tourist_mission.dart';
 import 'widgets/demo_experience.dart';
+import 'widgets/mission_ui.dart';
+import 'widgets/natural_experiences.dart';
+import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
 
-/// Figma 2:32. Recomendaciones locales de ejemplo (sin conexión de datos).
 class HomeView extends StatelessWidget {
-  const HomeView({super.key, required this.authController});
-
+  const HomeView({
+    super.key,
+    required this.authController,
+    this.itineraries,
+    this.missions,
+  });
   final AuthController authController;
+  final ItineraryController? itineraries;
+  final MissionController? missions;
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      bottomNavigationBar: const ViexBottomNav(active: 0),
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => NaturalScaffold(
+    title: 'Inicio',
+    active: 0,
+    auth: authController,
+    body: ListenableBuilder(
+      listenable: Listenable.merge([authController, itineraries, missions]),
+      builder: (context, _) {
+        final theme = Theme.of(context).textTheme;
+        final name = authController.confirmedProfile?.name.trim() ?? '';
+        final demo =
+            !authController.isLoading &&
+            authController.status == AuthStatus.unauthenticated;
+        final trip = itineraries?.selected;
+        final missionController = missions;
+        final missionStage = missionController?.stage;
+        final mission = missionStage == MissionStage.completed
+            ? null
+            : missionController?.selectedMission;
+        final missionPath = missionController == null || mission == null
+            ? null
+            : missionNextPath(missionController);
+        final total = demo ? missions?.missions.length ?? 0 : 0;
+        final completed = demo
+            ? missions?.progress.values
+                      .where((stage) => stage == MissionStage.completed)
+                      .length ??
+                  0
+            : 0;
+        final fraction = total == 0 ? 0.0 : completed / total;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            Text(
+              name.isEmpty ? '¡Hola!' : 'Hola, $name',
+              style: theme.headlineMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              authController.isLoading
+                  ? 'Comprobando sesión…'
+                  : trip == null
+                  ? 'Tu próxima aventura te espera'
+                  : 'Tu plan para ${trip.destination}',
+              style: theme.bodyLarge,
+            ),
+            const SizedBox(height: 18),
+            NaturalCard(
+              color: ViexPalette.ivory,
               child: Row(
                 children: [
-                  Expanded(
-                    child: ListenableBuilder(
-                      listenable: authController,
-                      builder: (context, _) {
-                        final profile = authController.profile;
-                        final name = profile?.name.trim() ?? '';
-                        final hasConfirmedProfile =
-                            authController.status == AuthStatus.authenticated &&
-                            profile?.authId == authController.user?.id &&
-                            name.isNotEmpty;
-
-                        return Text(
-                          hasConfirmedProfile ? 'Hola, $name' : 'Hola 👋',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
+                  Semantics(
+                    label: 'Progreso de misiones',
+                    value: total == 0
+                        ? 'No disponible'
+                        : '${(fraction * 100).round()} por ciento',
+                    excludeSemantics: true,
+                    child: SizedBox.square(
+                      dimension: 74,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox.expand(
+                            child: CircularProgressIndicator(
+                              value: fraction,
+                              strokeWidth: 7,
+                            ),
                           ),
-                        );
-                      },
+                          Padding(
+                            padding: const EdgeInsets.all(9),
+                            child: FittedBox(
+                              child: Text(
+                                total == 0
+                                    ? '—'
+                                    : '${(fraction * 100).round()} %',
+                                style: theme.titleMedium,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const CircleAvatar(
-                    radius: 25,
-                    backgroundColor: Color(0xFFE9EEF3),
-                    child: Icon(Icons.person),
-                  ),
-                  IconButton(
-                    tooltip: 'Abrir presupuesto',
-                    onPressed: () => context.push('/presupuesto'),
-                    icon: const Icon(Icons.account_balance_wallet_outlined),
-                  ),
-                  IconButton(
-                    tooltip: 'Abrir mapa Mapbox',
-                    onPressed: () => context.push('/mapa'),
-                    icon: const Icon(Icons.map_outlined),
-                  ),
-                  IconButton(
-                    tooltip: 'Consultar cupón',
-                    onPressed: () => context.push('/cupones/consultar'),
-                    icon: const Icon(Icons.qr_code_scanner),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Progreso de misiones', style: theme.titleMedium),
+                        Text(
+                          total == 0
+                              ? 'Consulta las misiones completadas en esta sesión.'
+                              : '$completed de $total misiones completadas · Demo',
+                        ),
+                        TextButton(
+                          onPressed: () => context.push('/misiones/progreso'),
+                          child: const Text('Ver progreso'),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
-              child: TextField(
-                readOnly: true,
-                onTap: () => context.go('/explorar'),
-                decoration: InputDecoration(
-                  hintText: 'Buscar experiencias, lugares...',
-                  hintStyle: const TextStyle(color: Color(0xFFB4B4B4)),
-                  prefixIcon: const Icon(Icons.search),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                ),
+            const SizedBox(height: 24),
+            NaturalSection(
+              title: 'Recomendaciones',
+              child: demo
+                  ? const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Selección de demostración'),
+                        SizedBox(height: 8),
+                        ExperienceStrip(experiences: demoExperiences),
+                      ],
+                    )
+                  : const NaturalCard(
+                      child: Text('Aún no hay recomendaciones disponibles.'),
+                    ),
+            ),
+            NaturalSection(
+              title: 'Continuar actividades',
+              action: TextButton(
+                onPressed: () => context.go('/itinerarios'),
+                child: const Text('Ver mis viajes'),
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text('Recomendados para ti',
-                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Wrap(
-                spacing: 12,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextButton.icon(
-                    onPressed: () => context.push('/gps'),
-                    icon: const Icon(Icons.my_location),
-                    label: const Text('GPS puntual · S6-01'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => context.push('/misiones'),
-                    icon: const Icon(Icons.explore_outlined),
-                    label: const Text('Misiones'),
-                  ),
+                  if (trip != null)
+                    _ContinueCard(
+                      icon: Icons.map_outlined,
+                      title: trip.name,
+                      subtitle: trip.originalActivities.isEmpty
+                          ? trip.destination
+                          : 'Actividades de ${trip.destination}',
+                      onTap: () => context.go('/itinerarios'),
+                    ),
+                  if (mission != null && missionPath != null) ...[
+                    const SizedBox(height: 8),
+                    _ContinueCard(
+                      icon: Icons.flag_outlined,
+                      title: mission.title,
+                      subtitle: missionStage == MissionStage.riddleUnlocked
+                          ? 'Acertijo pendiente'
+                          : mission.locationRequirement == null
+                          ? 'Ubicación sin configurar'
+                          : 'Ubicación por verificar',
+                      onTap: () => context.push(missionPath),
+                    ),
+                  ],
+                  if (trip == null && missionPath == null)
+                    const NaturalCard(
+                      child: Text(
+                        'Elige un itinerario o una misión para retomar aquí.',
+                      ),
+                    ),
+                  if (itineraries?.status == ItineraryStatus.error)
+                    TextButton(
+                      onPressed: itineraries!.load,
+                      child: const Text('Reintentar consulta de itinerarios'),
+                    ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              height: 350,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                scrollDirection: Axis.horizontal,
-                itemCount: demoExperiences.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, index) => _RecommendationCard(
-                  experience: demoExperiences[index],
-                ),
-              ),
-            ),
-            const SizedBox(height: 25),
-            Center(
-              child: SizedBox(
-                width: 210,
-                child: OutlinedButton(
-                  onPressed: () => context.go('/explorar'),
-                  style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
-                  child: const Text('Ver más...', style: TextStyle(fontSize: 18)),
-                ),
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
+        );
+      },
+    ),
+  );
 }
 
-class _RecommendationCard extends StatelessWidget {
-  const _RecommendationCard({required this.experience});
-  final DemoExperience experience;
-
+class _ContinueCard extends StatelessWidget {
+  const _ContinueCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 228,
-      child: Card(
-        margin: EdgeInsets.zero,
-        color: Colors.white,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: ViexPalette.muted),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => context.go('/experiencia/${experience.id}'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ViexExperienceImage(asset: experience.imageAsset, height: 176),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 9, 10, 5),
-                child: Text(experience.title, maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(experience.description, maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14,
-                    color: Color(0xFF919191), height: 1.25)),
-              ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 9),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(experience.priceLabel,
-                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-                    const Icon(Icons.favorite, color: Colors.red),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: ListTile(
+      leading: Icon(icon, color: ViexPalette.blueDeep),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.arrow_outward),
+      onTap: onTap,
+    ),
+  );
 }
