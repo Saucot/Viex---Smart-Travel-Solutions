@@ -53,6 +53,16 @@ class AuthController extends ChangeNotifier {
   String? get message => _message;
   bool get isLoading => _status == AuthStatus.loading || _signingOut;
 
+  /// Cambia al invalidar el contexto de sesión, no durante una renovación válida.
+  int get sessionRevision => _version;
+
+  UserProfile? get confirmedProfile =>
+      !isLoading &&
+          _status == AuthStatus.authenticated &&
+          _profile?.authId == _user?.id
+      ? _profile
+      : null;
+
   Future<void> signIn({required String email, required String password}) async {
     if (_disposed || _loginPending || isLoading) return;
     final version = ++_version;

@@ -6,6 +6,7 @@ import '../models/tourist_mission.dart';
 import '../services/device_location_service.dart';
 import '../services/mission_location_verifier.dart';
 import 'widgets/mission_ui.dart';
+import 'widgets/viex_ui.dart';
 
 /// Figma 127:9415. Solo una acción manual invoca el verificador real.
 class MissionLocationView extends StatefulWidget {
@@ -56,10 +57,10 @@ class _MissionLocationViewState extends State<MissionLocationView>
     }
   }
 
-  void _backToMissions() {
-    _cancel();
-    // La cancelación también puede ejecutar listeners que abandonen la vista.
-    if (missionViewIsActive(context)) context.go('/misiones');
+  void _back() {
+    // Evita que el router vuelva a cargar esta ruta antes de cerrar la vista.
+    _cancel(notify: false);
+    if (missionViewIsActive(context)) returnFromMission(context);
   }
 
   @override
@@ -151,7 +152,7 @@ class _MissionLocationViewState extends State<MissionLocationView>
           return SingleChildScrollView(
             child: Column(
               children: [
-                MissionBack(onPressed: _backToMissions),
+                MissionBack(onPressed: _back),
                 LayoutBuilder(
                   builder: (_, s) {
                     final scale = s.maxWidth / 430;
@@ -167,7 +168,7 @@ class _MissionLocationViewState extends State<MissionLocationView>
                             height: 136 * scale,
                             decoration: const BoxDecoration(
                               shape: BoxShape.circle,
-                              color: Color(0xFFEAF5FC),
+                              color: ViexPalette.ivory,
                             ),
                             child: Center(
                               child: missionAsset('crosshair', 72 * scale),
@@ -257,7 +258,12 @@ class _MissionLocationViewState extends State<MissionLocationView>
                             ? null
                             : () {
                                 if (verified) {
-                                  context.go(missionRiddlePath(mission!.id));
+                                  if (missionViewIsActive(context)) {
+                                    replaceMissionStage(
+                                      context,
+                                      missionRiddlePath(mission!.id),
+                                    );
+                                  }
                                 } else {
                                   c.verifyLocation();
                                 }

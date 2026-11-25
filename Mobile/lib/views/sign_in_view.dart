@@ -54,12 +54,24 @@ class _SignInViewState extends State<SignInView> {
     }
     if (!mounted) return;
     _password.clear();
-    if (GoRouter.of(context).routeInformationProvider.value.uri.path ==
-            '/iniciar-sesion' &&
-        widget.controller.status == AuthStatus.authenticated &&
-        widget.controller.profile != null) {
-      context.go('/inicio');
-    }
+    final profile = widget.controller.confirmedProfile;
+    if (profile == null) return;
+
+    // El cambio de sesión también refresca las rutas protegidas de Misiones.
+    // Esperar ese frame evita que el refresco reponga la ruta de login al salir.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          widget.controller.confirmedProfile != profile) {
+        return;
+      }
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/inicio');
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -70,7 +82,8 @@ class _SignInViewState extends State<SignInView> {
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
-            onPressed: () => context.go('/bienvenida'),
+            onPressed: () =>
+                context.canPop() ? context.pop() : context.go('/bienvenida'),
           ),
         ),
         body: SafeArea(
@@ -87,15 +100,12 @@ class _SignInViewState extends State<SignInView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
+                      Text(
                         'Iniciar Sesión',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 34,
-                          fontWeight: FontWeight.w900,
-                        ),
+                        style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                      const SizedBox(height: 56),
+                      const SizedBox(height: 24),
                       ViexField(
                         label: 'Correo Electrónico',
                         hint: 'ejemplo@correo.com',
@@ -120,7 +130,7 @@ class _SignInViewState extends State<SignInView> {
                             : 'Ingresa una contraseña',
                       ),
                       const SizedBox(height: 26),
-                      TextButton(
+                      FilledButton(
                         onPressed: widget.controller.isLoading ? null : _signIn,
                         child: Text(
                           widget.controller.isLoading
@@ -144,24 +154,7 @@ class _SignInViewState extends State<SignInView> {
                           child: const Text('Cerrar sesión'),
                         ),
                       const SizedBox(height: 8),
-                      Center(
-                        child: ViexSocialButton(
-                          provider: 'Google',
-                          verb: 'Iniciar',
-                          onPressed: () =>
-                              showPendingFeature(context, 'Google Auth'),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Center(
-                        child: ViexSocialButton(
-                          provider: 'Apple',
-                          verb: 'Iniciar',
-                          onPressed: () =>
-                              showPendingFeature(context, 'Apple Auth'),
-                        ),
-                      ),
-                      const SizedBox(height: 35),
+                      const SizedBox(height: 14),
                       Wrap(
                         alignment: WrapAlignment.center,
                         crossAxisAlignment: WrapCrossAlignment.center,

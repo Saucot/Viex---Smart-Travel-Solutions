@@ -11,6 +11,7 @@ import '../controllers/coupon_qr_controller.dart';
 import '../controllers/qr_capture_controller.dart';
 import '../models/coupon_validation.dart';
 import '../services/coupon_qr_service.dart';
+import 'widgets/viex_ui.dart';
 
 final couponQrRouteObserver = RouteObserver<ModalRoute<dynamic>>();
 
@@ -38,10 +39,10 @@ class CouponQrView extends StatefulWidget {
 class _CouponQrViewState extends State<CouponQrView>
     with WidgetsBindingObserver, RouteAware, SingleTickerProviderStateMixin {
   static const _navy = Color(0xFF07121E);
-  static const _blue = Color(0xFF005BD8);
-  static const _ink = Color(0xFF222936);
-  static const _secondary = Color(0xFF546074);
-  static const _hint = Color(0xFF6B7586);
+  static const _blue = ViexPalette.blue;
+  static const _ink = ViexPalette.ink;
+  static const _secondary = ViexPalette.muted;
+  static const _hint = ViexPalette.muted;
   static const _disabled = Color(0xFFE5E7EB);
   static const _grid = DecorationImage(
     image: AssetImage('assets/figma/qr_dot.png'),
@@ -668,7 +669,7 @@ class _CouponQrViewState extends State<CouponQrView>
         const SizedBox(height: 24),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFFF6F8FC),
+            color: ViexPalette.ivory,
             borderRadius: BorderRadius.circular(20),
           ),
           child: Padding(

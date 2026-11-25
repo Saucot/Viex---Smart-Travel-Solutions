@@ -213,11 +213,11 @@ void main() {
       );
       expect(initial!.zoom, 8);
       expect(
-        find.textContaining('Selecciona un itinerario propio'),
+        find.textContaining('Mis itinerarios o en Presupuesto'),
         findsOneWidget,
       );
       expect(
-        find.textContaining('No representa la ubicación del destino'),
+        find.text('Vista regional de referencia alrededor de Torreón.'),
         findsOneWidget,
       );
       expect(r.map.activities, isEmpty);

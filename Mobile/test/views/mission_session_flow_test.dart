@@ -117,6 +117,10 @@ Future<void> _openMission(WidgetTester tester, _Flow flow, String id) async {
   await tester.ensureVisible(card);
   await tester.tap(card);
   await tester.pumpAndSettle();
+  final continueMission = find.text('Continuar misión');
+  await tester.ensureVisible(continueMission);
+  await tester.tap(continueMission);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _unlock(_Flow flow) async {
@@ -453,28 +457,34 @@ void main() {
     expect(f.missions.canAnswer, isFalse);
   });
 
-  testWidgets('M14 GPS de una sesión A anterior no sirve al volver a entrar como A', (tester) async {
-    final f = await _mount(tester);
-    await _openMission(tester, f, 'synthetic-mission');
-    final pending = Completer<DeviceLocation>();
-    f.gps.pending = pending;
-    final previousCheck = f.missions.verifyLocation();
-    await f.auth.signOut();
-    await f.auth.signIn(email: 'a@example.invalid', password: 'test-only-password');
-    expect(f.auth.user?.id, testAuthId);
-    f.missions.selectMission('synthetic-mission');
-    pending.complete(syntheticReading(timestamp: DateTime.now()));
-    await previousCheck;
-    await tester.pumpAndSettle();
-    expect(f.missions.stage, MissionStage.awaitingLocation);
-    expect(f.missions.verification, isNull);
-    expect(f.missions.canAnswer, isFalse);
-    f.gps.pending = null;
-    f.gps.result = syntheticReading(timestamp: DateTime.now());
-    await f.missions.verifyLocation();
-    expect(f.missions.stage, MissionStage.riddleUnlocked);
-    expect(f.gps.reads, 2);
-  });
+  testWidgets(
+    'M14 GPS de una sesión A anterior no sirve al volver a entrar como A',
+    (tester) async {
+      final f = await _mount(tester);
+      await _openMission(tester, f, 'synthetic-mission');
+      final pending = Completer<DeviceLocation>();
+      f.gps.pending = pending;
+      final previousCheck = f.missions.verifyLocation();
+      await f.auth.signOut();
+      await f.auth.signIn(
+        email: 'a@example.invalid',
+        password: 'test-only-password',
+      );
+      expect(f.auth.user?.id, testAuthId);
+      f.missions.selectMission('synthetic-mission');
+      pending.complete(syntheticReading(timestamp: DateTime.now()));
+      await previousCheck;
+      await tester.pumpAndSettle();
+      expect(f.missions.stage, MissionStage.awaitingLocation);
+      expect(f.missions.verification, isNull);
+      expect(f.missions.canAnswer, isFalse);
+      f.gps.pending = null;
+      f.gps.result = syntheticReading(timestamp: DateTime.now());
+      await f.missions.verifyLocation();
+      expect(f.missions.stage, MissionStage.riddleUnlocked);
+      expect(f.gps.reads, 2);
+    },
+  );
 
   group('Comparación con CouponQrController real y HTTP simulado', () {
     late FakeAuthService authService;

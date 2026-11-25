@@ -14,6 +14,10 @@ import '../fixtures/map_itinerary_fixture.dart';
 
 void main() {
   const loadKey = Key('load-itineraries');
+  final verticalScroll = find.byWidgetPredicate(
+    (widget) =>
+        widget is Scrollable && widget.axisDirection == AxisDirection.down,
+  );
 
   Future<GoRouter> mount(
     WidgetTester tester,
@@ -53,15 +57,21 @@ void main() {
   ) async {
     final rig = MapTestRig();
     final router = await mount(tester, rig);
-    final tab = find.widgetWithIcon(IconButton, Icons.calendar_month_outlined);
-    expect(tester.widget<IconButton>(tab).isSelected, isFalse);
+    final tab = find.widgetWithText(NavigationDestination, 'Itinerarios');
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      0,
+    );
 
-    await tap(tester, find.byTooltip('Itinerarios'));
+    await tap(tester, tab);
     expect(
       router.routerDelegate.currentConfiguration.last.matchedLocation,
       '/itinerarios',
     );
-    expect(tester.widget<IconButton>(tab).isSelected, isTrue);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      2,
+    );
     expect(find.text('Mis itinerarios'), findsOneWidget);
     expect(
       find.text('Inicia sesión para consultar tus itinerarios.'),
@@ -72,7 +82,12 @@ void main() {
     await tap(tester, find.widgetWithText(FilledButton, 'Iniciar sesión'));
     expect(find.text('Ver demostración sin iniciar sesión'), findsOneWidget);
     await tap(tester, find.text('Ver demostración sin iniciar sesión'));
-    await tap(tester, find.byTooltip('Abrir presupuesto'));
+    await tap(tester, tab);
+    await tester.scrollUntilVisible(
+      find.text('Presupuesto de demostración'),
+      100,
+    );
+    await tap(tester, find.text('Presupuesto de demostración'));
     expect(find.text('Presupuesto provisional'), findsOneWidget);
     expect(rig.service.calls, 0);
   });
@@ -121,8 +136,11 @@ void main() {
     expect(find.byKey(const Key('itinerary-error')), findsNothing);
     expect(rig.service.calls, 2);
 
-    await tap(tester, find.byTooltip('Explorar'));
-    await tap(tester, find.byTooltip('Itinerarios'));
+    await tap(tester, find.widgetWithText(NavigationDestination, 'Explorar'));
+    await tap(
+      tester,
+      find.widgetWithText(NavigationDestination, 'Itinerarios'),
+    );
     expect(find.text('No tienes itinerarios disponibles.'), findsOneWidget);
     expect(rig.service.calls, 2);
   });
@@ -140,6 +158,11 @@ void main() {
     final selected = rig.itineraries.selected;
     expect(selected, same(rig.source));
 
+    await tester.scrollUntilVisible(
+      find.text('Continuar a Presupuesto'),
+      140,
+      scrollable: verticalScroll,
+    );
     await tap(tester, find.text('Continuar a Presupuesto'));
     expect(find.text('Presupuesto provisional'), findsOneWidget);
     expect(rig.budget.selectedItineraryId, ownItineraryId);
@@ -154,6 +177,11 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Ver itinerario en Mapa VIEX'),
+      -140,
+      scrollable: verticalScroll,
+    );
     await tap(tester, find.text('Ver itinerario en Mapa VIEX'));
     expect(find.text('Mapa VIEX'), findsOneWidget);
     expect(find.text(rig.source.name), findsOneWidget);
@@ -162,8 +190,20 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    await tap(tester, find.byTooltip('Inicio'));
-    await tap(tester, find.byTooltip('Itinerarios'));
+    await tap(tester, find.widgetWithText(NavigationDestination, 'Explorar'));
+    await tap(tester, find.text('Expandir mapa'));
+    expect(find.text('Mapa general'), findsOneWidget);
+    expect(find.text(rig.source.name), findsNothing);
+    expect(rig.itineraries.selected, same(selected));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Escanear cupón'), findsOneWidget);
+
+    await tap(tester, find.widgetWithText(NavigationDestination, 'Inicio'));
+    await tap(
+      tester,
+      find.widgetWithText(NavigationDestination, 'Itinerarios'),
+    );
     expect(find.text('Elegido'), findsOneWidget);
     expect(rig.itineraries.selected, same(selected));
     expect(rig.budget.simulation, same(simulation));
@@ -221,6 +261,82 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Iniciar sesión'), findsOneWidget);
   });
 
+  testWidgets(
+    'el mapa general no descarta la consulta ni el filtro de Explorar',
+    (tester) async {
+      await mount(tester, MapTestRig(), location: '/explorar');
+      await tap(tester, find.byTooltip('Filtros'));
+      await tap(tester, find.text('Cultura'));
+      await tester.enterText(find.byType(TextField), 'Barro');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Expandir mapa'));
+      expect(find.text('Mapa general'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        -120,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'Barro',
+      );
+      expect(find.widgetWithText(InputChip, 'Cultura'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'la agenda original se conserva y solo se muestra la simulación de la revisión seleccionada',
+    (tester) async {
+      final rig = MapTestRig();
+      final other = UserItinerary.fromJson(
+        itineraryFixture(id: secondItineraryId),
+      );
+      rig.service.fetch = () async => [rig.source, other];
+      await rig.prepare();
+      await rig.budget.requestSimulation();
+      expect(rig.budget.simulation, isNotNull);
+      await mount(tester, rig, location: '/itinerarios');
+
+      Future<void> see(String label) async {
+        await tester.scrollUntilVisible(
+          find.text(label),
+          140,
+          scrollable: verticalScroll,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsOneWidget);
+      }
+
+      await see('Agenda original');
+      expect(
+        find.text(rig.source.originalActivities.first.name),
+        findsOneWidget,
+      );
+      await see('Simulación de presupuesto');
+      expect(find.textContaining('Costo simulado:'), findsOneWidget);
+      expect(find.text('La agenda original se conserva.'), findsOneWidget);
+
+      rig.budget.selectItinerary(rig.source.id, contentRevision: Object());
+      await rig.budget.requestSimulation();
+      expect(rig.budget.simulation, isNotNull);
+      await tester.pumpAndSettle();
+      expect(find.text('Estimación del plan original'), findsOneWidget);
+      expect(find.textContaining('Costo simulado:'), findsNothing);
+
+      expect(rig.itineraries.selectItinerary(other.id), isTrue);
+      await tester.pumpAndSettle();
+      expect(rig.budget.simulation, isNull);
+      await see('Estimación del plan original');
+      expect(find.textContaining('Costo simulado:'), findsNothing);
+    },
+  );
+
   testWidgets('lista y acciones se pueden recorrer en pantalla estrecha', (
     tester,
   ) async {
@@ -248,9 +364,15 @@ void main() {
     );
     expect(rig.itineraries.selected, same(rig.source));
     final mapAction = find.text('Ver itinerario en Mapa VIEX');
-    await tester.scrollUntilVisible(mapAction, 120);
+    await tester.scrollUntilVisible(mapAction, 120, scrollable: verticalScroll);
     await tester.pumpAndSettle();
     expect(mapAction.hitTestable(), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Continuar a Presupuesto'),
+      140,
+      scrollable: verticalScroll,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Continuar a Presupuesto').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -13,7 +13,8 @@ void main() {
     );
     await tester.tap(find.text('Crear Cuenta'));
     await tester.pumpAndSettle();
-    expect(find.text('Nombre Completo'), findsOneWidget);
+    expect(find.text('Nombre(s)'), findsOneWidget);
+    expect(find.text('Apellido(s)'), findsOneWidget);
     expect(find.text('Correo Electrónico'), findsOneWidget);
   });
 
@@ -27,36 +28,51 @@ void main() {
     expect(find.text('Ver demostración sin iniciar sesión'), findsOneWidget);
   });
 
-  testWidgets('Inicio abre presupuesto y conserva el importe al volver', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const MyApp());
-    final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
-    router.go('/inicio');
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Abrir mapa Mapbox'), findsOneWidget);
-    await tester.tap(find.byTooltip('Abrir presupuesto'));
-    await tester.pumpAndSettle();
-    expect(find.text('Presupuesto provisional'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField), '80.25');
-    await tester.tap(find.text('Aplicar presupuesto'));
-    await tester.pumpAndSettle();
-    router.pop();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Abrir presupuesto'));
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<Text>(find.byKey(const Key('budget-current'))).data,
-      r'$80.25 MXN',
-    );
-    expect(
-      tester.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
-      '80.25',
-    );
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'Itinerarios abre presupuesto demo y conserva el importe al volver',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const MyApp());
+      final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
+      router.go('/inicio');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(NavigationDestination, 'Itinerarios'),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Presupuesto de demostración'),
+        100,
+      );
+      await tester.tap(find.text('Presupuesto de demostración'));
+      await tester.pumpAndSettle();
+      expect(find.text('Presupuesto provisional'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), '80.25');
+      await tester.tap(find.text('Aplicar presupuesto'));
+      await tester.pumpAndSettle();
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Presupuesto de demostración'),
+        100,
+      );
+      await tester.tap(find.text('Presupuesto de demostración'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('budget-current'))).data,
+        r'$80.25 MXN',
+      );
+      expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField))
+            .controller!
+            .text,
+        '80.25',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

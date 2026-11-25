@@ -6,11 +6,12 @@ import 'package:go_router/go_router.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/profile_color_controller.dart';
 import '../models/user_profile.dart';
+import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
 
 extension on ProfileHeaderColor {
   (String, Color) get swatch => switch (this) {
-    ProfileHeaderColor.sky => ('Celeste VIEX', const Color(0xFFD9F4F7)),
+    ProfileHeaderColor.sky => ('Celeste VIEX', ViexPalette.sky),
     ProfileHeaderColor.lavender => ('Lavanda', const Color(0xFFE5DDF5)),
     ProfileHeaderColor.mint => ('Menta', const Color(0xFFDCEFE1)),
     ProfileHeaderColor.sand => ('Arena', const Color(0xFFFBEACB)),
@@ -24,10 +25,12 @@ class ProfileView extends StatefulWidget {
     super.key,
     required this.authController,
     required this.colors,
+    this.openColors = false,
   });
 
   final AuthController authController;
   final ProfileColorController colors;
+  final bool openColors;
 
   @override
   State<ProfileView> createState() => _ProfileViewState();
@@ -35,15 +38,9 @@ class ProfileView extends StatefulWidget {
 
 class _ProfileViewState extends State<ProfileView> {
   AuthController get _auth => widget.authController;
+  bool _colorRequestUsed = false;
 
-  UserProfile? get _confirmedProfile {
-    final profile = _auth.profile;
-    return !_auth.isLoading &&
-            _auth.status == AuthStatus.authenticated &&
-            profile?.authId == _auth.user?.id
-        ? profile
-        : null;
-  }
+  UserProfile? get _confirmedProfile => _auth.confirmedProfile;
 
   bool get _isGuest =>
       !_auth.isLoading &&
@@ -52,8 +49,16 @@ class _ProfileViewState extends State<ProfileView> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
-    bottomNavigationBar: const ViexBottomNav(active: 3),
+    backgroundColor: ViexPalette.ivory,
+    appBar: AppBar(
+      backgroundColor: ViexPalette.ivory,
+      leading: IconButton(
+        tooltip: 'Volver',
+        icon: const Icon(Icons.arrow_back),
+        onPressed: () =>
+            context.canPop() ? context.pop() : context.go('/inicio'),
+      ),
+    ),
     body: SafeArea(
       bottom: false,
       child: ListenableBuilder(listenable: _auth, builder: _buildContent),
@@ -95,6 +100,13 @@ class _ProfileViewState extends State<ProfileView> {
               ? _ProfileColorMenu(
                   key: ValueKey(accountId),
                   selected: color,
+                  onReady: widget.openColors && !_colorRequestUsed
+                      ? () {
+                          if (_colorRequestUsed) return false;
+                          _colorRequestUsed = true;
+                          return true;
+                        }
+                      : null,
                   onSelect: (choice) {
                     final current = _confirmedProfile;
                     if (current?.authId == accountId &&
@@ -189,13 +201,7 @@ class _ProfileHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final words = name.split(RegExp(r'\s+', unicode: true));
-    final initials = name.isEmpty
-        ? ''
-        : (words.length == 1
-                  ? words.first.characters.first
-                  : '${words.first.characters.first}${words.last.characters.first}')
-              .toUpperCase();
+    final initials = profileInitials(name);
 
     return DecoratedBox(
       key: const ValueKey('profile-header'),
@@ -238,7 +244,7 @@ class _ProfileHeader extends StatelessWidget {
                           child: Text(
                             initials,
                             style: theme.textTheme.headlineMedium?.copyWith(
-                              color: ViexPalette.blue,
+                              color: ViexPalette.blueDeep,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -278,10 +284,12 @@ class _ProfileColorMenu extends StatefulWidget {
     super.key,
     required this.selected,
     required this.onSelect,
+    this.onReady,
   });
 
   final ProfileHeaderColor selected;
   final ValueChanged<ProfileHeaderColor> onSelect;
+  final bool Function()? onReady;
 
   @override
   State<_ProfileColorMenu> createState() => _ProfileColorMenuState();
@@ -290,6 +298,16 @@ class _ProfileColorMenu extends StatefulWidget {
 class _ProfileColorMenuState extends State<_ProfileColorMenu> {
   static const _panelWidth = 180.0;
   final _menu = MenuController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onReady != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.onReady?.call() == true) _menu.open();
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

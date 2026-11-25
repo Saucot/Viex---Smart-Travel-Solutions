@@ -16,6 +16,8 @@ class UserItinerary {
     required this.generatedContentStatus,
     this.originalActivities = const [],
     this.contentRevision,
+    this.startDate,
+    this.endDate,
   });
 
   final String id;
@@ -25,6 +27,8 @@ class UserItinerary {
   final num? budget;
   final String? state;
   final DateTime? generatedAt;
+  final DateTime? startDate;
+  final DateTime? endDate;
   final GeneratedContentStatus generatedContentStatus;
   final List<ItineraryActivity> originalActivities;
 
@@ -77,6 +81,8 @@ class UserItinerary {
       budget: budget as num?,
       state: state as String?,
       generatedAt: date == null ? null : DateTime.parse(date as String),
+      startDate: _calendarDate(json['fecha_inicio']),
+      endDate: _calendarDate(json['fecha_fin']),
       originalActivities: compatible
           ? ItineraryActivity.fromGenerated(generated as Map)
           : const [],
@@ -88,6 +94,14 @@ class UserItinerary {
           : GeneratedContentStatus.incompatible,
     );
   }
+}
+
+DateTime? _calendarDate(Object? raw) {
+  if (raw is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) {
+    return null;
+  }
+  final parsed = DateTime.tryParse(raw);
+  return parsed?.toIso8601String().split('T').first == raw ? parsed : null;
 }
 
 Never _invalid() =>

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
 import '../controllers/itinerary_map_controller.dart';
+import 'widgets/viex_ui.dart';
 
 typedef MapCanvasBuilder = Widget Function(BuildContext, List<MappedActivity>);
 typedef NativeMapBuilder = Widget Function(
@@ -16,8 +17,10 @@ class MapView extends StatelessWidget {
     this.controller,
     this.mapCanvasBuilder,
     this.nativeMapBuilder,
+    this.general = false,
   });
   final ItineraryMapController? controller;
+  final bool general;
 
   /// Sustituye solo la superficie nativa en pruebas sin token, red ni plataforma.
   final MapCanvasBuilder? mapCanvasBuilder;
@@ -45,7 +48,7 @@ class MapView extends StatelessWidget {
       child: Column(
         children: [
           Expanded(
-            flex: 2,
+            flex: general ? 6 : 2,
             child: KeyedSubtree(
               key: ValueKey(controller?.renderContext),
               child:
@@ -58,7 +61,7 @@ class MapView extends StatelessWidget {
             ),
           ),
           Expanded(
-            flex: 3,
+            flex: general ? 1 : 3,
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context)
                   .copyWith(overscroll: false),
@@ -66,13 +69,19 @@ class MapView extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 children: [
                   Text(
-                    cameraTarget.label,
+                    general || itinerary == null
+                        ? 'Vista regional de referencia alrededor de Torreón.'
+                        : cameraTarget.label,
                     key: const Key('map-camera-reference'),
                   ),
                   const SizedBox(height: 8),
-                  if (itinerary == null)
+                  if (general)
                     const Text(
-                      'Selecciona un itinerario propio desde Presupuesto para verlo en el mapa.',
+                      'El catálogo todavía no tiene ubicaciones publicadas en este mapa.',
+                    )
+                  else if (itinerary == null)
+                    const Text(
+                      'Selecciona un itinerario propio en Mis itinerarios o en Presupuesto para verlo aquí.',
                     )
                   else ...[
                     Text(
@@ -137,10 +146,10 @@ class MapView extends StatelessWidget {
 }
 
 Color markerColor(MapActivityState state) => switch (state) {
-  MapActivityState.kept => Colors.green,
-  MapActivityState.removed => Colors.deepOrange,
-  MapActivityState.original => Colors.blue,
-  MapActivityState.inconsistent => Colors.grey,
+  MapActivityState.kept => ViexPalette.success,
+  MapActivityState.removed => ViexPalette.warning,
+  MapActivityState.original => ViexPalette.blue,
+  MapActivityState.inconsistent => ViexPalette.muted,
 };
 
 IconData markerIcon(MapActivityState state) => switch (state) {

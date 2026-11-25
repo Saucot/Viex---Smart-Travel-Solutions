@@ -60,7 +60,7 @@ class SupabaseItineraryService implements ItineraryService {
   final SupabaseClient _client;
   final AuthService _auth;
   static const columns =
-      'id,usuario_id,nombre,destino,presupuesto,estado,generado_at,itinerario_generado';
+      'id,usuario_id,nombre,destino,presupuesto,estado,generado_at,itinerario_generado,fecha_inicio,fecha_fin';
 
   @override
   Future<List<UserItinerary>> listOwnItineraries() async {

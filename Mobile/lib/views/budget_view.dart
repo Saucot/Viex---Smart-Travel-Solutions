@@ -233,7 +233,7 @@ class _BudgetViewState extends State<BudgetView> {
               : _requestSimulation,
           style: FilledButton.styleFrom(
             backgroundColor: ViexPalette.orange,
-            foregroundColor: Colors.white,
+            foregroundColor: ViexPalette.ink,
             minimumSize: const Size(0, 52),
             shape: const StadiumBorder(),
           ),
@@ -273,7 +273,7 @@ class _BudgetViewState extends State<BudgetView> {
     final budget = controller.budgetCents;
     final difference = controller.differenceCents;
     return Card(
-      color: const Color(0xFFEFF7FB),
+      color: ViexPalette.ivory,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
