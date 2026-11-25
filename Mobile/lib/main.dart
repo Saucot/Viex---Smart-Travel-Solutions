@@ -27,6 +27,7 @@ import 'views/coupon_qr_view.dart';
 import 'views/experience_detail_view.dart';
 import 'views/explore_view.dart';
 import 'views/home_view.dart';
+import 'views/itineraries_view.dart';
 import 'views/gps_view.dart';
 import 'views/map_view.dart';
 import 'views/sign_in_view.dart';
@@ -147,6 +148,13 @@ GoRouter buildViexRouter({
       ),
     ),
     GoRoute(path: '/explorar', builder: (_, _) => const ExploreView()),
+    GoRoute(
+      path: '/itinerarios',
+      builder: (_, _) => ItinerariesView(
+        controller: itineraryController,
+        authController: authController,
+      ),
+    ),
     GoRoute(
       path: '/presupuesto',
       builder: (_, _) => BudgetView(
