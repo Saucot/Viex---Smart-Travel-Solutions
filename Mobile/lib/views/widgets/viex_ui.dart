@@ -173,7 +173,7 @@ class ViexBottomNav extends StatelessWidget {
             _item(context, Icons.home, 'Inicio', 0, () => context.go('/inicio')),
             _item(context, Icons.search, 'Explorar', 1, () => context.go('/explorar')),
             _item(context, Icons.calendar_month_outlined, 'Itinerarios', 2,
-                () => showPendingFeature(context, 'Itinerarios')),
+                () => context.go('/itinerarios')),
             _item(context, Icons.account_circle_outlined, 'Perfil', 3,
                 () => showPendingFeature(context, 'Perfil')),
           ],
@@ -188,6 +188,7 @@ class ViexBottomNav extends StatelessWidget {
       child: IconButton(
         tooltip: label,
         onPressed: onPressed,
+        isSelected: active == index,
         icon: Icon(icon, size: 38,
             color: active == index ? const Color(0xFF49B8F5) : Colors.grey.shade600),
       ),

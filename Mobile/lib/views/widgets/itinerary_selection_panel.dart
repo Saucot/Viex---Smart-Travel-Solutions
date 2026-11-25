@@ -5,8 +5,14 @@ import '../../models/user_itinerary.dart';
 import 'viex_ui.dart';
 
 class ItinerarySelectionPanel extends StatelessWidget {
-  const ItinerarySelectionPanel({super.key, required this.controller});
+  const ItinerarySelectionPanel({
+    super.key,
+    required this.controller,
+    this.showHeading = true,
+  });
+
   final ItineraryController controller;
+  final bool showHeading;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -14,15 +20,17 @@ class ItinerarySelectionPanel extends StatelessWidget {
     builder: (context, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Mis itinerarios — datos de la cuenta',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: ViexPalette.blue,
+        if (showHeading) ...[
+          const Text(
+            'Mis itinerarios — datos de la cuenta',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: ViexPalette.blue,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
         const Text(
           'Estos datos son independientes de la demostración local. '
           'La selección no modifica ni guarda el itinerario.',
