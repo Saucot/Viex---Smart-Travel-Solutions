@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { createBrowserClient } from "@supabase/ssr";
-import SelectorUbicacion from "@/components/SelectorUbicacion";
+import SelectorUbicacion from "../../../components/SelectorUbicacion";
 
 const UBICACION_VACIA = {
   codigoPostal: "",
