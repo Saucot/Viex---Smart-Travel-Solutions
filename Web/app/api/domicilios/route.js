@@ -1,10 +1,23 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+export const dynamic = "force-dynamic";
+
+function getSupabaseAdmin() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !key) {
+    throw new Error("Configuración privada de Supabase incompleta");
+  }
+
+  return createClient(url, key, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}
 
 export async function POST(request) {
   try {
@@ -13,6 +26,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "No autorizado." }, { status: 401 });
     }
 
+    const supabaseAdmin = getSupabaseAdmin();
     const token = authHeader.replace("Bearer ", "");
     const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
 
@@ -44,7 +58,23 @@ export async function POST(request) {
       return NextResponse.json({ error: "Debes confirmar la ubicación en el mapa." }, { status: 400 });
     }
 
-    // Buscar si ya existe un domicilio para este comercio para actualizarlo o crear uno nuevo
+    // Verificar que el comercio exista y pertenezca al usuario (o sea cuenta admin de VIEX)
+    const { data: comercio, error: errorComercio } = await supabaseAdmin
+      .from("comercios")
+      .select("id, usuario_id")
+      .eq("id", comercioId)
+      .maybeSingle();
+
+    if (errorComercio || !comercio) {
+      return NextResponse.json({ error: "El comercio no existe." }, { status: 404 });
+    }
+
+    const esAdmin = user.email === "viexcomercio@gmail.com";
+    if (!esAdmin && comercio.usuario_id !== user.id) {
+      return NextResponse.json({ error: "No tienes permisos para modificar este comercio." }, { status: 403 });
+    }
+
+    // Buscar si ya existe un domicilio para actualizarlo o crear uno nuevo
     const { data: existente } = await supabaseAdmin
       .from("domicilios")
       .select("id")
@@ -89,7 +119,7 @@ export async function POST(request) {
       resultado = data;
     }
 
-    // Sincronizar también el texto legible en la tabla comercios
+    // Sincronizar el texto legible en la tabla comercios
     const direccionFormateada = `${calle.trim()} #${numeroExterior.trim()}${
       numeroInterior ? ` Int. ${numeroInterior.trim()}` : ""
     }, Col. ${colonia.trim()}, C.P. ${codigoPostal}, ${municipio.trim()}, ${estado.trim()}`;
@@ -101,6 +131,9 @@ export async function POST(request) {
 
     return NextResponse.json({ domicilio: resultado, direccionFormateada });
   } catch (err) {
-    return NextResponse.json({ error: err.message || "Error al guardar domicilio." }, { status: 500 });
+    return NextResponse.json(
+      { error: "Error interno al procesar el domicilio." },
+      { status: 500 }
+    );
   }
 }
