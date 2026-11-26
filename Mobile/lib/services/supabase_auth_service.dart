@@ -4,12 +4,21 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 
 import '../models/user_profile.dart';
+import 'supabase_session_storage.dart';
 
 enum AuthFailure {
   configuration,
   credentials,
+  emailUnconfirmed,
+  invalidEmail,
+  weakPassword,
+  validation,
+  rateLimited,
+  unavailable,
   network,
   session,
+  sessionExpired,
+  sessionStorage,
   profile,
   other,
 }
@@ -25,8 +34,19 @@ class AuthServiceException implements Exception {
       'Falta configurar Supabase con una URL HTTPS y una clave pública cliente '
           '(SUPABASE_URL y SUPABASE_PUBLISHABLE_KEY o SUPABASE_ANON_KEY).',
     AuthFailure.credentials => 'Correo o contraseña incorrectos.',
+    AuthFailure.emailUnconfirmed =>
+      'Confirma tu correo electrónico antes de iniciar sesión.',
+    AuthFailure.invalidEmail => 'Revisa el formato de tu correo electrónico.',
+    AuthFailure.weakPassword => 'La contraseña no cumple los requisitos del servicio. Prueba con otra más segura.',
+    AuthFailure.validation =>
+      'Revisa los datos del formulario e inténtalo de nuevo.',
+    AuthFailure.rateLimited => 'Hay demasiadas solicitudes. Espera un momento antes de intentarlo de nuevo.',
+    AuthFailure.unavailable =>
+      'El servicio de autenticación no está disponible. Inténtalo más tarde.',
     AuthFailure.network => 'No se pudo conectar con Supabase. Revisa tu conexión e inténtalo de nuevo.',
     AuthFailure.session => 'La sesión no es válida. Inicia sesión de nuevo.',
+    AuthFailure.sessionExpired => 'Tu sesión expiró. Inicia sesión de nuevo.',
+    AuthFailure.sessionStorage => 'No pudimos confirmar que la sesión se eliminó del dispositivo. Intenta cerrar sesión de nuevo.',
     AuthFailure.profile => 'No se pudo consultar tu perfil. Inténtalo de nuevo o contacta al equipo.',
     AuthFailure.other =>
       'No se pudo completar la autenticación. Inténtalo de nuevo.',
@@ -39,7 +59,17 @@ class AuthServiceException implements Exception {
 abstract interface class AuthService {
   AuthUser? get currentUser;
   Stream<AuthUser?> get userChanges;
+  Future<AuthUser?> restoreSession();
   Future<AuthUser> signIn({required String email, required String password});
+
+  /// Devuelve el usuario solo si ya hay sesión. Un resultado nulo requiere
+  /// confirmar el correo o iniciar sesión tras una respuesta ambigua del alta.
+  Future<AuthUser?> signUp({
+    required String email,
+    required String password,
+    required String name,
+    required String lastNames,
+  });
   Future<UserProfile?> getOwnProfile(String authUserId);
   Future<String?> validAccessToken({bool forceRefresh = false});
   Future<void> signOut();
@@ -53,9 +83,21 @@ class UnavailableAuthService implements AuthService {
   @override
   Stream<AuthUser?> get userChanges => const Stream.empty();
   @override
+  Future<AuthUser?> restoreSession() async => null;
+  @override
   Future<AuthUser> signIn({
     required String email,
     required String password,
+  }) async {
+    throw const AuthServiceException(AuthFailure.configuration);
+  }
+
+  @override
+  Future<AuthUser?> signUp({
+    required String email,
+    required String password,
+    required String name,
+    required String lastNames,
   }) async {
     throw const AuthServiceException(AuthFailure.configuration);
   }
@@ -70,11 +112,12 @@ class UnavailableAuthService implements AuthService {
 
 /// El cliente SDK pertenece al punto de entrada, no a este adaptador.
 class SupabaseAuthService implements AuthService {
-  SupabaseAuthService(this._client);
+  SupabaseAuthService(this._client, [this._sessionStorage]);
 
   final SupabaseClient _client;
+  final SupabaseSessionStorage? _sessionStorage;
   int _sessionVersion = 0;
-  Completer<void>? _pendingLogin;
+  Completer<void>? _pendingAuthentication;
 
   static AuthUser _user(User user) => AuthUser(id: user.id, email: user.email);
 
@@ -92,32 +135,124 @@ class SupabaseAuthService implements AuthService {
       );
 
   @override
+  Future<AuthUser?> restoreSession() async {
+    final stored = _client.auth.currentSession;
+    if (stored == null) return null;
+    final version = _sessionVersion;
+    // initialize() ya leyó SharedPreferences y el SDK completa su recuperación
+    // local en segundo plano. Dejamos terminar esas microtareas antes de renovar.
+    // Si el SDK inició un refresh de una sesión expirada, GoTrue lo comparte.
+    await Future<void>.delayed(Duration.zero);
+    if (version != _sessionVersion) return null;
+    final cached = _client.auth.currentSession;
+    if (cached == null) {
+      throw AuthServiceException(
+        stored.isExpired ? AuthFailure.sessionExpired : AuthFailure.session,
+      );
+    }
+    // Un JWT local aún vigente no demuestra que el servidor acepte su refresh token.
+    try {
+      return await _authenticate(() async {
+        Session? renewed;
+        final events = _client.auth.onAuthStateChange.listen(
+          (event) {
+            if (event.event == AuthChangeEvent.tokenRefreshed) {
+              renewed = event.session;
+            }
+          },
+          // refreshSession también devuelve el error a quien espera la operación.
+          onError: (Object _) {},
+        );
+        try {
+          final response = await _client.auth.refreshSession();
+          // GoTrue puede devolver la sesión anterior sin emitir una renovación.
+          if (renewed == null || !identical(renewed, response.session)) {
+            throw const AuthServiceException(AuthFailure.session);
+          }
+          return response;
+        } finally {
+          await events.cancel();
+        }
+      });
+    } on AuthServiceException catch (error) {
+      if (error.kind == AuthFailure.session ||
+          error.kind == AuthFailure.sessionExpired) {
+        final current = _client.auth.currentSession;
+        if (current == null || current.refreshToken == cached.refreshToken) {
+          await signOut();
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
   Future<AuthUser> signIn({
     required String email,
     required String password,
   }) async {
-    if (_pendingLogin != null) {
+    final user = await _authenticate(
+      () => _client.auth.signInWithPassword(
+        email: email.trim(),
+        password: password,
+      ),
+    );
+    return user!;
+  }
+
+  @override
+  Future<AuthUser?> signUp({
+    required String email,
+    required String password,
+    required String name,
+    required String lastNames,
+  }) => _authenticate(
+    () => _client.auth.signUp(
+      email: email.trim(),
+      password: password,
+      data: {'nombre': name.trim(), 'apellidos': lastNames.trim()},
+    ),
+    signingUp: true,
+  );
+
+  Future<AuthUser?> _authenticate(
+    Future<AuthResponse> Function() request, {
+    bool signingUp = false,
+  }) async {
+    if (_pendingAuthentication != null) {
       throw const AuthServiceException(AuthFailure.other);
     }
     final pending = Completer<void>();
-    _pendingLogin = pending;
+    _pendingAuthentication = pending;
     final version = ++_sessionVersion;
     try {
-      final response = await _client.auth.signInWithPassword(
-        email: email.trim(),
-        password: password,
-      );
-      if (version != _sessionVersion ||
-          response.session == null ||
-          response.user == null ||
+      final response = await request();
+      final user = response.user;
+      if (version != _sessionVersion || user == null) {
+        throw const AuthServiceException(AuthFailure.session);
+      }
+      if (signingUp && response.session == null) return null;
+      if (response.session?.user.id != user.id ||
+          currentUser?.id != user.id ||
           await validAccessToken() == null) {
         throw const AuthServiceException(AuthFailure.session);
       }
-      return _user(response.user!);
+      await _sessionStorage?.settled;
+      if (version != _sessionVersion || currentUser?.id != user.id) {
+        throw const AuthServiceException(AuthFailure.session);
+      }
+      return _user(user);
     } catch (error) {
+      if (signingUp &&
+          version == _sessionVersion &&
+          error is AuthException &&
+          (error.code == 'user_already_exists' ||
+              error.code == 'email_exists')) {
+        return null;
+      }
       throw safeAuthException(error);
     } finally {
-      _pendingLogin = null;
+      _pendingAuthentication = null;
       pending.complete();
     }
   }
@@ -131,7 +266,7 @@ class SupabaseAuthService implements AuthService {
       }
       final json = await _client
           .from('usuarios')
-          .select('id,auth_id,nombre,email')
+          .select('id,auth_id,nombre,apellidos,email')
           .eq('auth_id', authUserId)
           .maybeSingle();
       if (version != _sessionVersion || currentUser?.id != authUserId) {
@@ -176,11 +311,21 @@ class SupabaseAuthService implements AuthService {
   Future<void> signOut() async {
     ++_sessionVersion;
     try {
-      // Esperar al login pendiente evita que su respuesta restaure una sesión
+      // Esperar a Auth evita que una respuesta pendiente restaure una sesión
       // después del logout. El controlador invalida sus datos inmediatamente.
-      await _pendingLogin?.future;
-      // SDK elimina primero la sesión en memoria, aun si falla la revocación.
-      await _client.auth.signOut(scope: SignOutScope.local);
+      await _pendingAuthentication?.future;
+      try {
+        // El SDK elimina primero la sesión en memoria, aun si falla la revocación.
+        await _client.auth.signOut(scope: SignOutScope.local);
+      } finally {
+        if (_sessionStorage case final storage?) {
+          try {
+            await storage.removePersistedSession();
+          } catch (_) {
+            throw const AuthServiceException(AuthFailure.sessionStorage);
+          }
+        }
+      }
     } catch (error) {
       throw safeAuthException(error);
     }
@@ -192,12 +337,44 @@ AuthServiceException safeAuthException(
   AuthFailure fallback = AuthFailure.other,
 }) {
   if (error is AuthServiceException) return error;
-  if (error is TimeoutException ||
-      error is http.ClientException ||
-      error is AuthRetryableFetchException) {
+  if (error is TimeoutException || error is http.ClientException) {
     return const AuthServiceException(AuthFailure.network);
   }
   if (error is AuthException) {
+    if (error is AuthWeakPasswordException || error.code == 'weak_password') {
+      return const AuthServiceException(AuthFailure.weakPassword);
+    }
+    final status = int.tryParse(error.statusCode ?? '');
+    switch (error.code) {
+      case 'session_expired':
+        return const AuthServiceException(AuthFailure.sessionExpired);
+      case 'bad_jwt':
+      case 'session_missing':
+        return const AuthServiceException(AuthFailure.session);
+      case 'email_not_confirmed':
+        return const AuthServiceException(AuthFailure.emailUnconfirmed);
+      case 'email_address_invalid':
+        return const AuthServiceException(AuthFailure.invalidEmail);
+      case 'validation_failed':
+      case 'email_address_not_authorized':
+        return const AuthServiceException(AuthFailure.validation);
+      case 'over_request_rate_limit':
+      case 'over_email_send_rate_limit':
+        return const AuthServiceException(AuthFailure.rateLimited);
+      case 'unexpected_failure':
+      case 'signup_disabled':
+      case 'email_provider_disabled':
+        return const AuthServiceException(AuthFailure.unavailable);
+    }
+    if (status == 429) {
+      return const AuthServiceException(AuthFailure.rateLimited);
+    }
+    if (status != null && status >= 500 && status <= 599) {
+      return const AuthServiceException(AuthFailure.unavailable);
+    }
+    if (error is AuthRetryableFetchException) {
+      return const AuthServiceException(AuthFailure.network);
+    }
     if (error.code == 'invalid_credentials' ||
         error.code == 'invalid_login_credentials') {
       return const AuthServiceException(AuthFailure.credentials);

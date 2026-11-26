@@ -31,7 +31,7 @@ class HomeView extends StatelessWidget {
       listenable: Listenable.merge([authController, itineraries, missions]),
       builder: (context, _) {
         final theme = Theme.of(context).textTheme;
-        final name = authController.confirmedProfile?.name.trim() ?? '';
+        final name = authController.confirmedProfile?.firstName ?? '';
         final demo =
             !authController.isLoading &&
             authController.status == AuthStatus.unauthenticated;

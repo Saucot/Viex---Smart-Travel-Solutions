@@ -69,6 +69,8 @@ class ViexField extends StatelessWidget {
     this.iconAsset,
     this.keyboardType,
     this.obscureText = false,
+    this.enabled = true,
+    this.suffixIcon,
     this.validator,
   });
 
@@ -79,6 +81,8 @@ class ViexField extends StatelessWidget {
   final String? iconAsset;
   final TextInputType? keyboardType;
   final bool obscureText;
+  final bool enabled;
+  final Widget? suffixIcon;
   final String? Function(String?)? validator;
 
   @override
@@ -95,10 +99,12 @@ class ViexField extends StatelessWidget {
           controller: controller,
           keyboardType: keyboardType,
           obscureText: obscureText,
+          enabled: enabled,
           validator: validator,
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: const TextStyle(color: ViexPalette.muted),
+            suffixIcon: suffixIcon,
             prefixIcon: iconAsset == null
                 ? Icon(icon, color: ViexPalette.muted)
                 : Padding(

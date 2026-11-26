@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'supabase_auth_service.dart';
+import 'supabase_session_storage.dart';
 
 /// Configuración pública: estos valores son extraíbles del APK, no son secretos.
 class SupabaseAuthConfig {
@@ -50,23 +52,31 @@ class SupabaseAuthConfig {
   }
 }
 
-/// Sin restauración de sesión ni callbacks OAuth. Refresh solo en memoria.
+/// El SDK conserva la sesión local. La confirmación de correo sigue en el navegador.
 const viexAuthOptions = FlutterAuthClientOptions(
-  persistSession: false,
-  localStorage: EmptyLocalStorage(),
+  persistSession: true,
   detectSessionInUri: false,
 );
 
-Future<AuthService> initializeViexAuth(SupabaseAuthConfig config) async {
+Future<AuthService> initializeViexAuth(
+  SupabaseAuthConfig config, {
+  http.Client? httpClient,
+}) async {
   if (!config.isValid) return const UnavailableAuthService();
   try {
+    final url = config.url.replaceFirst(RegExp(r'/$'), '');
+    final project = Uri.parse(url).host.split('.').first;
+    final storage = SupabaseSessionStorage(
+      persistSessionKey: 'sb-$project-auth-token',
+    );
     final supabase = await Supabase.initialize(
-      url: config.url.replaceFirst(RegExp(r'/$'), ''),
+      url: url,
       publishableKey: config.publicKey,
-      authOptions: viexAuthOptions,
+      authOptions: viexAuthOptions.copyWith(localStorage: storage),
+      httpClient: httpClient,
       debug: false,
     );
-    return SupabaseAuthService(supabase.client);
+    return SupabaseAuthService(supabase.client, storage);
   } catch (_) {
     // No imprimir la configuración ni excepciones que puedan contener claves.
     return const UnavailableAuthService();

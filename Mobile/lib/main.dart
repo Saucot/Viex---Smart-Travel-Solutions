@@ -89,10 +89,14 @@ GoRouter buildViexRouter({
   observers: [gpsRouteObserver, missionRouteObserver, couponQrRouteObserver],
   initialLocation: '/bienvenida',
   routes: [
-    GoRoute(path: '/bienvenida', builder: (_, _) => const WelcomeView()),
+    GoRoute(
+      path: '/bienvenida',
+      builder: (_, _) => WelcomeView(auth: authController),
+    ),
     GoRoute(
       path: '/registro',
-      builder: (_, _) => SignUpView(auth: authController),
+      builder: (_, state) =>
+          SignUpView(auth: authController, returnToSignIn: state.extra == true),
     ),
     GoRoute(
       path: '/iniciar-sesion',

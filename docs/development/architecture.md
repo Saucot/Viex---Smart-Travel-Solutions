@@ -41,7 +41,9 @@ Conservamos esta organización según D-001. Las carpetas describen responsabili
 
 El controlador de Auth coordina el login por correo y contraseña y obtiene el perfil propio mediante `usuarios.auth_id`. La lectura de itinerarios filtra `itinerarios.usuario_id` con el ID interno de ese perfil. El ID de Auth identifica la sesión y el ID del perfil se usa para la relación de propiedad del itinerario. El cliente usa una sesión autorizada y el acceso remoto depende de los permisos del proyecto.
 
-Los controladores reciben cambios de contexto y limpian los datos vinculados a la identidad anterior. La sesión de Supabase se mantiene en memoria y el SDK renueva el token durante la ejecución. Al reiniciar la aplicación se requiere iniciar sesión de nuevo. La demostración usa datos locales y está disponible sin autenticación. [Configuración de Auth](../../Mobile/lib/services/supabase_auth_config.dart) · [Controlador de itinerarios](../../Mobile/lib/controllers/itinerary_controller.dart)
+En `feat/mobile-user-registration`, el registro usa Supabase Auth y la creación de perfil depende del trigger del proyecto. Con una sesión válida, Flutter carga el perfil y vuelve a la sección desde la que se abrió el flujo, o a Inicio. Con usuario y sin sesión, muestra la confirmación de correo pendiente. [Servicio Auth](../../Mobile/lib/services/supabase_auth_service.dart)
+
+Según [D-013](decisions.md#d-013--restauración-local-de-la-sesión-auth), Supabase Flutter guarda la sesión en el almacenamiento privado de la aplicación. Al arrancar, VIEX valida la sesión con el servidor mediante la renovación y luego carga el perfil propio. El arranque ofrece reintento ante un fallo recuperable y vuelve a ofrecer acceso cuando la sesión expira o es inválida. Cerrar sesión elimina la sesión local y los controladores limpian los datos de la cuenta. La demostración sigue disponible sin autenticación. Selección, simulación y progreso de misiones permanecen en memoria. [Configuración de Auth](../../Mobile/lib/services/supabase_auth_config.dart) · [Controlador de Auth](../../Mobile/lib/controllers/auth_controller.dart)
 
 ### Presupuesto y Mapbox
 

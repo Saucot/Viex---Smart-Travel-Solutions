@@ -4,6 +4,8 @@
     <application
         android:label="viex"
         android:name="${applicationName}"
+        android:fullBackupContent="@xml/viex_backup_rules"
+        android:dataExtractionRules="@xml/viex_data_extraction_rules"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
