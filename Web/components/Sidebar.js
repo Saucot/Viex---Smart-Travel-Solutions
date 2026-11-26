@@ -1,5 +1,6 @@
 import Link from "next/link";
 import LogoutButton from "./LogoutButton";
+import imagen3 from './IMG/imagen3.png'
 
 const links = [
   { href: "/dashboard", label: "Resumen" },
@@ -16,7 +17,7 @@ export default function Sidebar() {
           
           alt="VIEX B2B"
           className="h-20 w-auto object-contain"
-          src="IMG/imagen3.png"
+          src="{imagen3.src}"
         />
         <span className="text-[11px] font-bold tracking-widest text-viex-cyan mt-1">
           B2B
