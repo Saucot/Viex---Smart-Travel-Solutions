@@ -11,7 +11,16 @@ const links = [
 export default function Sidebar() {
   return (
     <aside className="w-56 bg-viex-dark text-white min-h-screen p-4">
-      <h2 className="text-xl font-bold text-viex-cyan mb-6">VIEX B2B</h2>
+      <div className="mb-6 flex flex-col items-center">
+        <img
+          src="/imagen3.png"
+          alt="VIEX B2B"
+          className="h-20 w-auto object-contain"
+        />
+        <span className="text-[11px] font-bold tracking-widest text-viex-cyan mt-1">
+          B2B
+        </span>
+      </div>
       <nav className="space-y-2">
         {links.map((l) => (
           <Link key={l.href} href={l.href} className="block rounded px-3 py-2 hover:bg-viex-blue">
