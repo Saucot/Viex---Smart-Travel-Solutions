@@ -26,8 +26,9 @@ String? tripCountdown(UserItinerary trip, DateTime now) {
 }
 
 class TravelStrip extends StatelessWidget {
-  const TravelStrip({super.key, required this.controller});
+  const TravelStrip({super.key, required this.controller, this.onOpenDraft});
   final ItineraryController controller;
+  final ValueChanged<UserItinerary>? onOpenDraft;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -49,6 +50,10 @@ class TravelStrip extends StatelessWidget {
                     onSelect: trip.canRequestSimulation
                         ? () => controller.selectItinerary(trip.id)
                         : null,
+                    onOpenDraft:
+                        onOpenDraft != null && controller.canOpenDraft(trip)
+                        ? () => onOpenDraft!(trip)
+                        : null,
                   ),
                 ),
               ),
@@ -64,11 +69,13 @@ class _TravelCard extends StatelessWidget {
     required this.trip,
     required this.selected,
     required this.onSelect,
+    required this.onOpenDraft,
   });
 
   final UserItinerary trip;
   final bool selected;
   final VoidCallback? onSelect;
+  final VoidCallback? onOpenDraft;
 
   @override
   Widget build(BuildContext context) {
@@ -125,14 +132,28 @@ class _TravelCard extends StatelessWidget {
                 if (trip.state case final status?) Text('Estado: $status'),
                 if (!trip.canRequestSimulation)
                   const Text('Actividades aún no disponibles.'),
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: TextButton(
-                    key: Key('select-itinerary-${trip.id}'),
-                    onPressed: onSelect,
-                    child: Text(selected ? 'Elegido' : 'Elegir'),
+                if (onOpenDraft != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      key: Key('resume-itinerary-${trip.id}'),
+                      onPressed: onOpenDraft,
+                      child: Text(
+                        trip.state == 'generando'
+                            ? 'Consultar estado'
+                            : 'Abrir borrador',
+                      ),
+                    ),
+                  )
+                else
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      key: Key('select-itinerary-${trip.id}'),
+                      onPressed: onSelect,
+                      child: Text(selected ? 'Elegido' : 'Elegir'),
+                    ),
                   ),
-                ),
               ],
             ),
           ),

@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:viex/models/itinerary_draft.dart';
+import 'package:viex/models/user_profile.dart';
 import 'package:viex/services/itinerary_service.dart';
 import 'package:viex/services/supabase_auth_service.dart';
 
@@ -18,12 +20,17 @@ void main() {
   late SupabaseItineraryService service;
   late Future<http.Response> Function(http.Request) fetchItineraries;
   late Future<http.Response> Function(http.Request) fetchProfile;
+  late Future<http.Response> Function(http.Request) fetchGeneration;
   late List<http.Request> requests;
 
   setUp(() {
     requests = [];
     fetchItineraries = (_) async => response([]);
     fetchProfile = (_) async => response([profileFixture()]);
+    fetchGeneration = (_) async => response({
+      'itinerario_id': ownItineraryId,
+      'itinerario_generado': {'dias': []},
+    });
     final mock = MockClient((request) async {
       requests.add(request);
       final result = switch (request.url.path) {
@@ -31,6 +38,7 @@ void main() {
         '/auth/v1/logout' => response({}),
         '/rest/v1/usuarios' => await fetchProfile(request),
         '/rest/v1/itinerarios' => await fetchItineraries(request),
+        '/functions/v1/generar-itinerarios' => await fetchGeneration(request),
         _ => throw StateError('Petición fuera del alcance de lectura'),
       };
       return http.Response.bytes(
@@ -65,6 +73,230 @@ void main() {
   TypeMatcher<ItineraryServiceException> failure(ItineraryFailure kind) =>
       isA<ItineraryServiceException>().having((e) => e.kind, 'tipo', kind);
 
+  final profile = UserProfile.fromJson(profileFixture());
+  final draft = ItineraryDraft(
+    name: ' Viaje de un día ',
+    destination: 'Torreón, Coahuila',
+    start: DateTime(2026, 11, 30),
+    end: DateTime(2026, 11, 30),
+    budgetCents: 17550,
+    interests: ['Cultura'],
+  );
+
+  test(
+    'alta P03 envía solo siete columnas y devuelve el UUID del servidor',
+    () async {
+      await signIn();
+      fetchItineraries = (request) async {
+        expect(request.method, 'POST');
+        expect(request.url.queryParameters['select'], 'id');
+        expect(
+          request.headers['Authorization'],
+          'Bearer ${client.auth.currentSession!.accessToken}',
+        );
+        expect(jsonDecode(request.body), {
+          'usuario_id': testProfileId,
+          'nombre': 'Viaje de un día',
+          'destino': 'Torreón, Coahuila',
+          'fecha_inicio': '2026-11-30',
+          'fecha_fin': '2026-11-30',
+          'presupuesto': 175.50,
+          'preferencias': {
+            'intereses': ['Cultura'],
+          },
+        });
+        return response({'id': ownItineraryId}, 201);
+      };
+      expect(await service.createDraft(profile, draft), ownItineraryId);
+    },
+  );
+
+  test('el SDK no recibe POST si la sesión no corresponde', () async {
+    await expectLater(
+      service.createDraft(profile, draft),
+      throwsA(failure(ItineraryFailure.session)),
+    );
+    await expectLater(
+      service.generateItinerary(profile, ownItineraryId),
+      throwsA(failure(ItineraryFailure.session)),
+    );
+    expect(requests, isEmpty);
+  });
+
+  test('un INSERT sin UUID deja el resultado incierto', () async {
+    await signIn();
+    fetchItineraries = (_) async => response({}, 201);
+    await expectLater(
+      service.createDraft(profile, draft),
+      throwsA(failure(ItineraryFailure.outcomeUnknown)),
+    );
+    expect(
+      requests.where((r) => r.url.path.endsWith('/itinerarios')).length,
+      1,
+    );
+  });
+
+  test(
+    'un rechazo explícito de RLS se distingue de una pérdida de respuesta',
+    () async {
+      await signIn();
+      fetchItineraries = (_) async =>
+          response({'code': '42501', 'message': 'detalle privado'}, 403);
+      await expectLater(
+        service.createDraft(profile, draft),
+        throwsA(failure(ItineraryFailure.forbidden)),
+      );
+    },
+  );
+
+  test('un timeout del INSERT no repite la escritura', () async {
+    await signIn();
+    final pending = Completer<http.Response>();
+    fetchItineraries = (_) => pending.future;
+    final fast = SupabaseItineraryService(
+      supabaseClient: client,
+      authService: auth,
+      dataTimeout: const Duration(milliseconds: 100),
+    );
+    await expectLater(
+      fast.createDraft(profile, draft),
+      throwsA(failure(ItineraryFailure.outcomeUnknown)),
+    );
+    pending.complete(response({'id': ownItineraryId}, 201));
+    expect(
+      requests.where((r) => r.url.path.endsWith('/itinerarios')).length,
+      1,
+    );
+  });
+
+  test(
+    'generar-itinerarios envía el UUID y el access token vigentes',
+    () async {
+      await signIn();
+      fetchGeneration = (request) async {
+        expect(request.method, 'POST');
+        expect(
+          request.headers['Authorization'],
+          'Bearer ${client.auth.currentSession!.accessToken}',
+        );
+        expect(jsonDecode(request.body), {'itinerario_id': ownItineraryId});
+        return response({
+          'itinerario_id': ownItineraryId,
+          'itinerario_generado': {'dias': []},
+        });
+      };
+      await service.generateItinerary(profile, ownItineraryId);
+      expect(
+        requests.where((r) => r.url.path.contains('/functions/')).length,
+        1,
+      );
+    },
+  );
+
+  for (final body in [
+    {'itinerario_id': secondItineraryId, 'itinerario_generado': {}},
+    {'itinerario_id': ownItineraryId},
+    'respuesta inválida',
+  ]) {
+    test(
+      'generación con respuesta incompatible queda incierta: $body',
+      () async {
+        await signIn();
+        fetchGeneration = (_) async => response(body);
+        await expectLater(
+          service.generateItinerary(profile, ownItineraryId),
+          throwsA(failure(ItineraryFailure.outcomeUnknown)),
+        );
+      },
+    );
+  }
+
+  for (final (status, kind) in [
+    (400, ItineraryFailure.requestRejected),
+    (401, ItineraryFailure.session),
+    (403, ItineraryFailure.forbidden),
+    (404, ItineraryFailure.notFound),
+    (409, ItineraryFailure.conflict),
+    (429, ItineraryFailure.rateLimited),
+    (500, ItineraryFailure.provider),
+    (502, ItineraryFailure.provider),
+    (503, ItineraryFailure.outcomeUnknown),
+  ]) {
+    test(
+      'generación HTTP $status se tipa sin reintentar ni exponer el error',
+      () async {
+        await signIn();
+        fetchGeneration = (_) async =>
+            response({'error': 'detalle interno'}, status);
+        await expectLater(
+          service.generateItinerary(profile, ownItineraryId),
+          throwsA(
+            failure(kind).having(
+              (e) => e.toString(),
+              'mensaje',
+              isNot(contains('detalle interno')),
+            ),
+          ),
+        );
+        expect(
+          requests.where((r) => r.url.path.contains('/functions/')).length,
+          1,
+        );
+      },
+    );
+  }
+
+  test('timeout de generación deja el resultado incierto', () async {
+    await signIn();
+    final pending = Completer<http.Response>();
+    fetchGeneration = (_) => pending.future;
+    final fast = SupabaseItineraryService(
+      supabaseClient: client,
+      authService: auth,
+      generationTimeout: const Duration(milliseconds: 100),
+    );
+    await expectLater(
+      fast.generateItinerary(profile, ownItineraryId),
+      throwsA(failure(ItineraryFailure.outcomeUnknown)),
+    );
+    pending.complete(response({}, 200));
+    expect(requests.where((r) => r.url.path.contains('/functions/')).length, 1);
+  });
+
+  test('pérdida de conexión al generar recibe un resultado incierto', () async {
+    await signIn();
+    fetchGeneration = (_) async =>
+        throw http.ClientException('detalle privado');
+    await expectLater(
+      service.generateItinerary(profile, ownItineraryId),
+      throwsA(failure(ItineraryFailure.outcomeUnknown)),
+    );
+  });
+
+  test('lectura posterior exige coincidencia del UUID y propietario', () async {
+    await signIn();
+    fetchItineraries = (request) async {
+      expect(request.url.queryParameters['id'], 'eq.$ownItineraryId');
+      expect(request.url.queryParameters['usuario_id'], 'eq.$testProfileId');
+      return response([itineraryFixture()]);
+    };
+    expect(
+      (await service.getOwnItinerary(profile, ownItineraryId))?.id,
+      ownItineraryId,
+    );
+    fetchItineraries = (_) async =>
+        response([itineraryFixture(id: secondItineraryId)]);
+    await expectLater(
+      service.getOwnItinerary(profile, ownItineraryId),
+      throwsA(failure(ItineraryFailure.invalidResponse)),
+    );
+    fetchItineraries = (_) async =>
+        response([itineraryFixture(owner: otherProfileId)]);
+    await expectLater(
+      service.getOwnItinerary(profile, ownItineraryId),
+      throwsA(failure(ItineraryFailure.invalidResponse)),
+    );
+  });
   test('sin sesión no consulta ninguna tabla', () async {
     await expectLater(
       service.listOwnItineraries(),

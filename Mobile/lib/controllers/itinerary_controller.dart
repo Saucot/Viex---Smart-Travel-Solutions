@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../models/itinerary_draft.dart';
 import '../models/user_itinerary.dart';
+import '../models/user_profile.dart';
 import '../services/itinerary_service.dart';
 import 'auth_controller.dart';
 import 'budget_controller.dart';
@@ -15,7 +19,21 @@ enum ItineraryStatus {
   error,
 }
 
-/// Coordina solo consulta/selección; no conoce ni invoca la Edge Function.
+enum ItineraryCreationStatus {
+  initial,
+  saving,
+  draftSaved,
+  requesting,
+  checking,
+  ready,
+  retryable,
+  failed,
+  unknown,
+  pending,
+  sessionInvalid,
+}
+
+/// Comparte los itinerarios propios entre creación, agenda, presupuesto y mapa.
 class ItineraryController extends ChangeNotifier {
   ItineraryController({
     required AuthController authController,
@@ -39,6 +57,51 @@ class ItineraryController extends ChangeNotifier {
   List<UserItinerary> _itineraries = const [];
   UserItinerary? _selected;
   String? _message;
+  ItineraryCreationStatus _creation = ItineraryCreationStatus.initial;
+  String? _creationMessage;
+  ItineraryDraft? _unconfirmedDraft;
+  String? _draftId;
+  UserItinerary? _generated;
+  ItineraryFailure? _generationFailure;
+  List<UserItinerary>? _candidates;
+  Set<String> _knownIds = {};
+  // El valor indica si se alcanzó a observar el estado remoto generando.
+  final Map<String, bool> _unsettled = {};
+
+  ItineraryCreationStatus get creation => _creation;
+  String? get creationMessage => _creationMessage;
+  String? get draftId => _draftId;
+  UserItinerary? get generated => _generated;
+  List<UserItinerary>? get recoveryCandidates => _candidates;
+  bool get canCreate =>
+      !_disposed &&
+      _auth.confirmedProfile != null &&
+      _service.supportsGeneration;
+  bool get flowBusy => switch (_creation) {
+    ItineraryCreationStatus.saving ||
+    ItineraryCreationStatus.draftSaved ||
+    ItineraryCreationStatus.requesting ||
+    ItineraryCreationStatus.checking => true,
+    _ => false,
+  };
+  bool get hasFlow => _creation != ItineraryCreationStatus.initial;
+  bool get canSubmit =>
+      canCreate && !hasFlow && _status != ItineraryStatus.loading;
+  bool get canConsult =>
+      canCreate && !flowBusy && (_draftId != null || _unconfirmedDraft != null);
+  bool get canStartAnother =>
+      canCreate &&
+      !flowBusy &&
+      (_unconfirmedDraft == null || _candidates != null);
+  bool get canEditRequest =>
+      !flowBusy && _draftId == null && _unconfirmedDraft == null;
+  bool canOpenDraft(UserItinerary itinerary) =>
+      canCreate &&
+      !flowBusy &&
+      _status != ItineraryStatus.loading &&
+      _unconfirmedDraft == null &&
+      itinerary.ownerProfileId == _profileId &&
+      (itinerary.state == 'planeado' || itinerary.state == 'generando');
 
   ItineraryStatus get status => _status;
   List<UserItinerary> get itineraries => _itineraries;
@@ -57,7 +120,8 @@ class ItineraryController extends ChangeNotifier {
   bool get canLoad =>
       _authUserId != null &&
       _profileId != null &&
-      _status != ItineraryStatus.loading;
+      _status != ItineraryStatus.loading &&
+      !flowBusy;
 
   void _clearSelection() {
     _selected = null;
@@ -71,19 +135,16 @@ class ItineraryController extends ChangeNotifier {
 
   void _onAuthChanged() {
     if (_disposed) return;
-    final user = _auth.user;
-    final profile = _auth.profile;
-    final ready =
-        _auth.status == AuthStatus.authenticated &&
-        user != null &&
-        profile != null &&
-        profile.authId == user.id;
-    final nextUser = ready ? user.id : null;
-    final nextProfile = ready ? profile.id : null;
+    final profile = _auth.confirmedProfile;
+    final ready = profile != null;
+    final nextUser = profile?.authId;
+    final nextProfile = profile?.id;
     if (ready && _authUserId == nextUser && _profileId == nextProfile) return;
     ++_version;
     _authUserId = nextUser;
     _profileId = nextProfile;
+    _clearCreation();
+    _unsettled.clear();
     _itineraries = const [];
     _message = null;
     _clearSelection();
@@ -125,6 +186,302 @@ class ItineraryController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  void _clearCreation() {
+    _creation = ItineraryCreationStatus.initial;
+    _creationMessage = null;
+    _unconfirmedDraft = null;
+    _draftId = null;
+    _generated = null;
+    _generationFailure = null;
+    _candidates = null;
+    _knownIds = {};
+  }
+
+  void _stage(ItineraryCreationStatus stage, [String? message]) {
+    _creation = stage;
+    _creationMessage = message;
+    notifyListeners();
+  }
+
+  bool _isActiveSession(int revision) =>
+      !_disposed &&
+      _auth.sessionRevision == revision &&
+      _auth.confirmedProfile?.id == _profileId &&
+      _auth.confirmedProfile != null;
+
+  void startAnotherDraft() {
+    if (!canStartAnother) return;
+    _clearCreation();
+    notifyListeners();
+  }
+
+  Future<void> submitDraft(ItineraryDraft draft) async {
+    if (!canSubmit) return;
+    final profile = _auth.confirmedProfile!;
+    final revision = _auth.sessionRevision;
+    _knownIds = _itineraries.map((row) => row.id).toSet();
+    _stage(ItineraryCreationStatus.saving);
+    if (!_isActiveSession(revision)) return;
+    try {
+      final id = await _service.createDraft(profile, draft);
+      if (!_isActiveSession(revision)) return;
+      _draftId = id;
+      _stage(ItineraryCreationStatus.draftSaved);
+    } catch (error) {
+      if (!_isActiveSession(revision)) return;
+      final failure = safeItineraryException(error);
+      if (failure.kind == ItineraryFailure.outcomeUnknown) {
+        _unconfirmedDraft = draft;
+        await _findCandidates(revision);
+      } else {
+        _stage(
+          failure.kind == ItineraryFailure.session
+              ? ItineraryCreationStatus.sessionInvalid
+              : ItineraryCreationStatus.failed,
+          failure.message,
+        );
+      }
+      return;
+    }
+    await _requestGeneration(profile, revision);
+  }
+
+  Future<void> openDraft(UserItinerary itinerary) async {
+    if (!canOpenDraft(itinerary)) return;
+    _clearCreation();
+    _draftId = itinerary.id;
+    await _readDraft(_auth.confirmedProfile!, _auth.sessionRevision);
+  }
+
+  Future<void> consultCreation() async {
+    if (!canConsult) return;
+    final revision = _auth.sessionRevision;
+    if (_draftId == null) {
+      await _findCandidates(revision);
+    } else {
+      await _readDraft(_auth.confirmedProfile!, revision);
+    }
+  }
+
+  Future<void> _findCandidates(int revision) async {
+    final draft = _unconfirmedDraft!;
+    _candidates = null;
+    _stage(ItineraryCreationStatus.checking);
+    if (!_isActiveSession(revision)) return;
+    try {
+      final rows = await _service.listOwnItineraries();
+      if (!_isActiveSession(revision)) return;
+      if (rows.any((row) => row.ownerProfileId != _profileId) ||
+          rows.map((row) => row.id).toSet().length != rows.length) {
+        throw const ItineraryServiceException(ItineraryFailure.invalidResponse);
+      }
+      _candidates = List.unmodifiable(
+        rows.where(
+          (row) =>
+              !_knownIds.contains(row.id) &&
+              row.name == draft.name &&
+              row.destination == draft.destination &&
+              row.startDate == draft.start &&
+              row.endDate == draft.end &&
+              row.budget == draft.budget,
+        ),
+      );
+      _itineraries = List.unmodifiable(rows);
+      _status = rows.isEmpty ? ItineraryStatus.empty : ItineraryStatus.loaded;
+      _message = null;
+      _stage(
+        ItineraryCreationStatus.unknown,
+        'Supabase no confirmó el guardado. Revisa los posibles viajes antes '
+        'de iniciar otra solicitud.',
+      );
+    } catch (error) {
+      if (!_isActiveSession(revision)) return;
+      _stage(
+        ItineraryCreationStatus.unknown,
+        'Supabase no confirmó el guardado y no pudimos consultar tus viajes. '
+        'Consulta de nuevo antes de iniciar otra solicitud.',
+      );
+    }
+  }
+
+  Future<void> useCandidate(String id) async {
+    if (!canConsult ||
+        _draftId != null ||
+        !(_candidates?.any((row) => row.id == id) ?? false)) {
+      return;
+    }
+    _draftId = id;
+    _unconfirmedDraft = null;
+    _candidates = null;
+    await _readDraft(_auth.confirmedProfile!, _auth.sessionRevision);
+  }
+
+  Future<void> retryGeneration() async {
+    if (!canConsult || _creation != ItineraryCreationStatus.retryable) return;
+    await _requestGeneration(_auth.confirmedProfile!, _auth.sessionRevision);
+  }
+
+  Future<void> _requestGeneration(UserProfile profile, int revision) async {
+    final id = _draftId!;
+    // Una lectura fresca evita reenviar solicitudes para viajes ya generados.
+    if (!await _readDraft(profile, revision, forRequest: true) ||
+        !_isActiveSession(revision)) {
+      return;
+    }
+    _stage(ItineraryCreationStatus.requesting);
+    if (!_isActiveSession(revision)) return;
+    _generationFailure = null;
+    try {
+      await _service.generateItinerary(profile, id);
+      if (!_isActiveSession(revision)) return;
+      _unsettled[id] = false;
+    } catch (error) {
+      if (!_isActiveSession(revision)) return;
+      _generationFailure = safeItineraryException(error).kind;
+      if (_generationFailure == ItineraryFailure.outcomeUnknown ||
+          _generationFailure == ItineraryFailure.network) {
+        _unsettled[id] = false;
+      }
+    }
+    if (_generationFailure == ItineraryFailure.session) {
+      _stage(
+        ItineraryCreationStatus.sessionInvalid,
+        'El servicio rechazó la sesión. Vuelve a iniciar sesión y recupera '
+        'el borrador en Mis itinerarios.',
+      );
+      return;
+    }
+    await _readDraft(profile, revision);
+  }
+
+  /// Devuelve true solo cuando una lectura fresca permite invocar el generador.
+  Future<bool> _readDraft(
+    UserProfile profile,
+    int revision, {
+    bool forRequest = false,
+  }) async {
+    final id = _draftId!;
+    _stage(ItineraryCreationStatus.checking);
+    if (!_isActiveSession(revision)) return false;
+    try {
+      final row = await _service.getOwnItinerary(profile, id);
+      if (!_isActiveSession(revision)) return false;
+      if (row == null || row.ownerProfileId != profile.id || row.id != id) {
+        _stage(
+          ItineraryCreationStatus.unknown,
+          'El itinerario todavía no está disponible para esta cuenta.',
+        );
+        return false;
+      }
+      _storeItinerary(row);
+      if (row.state == 'generado' && row.canRequestSimulation) {
+        _unsettled.remove(id);
+        _generated = row;
+        _selected = row;
+        _budget.selectItinerary(id, contentRevision: row.contentRevision);
+        final listVersion = _version;
+        _stage(ItineraryCreationStatus.ready);
+        unawaited(_refreshConfirmedList(row, revision, listVersion));
+        return false;
+      }
+      if (row.state == 'generando') {
+        if (_unsettled.containsKey(id)) _unsettled[id] = true;
+        _stage(
+          ItineraryCreationStatus.pending,
+          'El viaje sigue en generación. Consulta más tarde.',
+        );
+        return false;
+      }
+      if (row.state != 'planeado' ||
+          row.generatedContentStatus != GeneratedContentStatus.missing) {
+        _stage(
+          ItineraryCreationStatus.unknown,
+          'El contenido guardado no permite confirmar ni repetir la generación.',
+        );
+        return false;
+      }
+      if (_unsettled[id] == false) {
+        _stage(
+          ItineraryCreationStatus.unknown,
+          'El borrador existe, pero la solicitud anterior podría seguir activa. '
+          'Consulta el estado antes de repetirla.',
+        );
+        return false;
+      }
+      _unsettled.remove(id);
+      final failure = _generationFailure;
+      if (failure == ItineraryFailure.requestRejected ||
+          failure == ItineraryFailure.forbidden ||
+          failure == ItineraryFailure.notFound ||
+          failure == ItineraryFailure.session) {
+        _stage(
+          ItineraryCreationStatus.failed,
+          ItineraryServiceException(failure!).message,
+        );
+        return false;
+      }
+      if (forRequest) return true;
+      _stage(
+        ItineraryCreationStatus.retryable,
+        failure == null
+            ? 'Tu borrador está guardado.'
+            : ItineraryServiceException(failure).message,
+      );
+      return true;
+    } catch (error) {
+      if (!_isActiveSession(revision)) return false;
+      final failure = safeItineraryException(error);
+      _stage(
+        failure.kind == ItineraryFailure.session
+            ? ItineraryCreationStatus.sessionInvalid
+            : ItineraryCreationStatus.unknown,
+        'El borrador está identificado, pero no pudimos confirmar su estado. '
+        'Consulta nuevamente antes de generar.',
+      );
+      return false;
+    }
+  }
+
+  Future<void> _refreshConfirmedList(
+    UserItinerary confirmed,
+    int revision,
+    int listVersion,
+  ) async {
+    if (!_isActiveSession(revision)) return;
+    try {
+      final rows = await _service.listOwnItineraries();
+      if (!_isActiveSession(revision) ||
+          !_isCurrent(listVersion) ||
+          !identical(_generated, confirmed) ||
+          rows.any((row) => row.ownerProfileId != confirmed.ownerProfileId) ||
+          rows.map((row) => row.id).toSet().length != rows.length) {
+        return;
+      }
+      // Conserva la instantánea confirmada y la selección asociada.
+      _itineraries = _withItinerary(rows, confirmed);
+      notifyListeners();
+    } catch (_) {
+      // La fila confirmada sigue disponible si falla la actualización de la lista.
+    }
+  }
+
+  void _storeItinerary(UserItinerary row) {
+    _itineraries = _withItinerary(_itineraries, row);
+    if (_selected?.id == row.id) _clearSelection();
+    _status = ItineraryStatus.loaded;
+    _message = null;
+  }
+
+  List<UserItinerary> _withItinerary(
+    List<UserItinerary> rows,
+    UserItinerary row,
+  ) => List.unmodifiable(
+    [...rows.where((item) => item.id != row.id), row]..sort((a, b) {
+      final byName = a.name.compareTo(b.name);
+      return byName == 0 ? a.id.compareTo(b.id) : byName;
+    }),
+  );
 
   bool selectItinerary(String? id) {
     if (_disposed || _status != ItineraryStatus.loaded) return false;

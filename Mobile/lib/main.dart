@@ -196,7 +196,8 @@ GoRouter buildViexRouter({
     _exploreRoute(authController),
     GoRoute(
       path: '/itinerarios',
-      builder: (_, _) => ItinerariesView(
+      builder: (_, state) => ItinerariesView(
+        focusItineraryId: state.uri.queryParameters['ver'],
         controller: itineraryController,
         authController: authController,
         budgetController: budgetController,
@@ -207,7 +208,11 @@ GoRouter buildViexRouter({
       builder: (_, _) => ListenableBuilder(
         listenable: authController,
         builder: (_, _) => ItineraryDraftView(
-          key: ValueKey((authController.status, authController.user?.id)),
+          key: ValueKey((
+            authController.status,
+            authController.sessionRevision,
+          )),
+          controller: itineraryController,
           isDemo:
               authController.status == AuthStatus.unauthenticated &&
               !authController.isLoading,

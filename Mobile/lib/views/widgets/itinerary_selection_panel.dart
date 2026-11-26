@@ -11,11 +11,13 @@ class ItinerarySelectionPanel extends StatelessWidget {
     required this.controller,
     this.showHeading = true,
     this.travelCards = false,
+    this.onOpenDraft,
   });
 
   final ItineraryController controller;
   final bool showHeading;
   final bool travelCards;
+  final ValueChanged<UserItinerary>? onOpenDraft;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -74,7 +76,10 @@ class ItinerarySelectionPanel extends StatelessWidget {
         if (travelCards && controller.itineraries.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: TravelStrip(controller: controller),
+            child: TravelStrip(
+              controller: controller,
+              onOpenDraft: onOpenDraft,
+            ),
           )
         else
           for (final itinerary in controller.itineraries)

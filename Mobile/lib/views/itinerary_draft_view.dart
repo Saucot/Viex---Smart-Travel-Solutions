@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../controllers/budget_controller.dart';
+import '../controllers/itinerary_controller.dart';
+import '../models/itinerary_draft.dart';
 
 import 'widgets/demo_experience.dart';
 import 'widgets/natural_travel.dart';
 import 'widgets/natural_ui.dart';
 
-/// Reúne preferencias locales. La creación remota necesita un flujo autorizado de borrador.
 class ItineraryDraftView extends StatefulWidget {
-  const ItineraryDraftView({super.key, required this.isDemo});
+  const ItineraryDraftView({
+    super.key,
+    required this.isDemo,
+    required this.controller,
+  });
   final bool isDemo;
+  final ItineraryController controller;
 
   @override
   State<ItineraryDraftView> createState() => _ItineraryDraftViewState();
@@ -95,8 +104,9 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
     maxLength: 150,
     decoration: InputDecoration(labelText: title, prefixIcon: Icon(icon)),
     textCapitalization: TextCapitalization.sentences,
-    validator: (value) =>
-        value == null || value.trim().isEmpty ? 'Completa este campo' : null,
+    validator: (value) => ItineraryDraft.validTitle(value)
+        ? null
+        : 'Escribe entre 1 y 150 caracteres.',
   );
 
   void _reviewPreferences() {
@@ -105,14 +115,33 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
     setState(() => _review = true);
   }
 
+  void _submit() {
+    final draft = ItineraryDraft(
+      name: _name.text,
+      destination: _destination.text,
+      start: _start!,
+      end: _end!,
+      budgetCents: BudgetController.parseBudgetCents(_budget.text)!,
+      interests: _interests,
+    );
+    widget.controller.submitDraft(draft);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (context, _) => _buildForm(context),
+  );
+
+  Widget _buildForm(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Crear itinerario')),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 580),
-          child: _review
+          child: !widget.isDemo && widget.controller.hasFlow
+              ? _creationPanel(context)
+              : _review
               ? _summary(context)
               : Form(
                   key: _form,
@@ -214,11 +243,15 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
                               Icons.account_balance_wallet_outlined,
                             ),
                           ),
-                          validator: (text) =>
-                              RegExp(r'^\d+(?:[.,]\d{1,2})?$')
-                                  .hasMatch(text?.trim() ?? '')
-                              ? null
-                              : 'Escribe un importe válido, con hasta dos decimales',
+                          validator: (text) {
+                            final error = BudgetController.validateBudget(text);
+                            if (error != null) return error;
+                            return ItineraryDraft.validBudget(
+                                  BudgetController.parseBudgetCents(text),
+                                )
+                                ? null
+                                : 'El máximo es 99,999,999.99 MXN.';
+                          },
                         ),
                         const SizedBox(height: 12),
                         FilledButton(
@@ -280,12 +313,13 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
               'El catálogo de demostración no tiene muestras para estos intereses.',
             ),
         ] else ...[
-          const Text(
-            'La generación se habilitará cuando esté disponible la creación segura de borradores.',
-          ),
-          const FilledButton(
-            onPressed: null,
-            child: Text('Generar itinerario'),
+          if (!widget.controller.canCreate)
+            const Text(
+              'La generación requiere una sesión y un perfil propio disponibles.',
+            ),
+          FilledButton(
+            onPressed: widget.controller.canSubmit ? _submit : null,
+            child: const Text('Generar itinerario'),
           ),
         ],
         OutlinedButton(
@@ -294,5 +328,179 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
         ),
       ],
     );
+  }
+
+  Widget _creationPanel(BuildContext context) {
+    final controller = widget.controller;
+    final trip = controller.generated;
+    final stage = controller.creation;
+    final title = switch (stage) {
+      ItineraryCreationStatus.saving =>
+        'Guardando las preferencias de tu viaje…',
+      ItineraryCreationStatus.draftSaved => 'Borrador guardado',
+      ItineraryCreationStatus.requesting => 'Preparando tu próxima aventura',
+      ItineraryCreationStatus.checking =>
+        controller.draftId == null
+            ? 'Consultando tus viajes…'
+            : 'Comprobando el borrador guardado…',
+      ItineraryCreationStatus.ready => '¡Tu aventura está lista!',
+      ItineraryCreationStatus.pending => 'Generación en curso',
+      ItineraryCreationStatus.unknown => 'Resultado pendiente de confirmar',
+      ItineraryCreationStatus.sessionInvalid => 'Comprueba tu sesión',
+      ItineraryCreationStatus.retryable => 'Borrador guardado',
+      _ => 'No pudimos completar la solicitud',
+    };
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        NaturalCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (controller.flowBusy) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
+              ],
+              if (stage == ItineraryCreationStatus.requesting)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Tu borrador está guardado. Estamos preparando propuestas '
+                    'según tus intereses, fechas y presupuesto.',
+                  ),
+                ),
+              if (controller.creationMessage case final message?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(message),
+                ),
+              if (trip != null) ...[
+                const SizedBox(height: 8),
+                Text(trip.name),
+                Text(trip.destination),
+                if (trip.startDate != null && trip.endDate != null)
+                  Text(
+                    '${travelDate(trip.startDate!)} – ${travelDate(trip.endDate!)}',
+                  ),
+                Text(
+                  'Días con actividades: ${trip.originalActivities.map((a) => a.day).toSet().length}',
+                ),
+                if (trip.budget case final budget?)
+                  Text('Presupuesto: ${budget.toStringAsFixed(2)} MXN'),
+                Text(
+                  'Costo estimado: ${trip.originalActivities.fold<num>(0, (sum, activity) => sum + activity.cost).toStringAsFixed(2)} MXN',
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (controller.recoveryCandidates case final candidates?) ...[
+          const SizedBox(height: 12),
+          Text(
+            candidates.isEmpty
+                ? 'No se encontraron coincidencias en la consulta actual.'
+                : 'Encontramos posibles coincidencias. Comprueba el UUID antes de elegir.',
+          ),
+          for (final candidate in candidates)
+            Card(
+              child: ListTile(
+                title: Text(candidate.name),
+                subtitle: Text(
+                  '${candidate.destination}\nEstado: ${candidate.state ?? 'Sin indicar'}\n${candidate.id}',
+                ),
+                onTap: () => controller.useCandidate(candidate.id),
+              ),
+            ),
+        ],
+        const SizedBox(height: 12),
+        if (trip != null)
+          FilledButton(
+            onPressed: () {
+              if (controller.selectItinerary(trip.id)) {
+                context.go(
+                  Uri(
+                    path: '/itinerarios',
+                    queryParameters: {'ver': trip.id},
+                  ).toString(),
+                );
+              }
+            },
+            child: const Text('Ver mi itinerario'),
+          )
+        else ...[
+          if (stage == ItineraryCreationStatus.retryable)
+            FilledButton(
+              onPressed: controller.retryGeneration,
+              child: const Text('Generar desde este borrador'),
+            )
+          else if (controller.canConsult)
+            FilledButton.tonal(
+              onPressed: controller.consultCreation,
+              child: const Text('Consultar estado'),
+            ),
+          if (!controller.flowBusy)
+            OutlinedButton(
+              onPressed: () => context.go('/itinerarios'),
+              child: const Text('Volver a mis itinerarios'),
+            ),
+          if (stage == ItineraryCreationStatus.failed &&
+              controller.canEditRequest)
+            TextButton(
+              onPressed: () {
+                controller.startAnotherDraft();
+                setState(() => _review = false);
+              },
+              child: const Text('Editar preferencias'),
+            )
+          else if (controller.canStartAnother)
+            TextButton(
+              onPressed: _startAnother,
+              child: const Text('Iniciar otro viaje'),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _startAnother() async {
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Iniciar otro viaje?'),
+        content: const Text(
+          'Se abrirá un formulario nuevo. La solicitud anterior puede seguir '
+          'en Supabase. Vuelve a Mis itinerarios para recuperarla.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Abrir formulario'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || proceed != true) return;
+    widget.controller.startAnotherDraft();
+    _form.currentState?.reset();
+    setState(() {
+      _review = false;
+      _name.clear();
+      _destination.clear();
+      _budget.clear();
+      _interests.clear();
+      _start = null;
+      _end = null;
+    });
   }
 }
