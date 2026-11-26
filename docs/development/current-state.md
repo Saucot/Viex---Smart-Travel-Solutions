@@ -14,6 +14,13 @@ Corte documental del **2026-11-09** sobre `main` en `06e245a`. Contrastamos el h
 - **Implementado en rama:** `feat/mobile-user-registration` parte de `2ba7903`. El alta con sesión vuelve a una sección previa o a Inicio después de cargar el perfil. El alta sin sesión presenta la confirmación pendiente. El SDK restaura la sesión bajo [D-013](decisions.md#d-013--restauración-local-de-la-sesión-auth). La versión de rama todavía requiere validación física del acceso directo, reinicio y cierre de sesión. [Auth en Flutter](../../Mobile/lib/services/supabase_auth_service.dart)
 - **Verificado localmente:** análisis sin incidencias y 883 pruebas aprobadas. La suite usa respuestas HTTP y preferencias simuladas para probar el alta, la restauración con el SDK fijado, la renovación y el borrado en un reinicio. [Pruebas de restauración](../../Mobile/test/services/supabase_session_restore_test.dart) · [Pruebas de registro](../../Mobile/test/views/sign_up_view_test.dart)
 
+## Creación de itinerarios en Mobile
+
+- **Implementado en `feat/mobile-itinerary-generation` sobre `9fe2d44`:** el formulario autenticado crea un borrador mediante el INSERT de siete columnas autorizado por P03, invoca `generar-itinerarios` con el UUID devuelto y verifica el contenido persistido antes de seleccionar el viaje. La lista permite reabrir borradores y consultar generaciones pendientes. [Flujo Mobile](../../Mobile/README.md#creación-y-recuperación-de-itinerarios)
+- **Confirmado por el usuario en el entorno objetivo:** las consultas C21–C27 acreditaron el INSERT por columna, el SELECT de `authenticated` y la ausencia de UPDATE y DELETE para ese rol. La función desplegada exige Bearer y conserva su configuración JWT.
+- **Verificado localmente:** `flutter analyze --no-pub` sin incidencias y 924 pruebas aprobadas con `flutter test --no-pub`, frente a 883 en `9fe2d44`. Las pruebas nuevas usan HTTP simulado y dobles para los permisos del payload, la reconciliación, el aislamiento y la navegación. No se ejecutó el flujo con servicios remotos.
+- **Pendiente de evidencia operativa:** alta y generación autenticadas en Android, recuperación tras pérdida de conexión y reinicio, y aislamiento entre cuentas sobre datos remotos. Un registro atascado en `generando` requiere intervención de Backend. La generación no acredita disponibilidad, tarifas ni ubicaciones de experiencias comerciales.
+
 ## Cómo interpretar este documento
 
 Se utilizan las siguientes clasificaciones:

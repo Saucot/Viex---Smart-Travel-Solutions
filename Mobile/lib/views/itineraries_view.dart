@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -15,11 +17,13 @@ class ItinerariesView extends StatelessWidget {
     required this.controller,
     required this.authController,
     required this.budgetController,
+    this.focusItineraryId,
   });
 
   final ItineraryController controller;
   final AuthController authController;
   final BudgetController budgetController;
+  final String? focusItineraryId;
 
   @override
   Widget build(BuildContext context) => NaturalScaffold(
@@ -54,17 +58,57 @@ class ItinerariesView extends StatelessWidget {
                     0,
                     (sum, activity) => sum + activity.cost,
                   );
+        final focus = trip != null && trip.id == focusItineraryId;
+        final agenda = NaturalSection(
+          title: 'Agenda original',
+          child: trip == null
+              ? const NaturalCard(
+                  child: Text(
+                    'Las actividades aparecerán cuando selecciones un itinerario compatible.',
+                  ),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (focus)
+                      Text(
+                        trip.name,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    if (focus) Text(trip.destination),
+                    if (trip.originalActivities.isEmpty)
+                      const NaturalCard(child: Text('Aún no hay actividades.'))
+                    else
+                      TripAgenda(
+                        activities: trip.originalActivities,
+                        auth: authController,
+                      ),
+                  ],
+                ),
+        );
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           children: [
+            if (focus) agenda,
             NaturalSection(
               title: 'Mis viajes',
               action: TextButton.icon(
                 onPressed: authController.isLoading
                     ? null
-                    : () => context.push('/itinerarios/crear'),
+                    : () {
+                        if (controller.creation ==
+                            ItineraryCreationStatus.ready) {
+                          controller.startAnotherDraft();
+                        }
+                        context.push('/itinerarios/crear');
+                      },
                 icon: const Icon(Icons.add),
-                label: const Text('Crear itinerario'),
+                label: Text(
+                  controller.hasFlow &&
+                          controller.creation != ItineraryCreationStatus.ready
+                      ? 'Continuar solicitud'
+                      : 'Crear itinerario',
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -93,6 +137,10 @@ class ItinerariesView extends StatelessWidget {
                       controller: controller,
                       showHeading: false,
                       travelCards: true,
+                      onOpenDraft: (trip) {
+                        unawaited(controller.openDraft(trip));
+                        context.push('/itinerarios/crear');
+                      },
                     ),
                 ],
               ),
@@ -104,15 +152,7 @@ class ItinerariesView extends StatelessWidget {
                 onOpen: () => context.push('/mapa'),
               ),
               const SizedBox(height: 20),
-              NaturalSection(
-                title: 'Agenda original',
-                child: trip.originalActivities.isEmpty
-                    ? const NaturalCard(child: Text('Aún no hay actividades.'))
-                    : TripAgenda(
-                        activities: trip.originalActivities,
-                        auth: authController,
-                      ),
-              ),
+              if (!focus) agenda,
             ] else ...[
               const NaturalSection(
                 title: 'Mapa del itinerario',
@@ -120,14 +160,7 @@ class ItinerariesView extends StatelessWidget {
                   child: Text('Elige un itinerario para ver sus ubicaciones.'),
                 ),
               ),
-              const NaturalSection(
-                title: 'Agenda original',
-                child: NaturalCard(
-                  child: Text(
-                    'Las actividades aparecerán cuando selecciones un itinerario compatible.',
-                  ),
-                ),
-              ),
+              agenda,
             ],
             NaturalSection(
               title: 'Presupuesto',

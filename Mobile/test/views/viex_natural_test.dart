@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -22,6 +24,7 @@ Future<GoRouter> _mount(
   Size size = const Size(393, 852),
   double scale = 1,
   FakeAuthService? auth,
+  FakeItineraryService? itineraries,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -31,7 +34,11 @@ Future<GoRouter> _mount(
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   if (auth != null) addTearDown(auth.close);
   await tester.pumpWidget(
-    auth == null ? const MyApp() : MyApp(authService: auth),
+    auth == null
+        ? const MyApp()
+        : itineraries == null
+        ? MyApp(authService: auth)
+        : MyApp(authService: auth, itineraryService: itineraries),
   );
   return GoRouter.of(tester.element(find.byType(WelcomeView)));
 }
@@ -276,7 +283,7 @@ void main() {
 
   for (final guest in [true, false]) {
     testWidgets(
-      'la planificación valida fechas y respeta el alcance local ($guest)',
+      'la planificación valida fechas y separa la demostración con servicio indisponible ($guest)',
       (tester) async {
         final service = FakeAuthService();
         if (!guest) service.user = testAuthUser;
@@ -336,6 +343,119 @@ void main() {
     );
   }
 
+  testWidgets(
+    'alta y generación esperan la lectura persistida a 150% de texto',
+    (tester) async {
+      final auth = FakeAuthService()..user = testAuthUser;
+      final inserted = Completer<String>();
+      final generating = Completer<void>();
+      final generated = UserItinerary.fromJson(
+        itineraryFixture(name: 'Viaje de prueba'),
+      );
+      final planned = UserItinerary.fromJson(
+        itineraryFixture(generated: false)..['estado'] = 'planeado',
+      );
+      var current = planned;
+      var inserts = 0;
+      var invocations = 0;
+      final service = FakeItineraryService()
+        ..insertDraft = (_, draft) {
+          inserts++;
+          expect(draft.name, 'Viaje de prueba');
+          return inserted.future;
+        }
+        ..findDraft = (_, _) async {
+          return current;
+        }
+        ..invokeGeneration = (_, _) {
+          invocations++;
+          return generating.future;
+        };
+      final router = await _mount(
+        tester,
+        size: const Size(360, 760),
+        scale: 1.5,
+        auth: auth,
+        itineraries: service,
+      );
+      router.go('/itinerarios/crear');
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).at(0), 'Torreón');
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'Viaje de prueba',
+      );
+      await _tap(tester, find.text('Cultura'));
+      await tester.enterText(find.byType(TextFormField).at(2), '350,50');
+      for (final label in ['Inicio', 'Finalización']) {
+        await _tap(tester, find.widgetWithText(OutlinedButton, label));
+        await _tap(tester, find.text('Aceptar'));
+      }
+      await _tap(tester, find.text('Revisar preferencias'));
+      final action = find.widgetWithText(FilledButton, 'Generar itinerario');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pump();
+      expect(find.textContaining('Guardando las preferencias'), findsOneWidget);
+      expect(action, findsNothing);
+      expect(inserts, 1);
+      inserted.complete(ownItineraryId);
+      await tester.pump();
+      expect(find.text('Preparando tu próxima aventura'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('¡Tu aventura está lista!'), findsNothing);
+      expect(invocations, 1);
+      current = generated;
+      generating.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('¡Tu aventura está lista!'), findsOneWidget);
+      await _tap(tester, find.text('Ver mi itinerario'));
+      expect(find.text('Agenda original'), findsOneWidget);
+      expect(find.text('Actividad de prueba'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'reabre un borrador desde Mis viajes y un resultado tardío no navega',
+    (tester) async {
+      final auth = FakeAuthService()..user = testAuthUser;
+      final request = Completer<void>();
+      var current = UserItinerary.fromJson(
+        itineraryFixture(generated: false)..['estado'] = 'planeado',
+      );
+      final service = FakeItineraryService()
+        ..fetch = () async {
+          return [current];
+        }
+        ..findDraft = (_, _) async {
+          return current;
+        }
+        ..invokeGeneration = (_, id) {
+          expect(id, ownItineraryId);
+          return request.future;
+        };
+      final router = await _mount(tester, auth: auth, itineraries: service);
+      router.go('/itinerarios');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Consultar mis itinerarios'));
+      await _tap(tester, find.text('Abrir borrador'));
+      final generate = find.text('Generar desde este borrador');
+      await tester.ensureVisible(generate);
+      await tester.tap(generate);
+      await tester.pump();
+      expect(find.text('Preparando tu próxima aventura'), findsOneWidget);
+      router.go('/itinerarios');
+      await tester.pumpAndSettle();
+      final destination = router.routeInformationProvider.value.uri;
+      current = UserItinerary.fromJson(itineraryFixture());
+      request.complete();
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri, destination);
+      expect(find.text('¡Tu aventura está lista!'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   test('el contador usa días civiles, conserva fechas ausentes y rechaza fechas inválidas', () {
     final trip = UserItinerary.fromJson(
       itineraryFixture()

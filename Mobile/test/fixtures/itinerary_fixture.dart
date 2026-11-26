@@ -1,4 +1,6 @@
+import 'package:viex/models/itinerary_draft.dart';
 import 'package:viex/models/user_itinerary.dart';
+import 'package:viex/models/user_profile.dart';
 import 'package:viex/services/itinerary_service.dart';
 
 import 'auth_fixture.dart';
@@ -40,6 +42,24 @@ Map<String, dynamic> itineraryFixture({
 
 class FakeItineraryService implements ItineraryService {
   int calls = 0;
+  Future<String> Function(UserProfile, ItineraryDraft)? insertDraft;
+  Future<UserItinerary?> Function(UserProfile, String)? findDraft;
+  Future<void> Function(UserProfile, String)? invokeGeneration;
+
+  @override
+  bool get supportsGeneration => true;
+
+  @override
+  Future<String> createDraft(UserProfile profile, ItineraryDraft draft) =>
+      insertDraft!(profile, draft);
+
+  @override
+  Future<UserItinerary?> getOwnItinerary(UserProfile profile, String id) =>
+      findDraft!(profile, id);
+
+  @override
+  Future<void> generateItinerary(UserProfile profile, String id) =>
+      invokeGeneration!(profile, id);
   Future<List<UserItinerary>> Function()? fetch;
   @override
   Future<List<UserItinerary>> listOwnItineraries() async {
