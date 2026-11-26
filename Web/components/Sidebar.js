@@ -13,9 +13,10 @@ export default function Sidebar() {
     <aside className="w-56 bg-viex-dark text-white min-h-screen p-4">
       <div className="mb-6 flex flex-col items-center">
         <img
-          src="/imagen3.png"
+          
           alt="VIEX B2B"
           className="h-20 w-auto object-contain"
+          src="IMG/imagen3.png"
         />
         <span className="text-[11px] font-bold tracking-widest text-viex-cyan mt-1">
           B2B
