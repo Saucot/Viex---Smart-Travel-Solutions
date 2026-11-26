@@ -8,6 +8,12 @@ Es una referencia técnica viva, no un roadmap, backlog, cronograma, manual de i
 
 Corte documental del **2026-11-09** sobre `main` en `06e245a`. Contrastamos el historial de integración con el código, las referencias QR y la evidencia reportada. Las pruebas y comprobaciones remotas citadas conservan el alcance de su ejecución original.
 
+## Actualización Mobile del 2026-11-25
+
+- **Reportado por el usuario:** en Android, con Confirm email temporalmente desactivado en el entorno académico, C19 acreditó la creación de la cuenta Auth y su perfil por trigger, con nombres y apellidos. La cuenta quedó confirmada automáticamente y `confirmation_sent_at` quedó nulo. El resultado acredita la creación de cuenta y perfil, y no verifica la propiedad del correo ni la navegación después del alta.
+- **Implementado en rama:** `feat/mobile-user-registration` parte de `2ba7903`. El alta con sesión vuelve a una sección previa o a Inicio después de cargar el perfil. El alta sin sesión presenta la confirmación pendiente. El SDK restaura la sesión bajo [D-013](decisions.md#d-013--restauración-local-de-la-sesión-auth). La versión de rama todavía requiere validación física del acceso directo, reinicio y cierre de sesión. [Auth en Flutter](../../Mobile/lib/services/supabase_auth_service.dart)
+- **Verificado localmente:** análisis sin incidencias y 883 pruebas aprobadas. La suite usa respuestas HTTP y preferencias simuladas para probar el alta, la restauración con el SDK fijado, la renovación y el borrado en un reinicio. [Pruebas de restauración](../../Mobile/test/services/supabase_session_restore_test.dart) · [Pruebas de registro](../../Mobile/test/views/sign_up_view_test.dart)
+
 ## Cómo interpretar este documento
 
 Se utilizan las siguientes clasificaciones:

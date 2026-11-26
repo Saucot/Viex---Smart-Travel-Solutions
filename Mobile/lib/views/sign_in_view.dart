@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
 import '../services/supabase_auth_service.dart';
+import 'widgets/auth_navigation.dart';
 import 'widgets/viex_ui.dart';
 
 /// Figma 39:4. Login real por correo; demostración separada de la sesión.
@@ -54,24 +55,11 @@ class _SignInViewState extends State<SignInView> {
     }
     if (!mounted) return;
     _password.clear();
-    final profile = widget.controller.confirmedProfile;
-    if (profile == null) return;
+    _openAfterAuthentication();
+  }
 
-    // El cambio de sesión también refresca las rutas protegidas de Misiones.
-    // Esperar ese frame evita que el refresco reponga la ruta de login al salir.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          ModalRoute.of(context)?.isCurrent != true ||
-          widget.controller.confirmedProfile != profile) {
-        return;
-      }
-      if (context.canPop()) {
-        context.pop();
-      } else {
-        context.go('/inicio');
-      }
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
+  void _openAfterAuthentication() {
+    finishAuthNavigation(context, widget.controller);
   }
 
   @override
@@ -146,6 +134,14 @@ class _SignInViewState extends State<SignInView> {
                           textAlign: TextAlign.center,
                           key: const Key('auth-message'),
                         ),
+                      if (widget.controller.canRetryProfile)
+                        TextButton(
+                          onPressed: () async {
+                            await widget.controller.retryProfile();
+                            if (mounted) _openAfterAuthentication();
+                          },
+                          child: const Text('Reintentar consulta del perfil'),
+                        ),
                       if (widget.controller.user != null)
                         TextButton(
                           onPressed: widget.controller.isLoading
@@ -161,7 +157,9 @@ class _SignInViewState extends State<SignInView> {
                         children: [
                           const Text('¿Aún no tienes cuenta?'),
                           TextButton(
-                            onPressed: () => context.go('/registro'),
+                            onPressed: widget.controller.isLoading
+                                ? null
+                                : () => context.push('/registro', extra: true),
                             child: const Text('Registrarse'),
                           ),
                         ],

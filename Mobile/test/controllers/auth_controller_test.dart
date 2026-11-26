@@ -17,6 +17,13 @@ void main() {
   );
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
+  Future<RegistrationResult> register() => controller.signUp(
+    email: 'test@example.invalid',
+    password: 'test-only-password',
+    name: 'Alex Daniel',
+    lastNames: 'Moreno García',
+  );
+
   setUp(() {
     service = FakeAuthService();
     controller = AuthController(service);
@@ -31,7 +38,170 @@ void main() {
     expect(controller.user, isNull);
     expect(controller.profile, isNull);
     expect(await controller.validAccessToken(), isNull);
+    expect(service.restorationCalls, 0);
   });
+
+  AuthController restart() {
+    controller.dispose();
+    return controller = AuthController(service);
+  }
+
+  test(
+    'valida sesión antes de cargar perfil y evita refrescos duplicados',
+    () async {
+      final saved = Completer<AuthUser?>();
+      final profile = Completer<UserProfile?>();
+      service
+        ..user = testAuthUser
+        ..restore = (() => saved.future)
+        ..fetchProfile = (_) => profile.future;
+      restart();
+      expect(controller.status, AuthStatus.restoring);
+      expect(await controller.validAccessToken(), isNull);
+      service.emit(testAuthUser);
+      expect(service.profileRequests, isEmpty);
+      saved.complete(testAuthUser);
+      await settle();
+      expect(controller.status, AuthStatus.loading);
+      service.emit(testAuthUser);
+      expect(service.profileRequests, [testAuthId]);
+      profile.complete(UserProfile.fromJson(profileFixture()));
+      await settle();
+      expect(controller.confirmedProfile?.id, testProfileId);
+      expect(service.loginCalls, 0);
+    },
+  );
+
+  for (final (failure, status) in [
+    (AuthFailure.sessionExpired, AuthStatus.sessionExpired),
+    (AuthFailure.session, AuthStatus.sessionInvalid),
+  ]) {
+    test('arranque rechaza credenciales guardadas: ${failure.name}', () async {
+      service
+        ..user = testAuthUser
+        ..restore = () async {
+          service.emit(null);
+          throw AuthServiceException(failure);
+        };
+      restart();
+      await settle();
+      expect(controller.status, status);
+      expect(controller.confirmedProfile, isNull);
+      expect(await controller.validAccessToken(), isNull);
+      expect(service.profileRequests, isEmpty);
+    });
+  }
+
+  test(
+    'error temporal de restauración ofrece otro intento sin exponer identidad',
+    () async {
+      service
+        ..user = testAuthUser
+        ..restore = () async {
+          service.events.addError(
+            const AuthServiceException(AuthFailure.network),
+          );
+          throw const AuthServiceException(AuthFailure.network);
+        };
+      restart();
+      await settle();
+      expect(controller.status, AuthStatus.error);
+      expect(controller.canRetryRestoration, isTrue);
+      expect(controller.user, isNull);
+      expect(service.profileRequests, isEmpty);
+      service.emit(testAuthUser);
+      await settle();
+      expect(service.profileRequests, isEmpty);
+      service.restore = () async => testAuthUser;
+      await controller.retryRestoration();
+      expect(controller.status, AuthStatus.authenticated);
+      expect(service.restorationCalls, 2);
+      expect(service.profileRequests, [testAuthId]);
+    },
+  );
+
+  test('logout descarta una restauración anterior que llega tarde', () async {
+    final pending = Completer<AuthUser?>();
+    service
+      ..user = testAuthUser
+      ..restore = () => pending.future;
+    restart();
+    expect(controller.status, AuthStatus.restoring);
+    await controller.signOut();
+    pending.complete(testAuthUser);
+    await settle();
+    expect(controller.status, AuthStatus.unauthenticated);
+    expect(service.profileRequests, isEmpty);
+    restart();
+    expect(controller.status, AuthStatus.unauthenticated);
+    expect(service.restorationCalls, 1);
+  });
+
+  test(
+    'alta pendiente, sin perfil ni acceso; bloquea un segundo envío',
+    () async {
+      final pending = Completer<AuthUser?>();
+      service.register = () => pending.future;
+      final first = register();
+      expect(controller.isLoading, isTrue);
+      expect(await register(), RegistrationResult.discarded);
+      expect(service.registrationCalls, 1);
+      pending.complete(null);
+      expect(await first, RegistrationResult.confirmationPending);
+      expect(controller.status, AuthStatus.unauthenticated);
+      expect(controller.confirmedProfile, isNull);
+      expect(await controller.validAccessToken(), isNull);
+      expect(service.profileRequests, isEmpty);
+    },
+  );
+
+  test('alta con sesión válida confirma el perfil propio una vez', () async {
+    service.register = () async => testAuthUser;
+    expect(await register(), RegistrationResult.authenticated);
+    expect(controller.confirmedProfile?.authId, testAuthId);
+    expect(service.profileRequests, [testAuthId]);
+  });
+
+  test('alta tardía se descarta después de cerrar sesión', () async {
+    final pending = Completer<AuthUser?>();
+    service.register = () => pending.future;
+    final first = register();
+    await controller.signOut();
+    pending.complete(testAuthUser);
+    expect(await first, RegistrationResult.discarded);
+    expect(controller.status, AuthStatus.unauthenticated);
+    expect(controller.confirmedProfile, isNull);
+    expect(service.profileRequests, isEmpty);
+  });
+
+  test('error de registro conserva el mensaje tipado y sin perfil', () async {
+    service.register = () async =>
+        throw const AuthServiceException(AuthFailure.rateLimited);
+    expect(await register(), RegistrationResult.failed);
+    expect(controller.status, AuthStatus.error);
+    expect(controller.message, contains('demasiadas solicitudes'));
+    expect(controller.confirmedProfile, isNull);
+  });
+
+  for (final missing in [true, false]) {
+    test(
+      'permite reintentar el perfil de la sesión vigente (ausente=$missing)',
+      () async {
+        service.fetchProfile = (_) async {
+          if (missing) return null;
+          throw const AuthServiceException(AuthFailure.network);
+        };
+        await login();
+        expect(controller.canRetryProfile, isTrue);
+        expect(await controller.validAccessToken(), isNull);
+        service.fetchProfile = (id) async =>
+            UserProfile.fromJson(profileFixture(authId: id));
+        await controller.retryProfile();
+        expect(controller.confirmedProfile?.authId, testAuthId);
+        expect(service.loginCalls, 1);
+      },
+    );
+  }
 
   test('fallo de red al obtener token no borra sesión ni perfil', () async {
     await login();

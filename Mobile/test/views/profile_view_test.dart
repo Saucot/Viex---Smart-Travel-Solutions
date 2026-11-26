@@ -152,7 +152,7 @@ void main() {
     rig.authService.emit(testAuthUser);
     await _mount(tester, rig, location: '/inicio');
 
-    expect(find.text('Hola, Álex de la Peña'), findsOneWidget);
+    expect(find.text('Hola, Álex'), findsOneWidget);
     await _openProfile(tester);
     expect(find.byType(NavigationBar), findsNothing);
     expect(

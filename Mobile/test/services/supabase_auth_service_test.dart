@@ -5,10 +5,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
+import 'package:viex/models/user_profile.dart' show AuthUser;
 import 'package:viex/services/supabase_auth_config.dart';
 import 'package:viex/services/supabase_auth_service.dart';
 
 import '../fixtures/auth_fixture.dart';
+
+class _PkceStorage extends GotrueAsyncStorage {
+  final _items = <String, String>{};
+
+  @override
+  Future<String?> getItem({required String key}) async => _items[key];
+
+  @override
+  Future<void> setItem({required String key, required String value}) async {
+    _items[key] = value;
+  }
+
+  @override
+  Future<void> removeItem({required String key}) async {
+    _items.remove(key);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +47,10 @@ void main() {
       'https://auth-tests.invalid',
       'sb_publishable_test-only',
       httpClient: httpClient,
-      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      authOptions: AuthClientOptions(
+        autoRefreshToken: false,
+        pkceAsyncStorage: _PkceStorage(),
+      ),
       postgrestOptions: const PostgrestClientOptions(retryEnabled: false),
     );
     addTearDown(() async {
@@ -46,6 +67,152 @@ void main() {
     email: ' test@example.invalid ',
     password: ' test-only-password ',
   );
+
+  Future<AuthUser?> register(AuthService service) => service.signUp(
+    email: ' test@example.invalid ',
+    password: ' test-only-password ',
+    name: ' Ana María ',
+    lastNames: " D’Ávila-López de la Cruz ",
+  );
+
+  test(
+    'alta envía solo los metadatos esperados y espera confirmación',
+    () async {
+      final requests = <String>[];
+      final client = clientWith((request) async {
+        requests.add(request.url.path);
+        expect(request.method, 'POST');
+        expect(request.url.queryParameters, isNot(contains('redirect_to')));
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['code_challenge'], isNotEmpty);
+        expect(body['code_challenge_method'], 's256');
+        expect(body['email'], 'test@example.invalid');
+        expect(body['password'], ' test-only-password ');
+        expect(body['data'], {
+          'nombre': 'Ana María',
+          'apellidos': 'D’Ávila-López de la Cruz',
+        });
+        expect(body, isNot(contains('confirmation')));
+        return jsonResponse(
+          authResponseFixture()['user']! as Map<String, dynamic>,
+        );
+      });
+      final service = SupabaseAuthService(client);
+      expect(await register(service), isNull);
+      expect(service.currentUser, isNull);
+      expect(await service.validAccessToken(), isNull);
+      expect(requests, ['/auth/v1/signup']);
+    },
+  );
+
+  test('alta con sesión válida habilita lectura del perfil propio', () async {
+    final requests = <String>[];
+    final service = SupabaseAuthService(
+      clientWith((request) async {
+        requests.add('${request.method} ${request.url.path}');
+        if (request.url.path.endsWith('/signup')) {
+          return jsonResponse(authResponseFixture());
+        }
+        return jsonResponse([
+          profileFixture()..['apellidos'] = 'Moreno García',
+        ]);
+      }),
+    );
+    await register(service);
+    expect(service.currentUser?.id, testAuthId);
+    expect(
+      (await service.getOwnProfile(testAuthId))?.lastNames,
+      'Moreno García',
+    );
+    expect(requests, ['POST /auth/v1/signup', 'GET /rest/v1/usuarios']);
+  });
+
+  for (final code in ['user_already_exists', 'email_exists']) {
+    test('respuesta $code usa el mismo estado neutro sin sesión', () async {
+      final service = SupabaseAuthService(
+        clientWith(
+          (_) async => jsonResponse({'code': code, 'msg': 'test-only'}, 422),
+        ),
+      );
+      expect(await register(service), isNull);
+      expect(service.currentUser, isNull);
+    });
+  }
+
+  test('alta rechaza una respuesta sin usuario ni sesión', () async {
+    final service = SupabaseAuthService(
+      clientWith((_) async => jsonResponse(<String, dynamic>{})),
+    );
+    await expectLater(register(service), throwsA(failure(AuthFailure.session)));
+  });
+
+  for (final (code, status, kind) in [
+    ('email_address_invalid', 422, AuthFailure.invalidEmail),
+    ('weak_password', 422, AuthFailure.weakPassword),
+    ('validation_failed', 422, AuthFailure.validation),
+    ('over_email_send_rate_limit', 429, AuthFailure.rateLimited),
+    ('unexpected_failure', 500, AuthFailure.unavailable),
+    ('unknown_code', 418, AuthFailure.other),
+  ]) {
+    test('error de alta $code solo muestra el mensaje local', () async {
+      final service = SupabaseAuthService(
+        clientWith(
+          (_) async => jsonResponse({'code': code, 'msg': 'test-only'}, status),
+        ),
+      );
+      await expectLater(
+        register(service),
+        throwsA(
+          failure(kind).having(
+            (e) => e.toString(),
+            'sin datos del servidor',
+            isNot(contains('test-only')),
+          ),
+        ),
+      );
+    });
+  }
+
+  test('error de red durante el alta se distingue de confirmación', () async {
+    final service = SupabaseAuthService(
+      clientWith((_) async => throw http.ClientException('test-only')),
+    );
+    await expectLater(register(service), throwsA(failure(AuthFailure.network)));
+  });
+
+  test('inicio de sesión informa que el correo está sin confirmar', () async {
+    final service = SupabaseAuthService(
+      clientWith(
+        (_) async => jsonResponse({
+          'code': 'email_not_confirmed',
+          'msg': 'test-only',
+        }, 400),
+      ),
+    );
+    await expectLater(
+      login(service),
+      throwsA(failure(AuthFailure.emailUnconfirmed)),
+    );
+  });
+
+  test('logout espera e invalida una sesión de alta que llega tarde', () async {
+    final pending = Completer<http.Response>();
+    final client = clientWith(
+      (request) async => request.url.path.endsWith('/signup')
+          ? pending.future
+          : jsonResponse(<String, dynamic>{}),
+    );
+    final service = SupabaseAuthService(client);
+    final rejected = expectLater(
+      register(service),
+      throwsA(failure(AuthFailure.session)),
+    );
+    final logout = service.signOut();
+    pending.complete(jsonResponse(authResponseFixture()));
+    await rejected;
+    await logout;
+    expect(client.auth.currentSession, isNull);
+  });
 
   test(
     'SDK login, identidad y consulta GET exclusiva del perfil propio',
@@ -68,7 +235,7 @@ void main() {
         expect(request.url.path, '/rest/v1/usuarios');
         expect(
           request.url.queryParameters['select'],
-          'id,auth_id,nombre,email',
+          'id,auth_id,nombre,apellidos,email',
         );
         expect(request.url.queryParameters['auth_id'], 'eq.$testAuthId');
         expect(request.headers['Authorization'], startsWith('Bearer '));
@@ -352,16 +519,9 @@ void main() {
     expect(service, isA<UnavailableAuthService>());
   });
 
-  test('opciones oficiales no guardan ni restauran sesión', () async {
-    expect(viexAuthOptions.persistSession, isFalse);
+  test('opciones oficiales conservan la sesión y la confirmación manual', () {
+    expect(viexAuthOptions.persistSession, isTrue);
     expect(viexAuthOptions.detectSessionInUri, isFalse);
-    final storage = viexAuthOptions.localStorage!;
-    expect(storage, isA<EmptyLocalStorage>());
-    await storage.initialize();
-    await storage.persistSession('test-only-secret');
-    expect(await storage.hasAccessToken(), isFalse);
-    expect(await storage.accessToken(), isNull);
-    await storage.removePersistedSession();
   });
 
   test('respuestas de Auth sin sesión no se aceptan como login', () async {

@@ -193,6 +193,18 @@ D-009 sustituye íntegramente la propuesta P-001. La convención de mensajes de 
 
 **Consecuencias:** Saúl implementó el aislamiento local en S7-02A, integrado mediante [PR #22](https://github.com/Saucot/Viex---Smart-Travel-Solutions/pull/22), merge `b59eeae`. `MissionController` observa `AuthUser.id`, reutiliza la limpieza/cancelación y libera su listener; no utiliza el ID del perfil ni el JWT como identidad. Las 773 pruebas locales reportadas, incluidas 30 nuevas, no validan persistencia remota, políticas RLS ni una visita física. Esta decisión no aprueba un esquema, una API o un despliegue de persistencia y no completa S7-02.
 
+### D-013 — Restauración local de la sesión Auth
+
+**Estado:** CONFIRMADA POR EL RESPONSABLE DEL FRENTE MOBILE
+
+**Fecha de registro:** 2026-11-25
+
+**Decisión:** El usuario autorizó sustituir la política de sesión exclusivamente en memoria. Supabase Flutter conserva la sesión con su almacenamiento oficial en las preferencias privadas de Android. En cada arranque con credenciales guardadas, la app exige una renovación válida y el perfil propio antes de habilitar el contexto autenticado. Un error temporal permite reintentar. El cierre de sesión espera el borrado local.
+
+**Protección:** Android excluye el archivo de preferencias usado por el SDK de las copias de seguridad y de la transferencia entre dispositivos. Se conserva el aislamiento de Android. El almacenamiento oficial de esta versión no cifra individualmente los tokens. No se guardan contraseñas ni se registran tokens en logs. La configuración pública del cliente sigue regida por D-006. [Configuración de Auth](../../Mobile/lib/services/supabase_auth_config.dart) · [Reglas de extracción Android](../../Mobile/android/app/src/main/res/xml/viex_data_extraction_rules.xml)
+
+**Alcance:** Esta decisión cubre la sesión Auth. El progreso, la selección y las simulaciones siguen sujetos al aislamiento de [D-012](#d-012--aislamiento-local-del-progreso-entre-sesiones). La política del correo se configura por entorno. Confirm email se desactivó temporalmente para pruebas académicas y la confirmación automática de ese entorno no acredita la propiedad del correo.
+
 ## Propuestas vigentes
 
 La convención de mensajes de commit continúa como recomendación, no como decisión confirmada. D-009 mantiene la política de ramas y revisión.

@@ -45,10 +45,14 @@ class FakeAuthService implements AuthService {
   final events = StreamController<AuthUser?>.broadcast(sync: true);
   AuthUser? user;
   int loginCalls = 0;
+  int registrationCalls = 0;
   int logoutCalls = 0;
   int refreshCalls = 0;
+  int restorationCalls = 0;
   final profileRequests = <String>[];
   Future<AuthUser> Function()? login;
+  Future<AuthUser?> Function()? register;
+  Future<AuthUser?> Function()? restore;
   Future<UserProfile?> Function(String)? fetchProfile;
   Future<String?> Function()? token;
   Future<String?> Function()? refresh;
@@ -58,6 +62,13 @@ class FakeAuthService implements AuthService {
   AuthUser? get currentUser => user;
   @override
   Stream<AuthUser?> get userChanges => events.stream;
+
+  @override
+  Future<AuthUser?> restoreSession() async {
+    restorationCalls++;
+    final handler = restore;
+    return handler == null ? user : handler();
+  }
 
   void emit(AuthUser? next) {
     user = next;
@@ -81,6 +92,19 @@ class FakeAuthService implements AuthService {
     return fetchProfile != null
         ? fetchProfile!(authUserId)
         : UserProfile.fromJson(profileFixture(authId: authUserId));
+  }
+
+  @override
+  Future<AuthUser?> signUp({
+    required String email,
+    required String password,
+    required String name,
+    required String lastNames,
+  }) async {
+    registrationCalls++;
+    final result = await register?.call();
+    if (result != null) emit(result);
+    return result;
   }
 
   @override

@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/profile_color_controller.dart';
 import '../models/user_profile.dart';
-import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
 
 extension on ProfileHeaderColor {
@@ -84,7 +83,7 @@ class _ProfileViewState extends State<ProfileView> {
     final color = canChooseColor
         ? widget.colors.colorFor(accountId)
         : ProfileHeaderColor.sky;
-    final name = profile?.name.trim() ?? '';
+    final name = profile?.fullName ?? '';
     final profileEmail = profile?.email.trim() ?? '';
     final email = profileEmail.isNotEmpty
         ? profileEmail
@@ -94,6 +93,7 @@ class _ProfileViewState extends State<ProfileView> {
       children: [
         _ProfileHeader(
           name: name,
+          initials: profile?.initials ?? '',
           email: email,
           color: color.swatch.$2,
           colorSelector: canChooseColor
@@ -159,6 +159,12 @@ class _ProfileViewState extends State<ProfileView> {
                     onPressed: () => context.push('/iniciar-sesion'),
                     child: const Text('Iniciar sesión'),
                   ),
+                ] else if (_auth.canRetryProfile) ...[
+                  const SizedBox(height: 20),
+                  FilledButton.tonal(
+                    onPressed: _auth.retryProfile,
+                    child: const Text('Reintentar consulta del perfil'),
+                  ),
                 ],
               ],
               if (!_auth.isLoading && _auth.user != null) ...[
@@ -188,12 +194,14 @@ class _ProfileViewState extends State<ProfileView> {
 class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader({
     required this.name,
+    required this.initials,
     required this.email,
     required this.color,
     required this.colorSelector,
   });
 
   final String name;
+  final String initials;
   final String email;
   final Color color;
   final Widget? colorSelector;
@@ -201,7 +209,6 @@ class _ProfileHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final initials = profileInitials(name);
 
     return DecoratedBox(
       key: const ValueKey('profile-header'),

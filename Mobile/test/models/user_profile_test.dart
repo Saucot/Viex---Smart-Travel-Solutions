@@ -4,6 +4,38 @@ import 'package:viex/models/user_profile.dart';
 import '../fixtures/auth_fixture.dart';
 
 void main() {
+  test('nombre compuesto, apellidos compuestos e iniciales Unicode', () {
+    final profile = UserProfile.fromJson(
+      profileFixture()
+        ..['nombre'] = '  E\u0301lodie   Anne '
+        ..['apellidos'] = '  D’Ávila-López   de la Cruz ',
+    );
+    expect(profile.firstName, 'E\u0301lodie');
+    expect(profile.fullName, 'E\u0301lodie Anne D’Ávila-López de la Cruz');
+    expect(profile.initials, 'E\u0301D');
+  });
+
+  test('perfil antiguo conserva iniciales sin deducir apellidos', () {
+    for (final lastNames in [null, '  ']) {
+      final profile = UserProfile.fromJson(
+        profileFixture()
+          ..['nombre'] = '  Alex  Daniel   Moreno García '
+          ..['apellidos'] = lastNames,
+      );
+      expect(profile.lastNames, isNull);
+      expect(profile.firstName, 'Alex');
+      expect(profile.fullName, 'Alex Daniel Moreno García');
+      expect(profile.initials, 'AG');
+    }
+  });
+
+  test('apellidos de tipo incorrecto producen un error seguro', () {
+    expect(
+      () => UserProfile.fromJson(profileFixture()..['apellidos'] = 42),
+      throwsFormatException,
+    );
+  });
+
   test('perfil conserva separados el ID propio y el ID de Auth', () {
     final profile = UserProfile.fromJson(profileFixture());
     expect(profile.id, testProfileId);

@@ -127,7 +127,7 @@ void main() {
       expect(find.text('Resumen del viaje'), findsNothing);
       router.go('/registro');
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('Validar formulario'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Crear cuenta'));
       expect(find.text('Las contraseñas deben coincidir'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

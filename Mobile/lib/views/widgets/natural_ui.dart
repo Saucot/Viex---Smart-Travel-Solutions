@@ -104,23 +104,13 @@ ThemeData naturalTheme() {
   );
 }
 
-String profileInitials(String name) {
-  final words = name.trim().split(RegExp(r'\s+', unicode: true));
-  if (words.first.isEmpty) return '';
-  return (words.length == 1
-          ? words.first.characters.first
-          : '${words.first.characters.first}${words.last.characters.first}')
-      .toUpperCase();
-}
-
 class AccountAvatar extends StatelessWidget {
-  const AccountAvatar({super.key, required this.name, this.radius = 20});
-  final String name;
+  const AccountAvatar({super.key, required this.initials, this.radius = 20});
+  final String initials;
   final double radius;
 
   @override
   Widget build(BuildContext context) {
-    final initials = profileInitials(name);
     return CircleAvatar(
       radius: radius,
       backgroundColor: ViexPalette.blue,
@@ -171,7 +161,7 @@ class NaturalScaffold extends StatelessWidget {
                       tooltip: 'Abrir menú de cuenta',
                       onPressed: Scaffold.of(context).openDrawer,
                       icon: AccountAvatar(
-                        name: auth.confirmedProfile?.name ?? '',
+                        initials: auth.confirmedProfile?.initials ?? '',
                       ),
                     ),
                   ),
@@ -234,13 +224,13 @@ class _AccountDrawer extends StatelessWidget {
                         const SizedBox(height: 16),
                         Center(
                           child: AccountAvatar(
-                            name: profile?.name ?? '',
+                            initials: profile?.initials ?? '',
                             radius: 44,
                           ),
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          profile?.name ??
+                          profile?.fullName ??
                               (auth.isLoading
                                   ? 'Comprobando sesión…'
                                   : switch (auth.status) {
