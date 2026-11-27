@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 
 const ERRORES_CANJE = {
@@ -18,6 +18,7 @@ export default function Cupones() {
 
   const [cupones, setCupones] = useState([]);
   const [acertijos, setAcertijos] = useState([]);
+  const [estadisticas, setEstadisticas] = useState({});
 
   // Formulario nuevo cupón
   const [titulo, setTitulo] = useState("");
@@ -45,6 +46,26 @@ export default function Cupones() {
     if (!url || !key) return null;
     return createBrowserClient(url, key);
   };
+
+  const cargarEstadisticas = useCallback(async (idComercio) => {
+    const supabase = getSupabase();
+    if (!supabase || !idComercio) return;
+
+    const { data, error } = await supabase.rpc("estadisticas_cupones_comercio", {
+      p_comercio_id: idComercio,
+    });
+
+    if (!error && data) {
+      const mapa = {};
+      data.forEach((row) => {
+        mapa[row.cupon_id] = {
+          obtenidos: Number(row.total_obtenidos || 0),
+          canjeados: Number(row.total_canjeados || 0),
+        };
+      });
+      setEstadisticas(mapa);
+    }
+  }, []);
 
   useEffect(() => {
     const inicializar = async () => {
@@ -96,19 +117,21 @@ export default function Cupones() {
       const supabase = getSupabase();
       if (!supabase) return;
 
-      const [{ data: misCupones, error: errCupones }, { data: misAcertijos, error: errAcertijos }] =
-        await Promise.all([
-          supabase
-            .from("cupones")
-            .select("*")
-            .eq("comercio_id", comercioId)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("acertijos")
-            .select("*")
-            .eq("comercio_id", comercioId)
-            .order("created_at", { ascending: false }),
-        ]);
+      const [
+        { data: misCupones, error: errCupones },
+        { data: misAcertijos, error: errAcertijos },
+      ] = await Promise.all([
+        supabase
+          .from("cupones")
+          .select("*")
+          .eq("comercio_id", comercioId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("acertijos")
+          .select("*")
+          .eq("comercio_id", comercioId)
+          .order("created_at", { ascending: false }),
+      ]);
 
       if (errCupones) setErrorMsg(`Error cargando cupones: ${errCupones.message}`);
       else setCupones(misCupones || []);
@@ -116,11 +139,12 @@ export default function Cupones() {
       if (errAcertijos) setErrorMsg(`Error cargando acertijos: ${errAcertijos.message}`);
       else setAcertijos(misAcertijos || []);
 
+      await cargarEstadisticas(comercioId);
       setCargando(false);
     };
 
     cargarDatosComercio();
-  }, [comercioId]);
+  }, [comercioId, cargarEstadisticas]);
 
   async function crearAcertijo(e) {
     e.preventDefault();
@@ -219,6 +243,10 @@ export default function Cupones() {
       setErrorMsg(`Error de base de datos: ${error.message}`);
     } else if (data) {
       setCupones([data, ...cupones]);
+      setEstadisticas((prev) => ({
+        ...prev,
+        [data.id]: { obtenidos: 0, canjeados: 0 },
+      }));
       setTitulo("");
       setRequiereAcertijo(false);
       setAcertijoSeleccionadoId("");
@@ -284,6 +312,8 @@ export default function Cupones() {
         texto: `Cupón canjeado con éxito (ID de canje: ${canjeId}).`,
       });
       setCodigoValidar("");
+      // Refresca el contador de canjes al instante
+      await cargarEstadisticas(comercioId);
     }
     setCanjeando(false);
   }
@@ -508,6 +538,8 @@ export default function Cupones() {
         <ul className="space-y-3 mt-4">
           {cupones.map((c) => {
             const acertijoAsociado = c.acertijo_id ? mapaAcertijos[c.acertijo_id] : null;
+            const stats = estadisticas[c.id] || { obtenidos: 0, canjeados: 0 };
+
             return (
               <li
                 key={c.id}
@@ -525,7 +557,7 @@ export default function Cupones() {
                     <p className="font-bold text-slate-800 text-lg">{c.titulo}</p>
                     <div className="flex flex-wrap items-center gap-2 mt-1">
                       <span className="text-xs text-slate-500 font-mono bg-slate-100 px-2 py-1 rounded">
-                        Ref: {c.codigo_qr}
+                        Código: {c.codigo_qr}
                       </span>
                       {acertijoAsociado ? (
                         <span className="text-xs bg-amber-100 text-amber-800 font-medium px-2 py-1 rounded">
@@ -536,6 +568,9 @@ export default function Cupones() {
                           Obtención directa
                         </span>
                       )}
+                      <span className="text-xs bg-blue-50 text-blue-700 border border-blue-200 font-semibold px-2.5 py-1 rounded">
+                        Canjeado: {stats.canjeados} {stats.canjeados === 1 ? "vez" : "veces"}
+                      </span>
                     </div>
                   </div>
                 </div>
