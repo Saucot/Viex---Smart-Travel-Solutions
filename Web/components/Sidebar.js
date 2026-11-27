@@ -1,6 +1,6 @@
 import Link from "next/link";
 import LogoutButton from "./LogoutButton";
-import imagen3 from './IMG/imagen3.png'
+import logoViex from "./IMG/imagen3.png";
 
 const links = [
   { href: "/dashboard", label: "Resumen" },
@@ -14,10 +14,9 @@ export default function Sidebar() {
     <aside className="w-56 bg-viex-dark text-white min-h-screen p-4">
       <div className="mb-6 flex flex-col items-center">
         <img
-          
+          src={logoViex.src}
           alt="VIEX B2B"
           className="h-20 w-auto object-contain"
-          src="{imagen3.src}"
         />
         <span className="text-[11px] font-bold tracking-widest text-viex-cyan mt-1">
           B2B
