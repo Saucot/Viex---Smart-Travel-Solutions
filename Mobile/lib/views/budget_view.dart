@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../controllers/budget_controller.dart';
 import '../controllers/itinerary_controller.dart';
+import '../models/user_itinerary.dart';
 import 'widgets/budget_simulation_panel.dart';
 import 'widgets/itinerary_selection_panel.dart';
 import 'widgets/viex_ui.dart';
@@ -13,10 +14,12 @@ class BudgetView extends StatefulWidget {
     super.key,
     required this.controller,
     this.itineraryController,
+    this.contextItineraryId,
   });
 
   final BudgetController controller;
   final ItineraryController? itineraryController;
+  final String? contextItineraryId;
 
   @override
   State<BudgetView> createState() => _BudgetViewState();
@@ -24,11 +27,37 @@ class BudgetView extends StatefulWidget {
 
 class _BudgetViewState extends State<BudgetView> {
   final _formKey = GlobalKey<FormState>();
+  bool get _contextual => widget.contextItineraryId != null;
+
+  UserItinerary? get _contextTrip {
+    final trip = widget.itineraryController?.selected;
+    return trip?.id == widget.contextItineraryId ? trip : null;
+  }
+
   late final TextEditingController _budgetInput = TextEditingController(
-    text: widget.controller.budgetCents == null
-        ? ''
-        : _amount(widget.controller.budgetCents!),
+    text: _initialBudget(),
   );
+
+  String _initialBudget() {
+    final controller = widget.controller;
+    if (!_contextual) {
+      final cents = controller.budgetCents;
+      return cents == null ? '' : _amount(cents);
+    }
+    final trip = _contextTrip;
+    if (trip == null) return '';
+    final simulation = controller.simulation;
+    final estimate =
+        simulation != null &&
+            simulation.itineraryId == trip.id &&
+            identical(
+              controller.simulationContentRevision,
+              trip.contentRevision,
+            )
+        ? simulation.maximumBudget
+        : trip.budget;
+    return estimate?.toStringAsFixed(2) ?? '';
+  }
 
   @override
   void dispose() {
@@ -45,16 +74,25 @@ class _BudgetViewState extends State<BudgetView> {
 
   void _requestSimulation() {
     if (_formKey.currentState!.validate()) {
-      widget.controller.updateBudget(_budgetInput.text);
       FocusScope.of(context).unfocus();
-      widget.controller.requestSimulation();
+      if (_contextual) {
+        if (_contextTrip == null) return;
+        final cents = BudgetController.parseBudgetCents(_budgetInput.text);
+        if (cents != null) {
+          widget.controller.requestSimulation(budgetCents: cents);
+        }
+      } else {
+        widget.controller.updateBudget(_budgetInput.text);
+        widget.controller.requestSimulation();
+      }
     }
   }
 
   void _onBudgetEdited() {
     final controller = widget.controller;
-    if (BudgetController.parseBudgetCents(_budgetInput.text) !=
-            controller.budgetCents &&
+    if ((_contextual ||
+            BudgetController.parseBudgetCents(_budgetInput.text) !=
+                controller.budgetCents) &&
         (controller.simulation != null || controller.isSimulating)) {
       controller.discardSimulation();
     }
@@ -63,6 +101,12 @@ class _BudgetViewState extends State<BudgetView> {
 
   @override
   Widget build(BuildContext context) {
+    if (_contextual) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Simular ajuste')),
+        body: _buildContextualBody(),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Presupuesto provisional')),
       body: SafeArea(
@@ -97,16 +141,7 @@ class _BudgetViewState extends State<BudgetView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ViexField(
-                            label: 'Presupuesto (MXN)',
-                            controller: _budgetInput,
-                            hint: 'Ej. 100.00',
-                            icon: Icons.account_balance_wallet_outlined,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            validator: BudgetController.validateBudget,
-                          ),
+                          _budgetField(),
                           const SizedBox(height: 8),
                           const Text(
                             'Usa punto o coma decimal, sin separadores de miles. '
@@ -182,36 +217,93 @@ class _BudgetViewState extends State<BudgetView> {
     );
   }
 
+  Widget _budgetField() => ViexField(
+    label: 'Presupuesto (MXN)',
+    controller: _budgetInput,
+    hint: 'Ej. 100.00',
+    icon: Icons.account_balance_wallet_outlined,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    validator: BudgetController.validateBudget,
+  );
+
+  Widget _buildContextualBody() => SafeArea(
+    child: ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.controller,
+        widget.itineraryController,
+      ]),
+      builder: (context, _) {
+        final trip = _contextTrip;
+        if (trip == null) {
+          return const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'Vuelve a Mis itinerarios para seleccionar un viaje de tu cuenta.',
+            ),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(trip.name, style: Theme.of(context).textTheme.titleLarge),
+            if (trip.budget case final limit?)
+              Text('Presupuesto original: ${limit.toStringAsFixed(2)} MXN'),
+            const SizedBox(height: 8),
+            const Text(
+              'La simulación propone ajustes y conserva la agenda y el presupuesto guardados.',
+            ),
+            const SizedBox(height: 16),
+            Form(
+              key: _formKey,
+              onChanged: _onBudgetEdited,
+              child: _budgetField(),
+            ),
+            const SizedBox(height: 16),
+            _buildSimulationSection(),
+          ],
+        );
+      },
+    ),
+  );
   Widget _buildSimulationSection() {
     final controller = widget.controller;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Simulación de un itinerario propio',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Sección independiente de los ejemplos locales. Requiere una sesión '
-          'válida y un itinerario propio seleccionado. No guarda cambios.',
-        ),
-        const SizedBox(height: 12),
-        if (widget.itineraryController != null)
-          ItinerarySelectionPanel(controller: widget.itineraryController!),
-        if (widget.itineraryController?.selected != null)
+        if (!_contextual) ...[
+          const Text(
+            'Simulación de un itinerario propio',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Sección independiente de los ejemplos locales. Requiere una sesión '
+            'válida y un itinerario propio seleccionado. No guarda cambios.',
+          ),
+          const SizedBox(height: 12),
+          if (widget.itineraryController != null)
+            ItinerarySelectionPanel(controller: widget.itineraryController!),
+        ],
+        if (widget.itineraryController?.canSimulate == true &&
+            (!_contextual || controller.simulation != null))
           OutlinedButton.icon(
             key: const Key('open-itinerary-map'),
-            onPressed: () => context.push('/mapa'),
+            onPressed: () => context.push(
+              Uri(
+                path: '/mapa',
+                queryParameters: _contextual
+                    ? {'viaje': widget.contextItineraryId}
+                    : null,
+              ).toString(),
+            ),
             icon: const Icon(Icons.map_outlined),
             label: const Text('Ver itinerario en Mapa VIEX'),
           ),
         if (widget.itineraryController != null &&
             (controller.optimizerService == null ||
                 controller.accessTokenProvider == null))
-          const Text(
-            'La simulación remota no está disponible. '
-            'La demostración local sigue funcionando.',
+          Text(
+            _contextual ? 'La simulación remota no está disponible.' : 'La simulación remota no está disponible. La demostración local sigue funcionando.',
           ),
         if (widget.itineraryController != null &&
             widget.itineraryController!.canSimulate &&

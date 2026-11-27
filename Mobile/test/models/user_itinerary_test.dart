@@ -34,15 +34,52 @@ void main() {
     expect(itinerary.canRequestSimulation, isFalse);
   });
 
-  test(
-    'estado desconocido o fecha ausente no excluyen contenido compatible',
-    () {
-      final json = itineraryFixture()
-        ..['estado'] = 'estado-del-servidor'
-        ..['generado_at'] = null;
-      expect(UserItinerary.fromJson(json).canRequestSimulation, isTrue);
-    },
-  );
+  test('una generación confirmada conserva su compatibilidad sin fecha de generación', () {
+    final trip = UserItinerary.fromJson(
+      itineraryFixture()..['generado_at'] = null,
+    );
+    expect(trip.generatedContentStatus, GeneratedContentStatus.compatible);
+    expect(trip.canRequestSimulation, isTrue);
+  });
+
+  for (final state in ['estado-del-servidor', null]) {
+    test(
+      'estado $state permite consulta histórica y exige confirmación para simular',
+      () {
+        final valid = itineraryFixture()['itinerario_generado'];
+        for (final (content, readable, parserStatus) in [
+          (null, false, GeneratedContentStatus.missing),
+          ({'dias': 'inválido'}, false, GeneratedContentStatus.incompatible),
+          (
+            {
+              'dias': [
+                {
+                  'dia': 1,
+                  'actividades': [
+                    {'nombre': 'Actividad histórica'},
+                  ],
+                },
+              ],
+            },
+            true,
+            GeneratedContentStatus.incompatible,
+          ),
+          (valid, true, GeneratedContentStatus.compatible),
+        ]) {
+          final trip = UserItinerary.fromJson(
+            itineraryFixture()
+              ..['estado'] = state
+              ..['generado_at'] = null
+              ..['itinerario_generado'] = content,
+          );
+          expect(trip.canViewOriginal, isTrue);
+          expect(trip.hasReadableAgenda, readable);
+          expect(trip.generatedContentStatus, parserStatus);
+          expect(trip.canRequestSimulation, isFalse);
+        }
+      },
+    );
+  }
 
   for (final key in [
     'id',
@@ -171,4 +208,78 @@ void main() {
     };
     expect(UserItinerary.fromJson(json).canRequestSimulation, isFalse);
   });
+
+  test('días históricos conservan bloques vacíos y fechas inequívocas', () {
+    final trip = UserItinerary.fromJson(
+      itineraryFixture()
+        ..['fecha_inicio'] = '2026-03-07'
+        ..['fecha_fin'] = '2026-03-10'
+        ..['itinerario_generado'] = {
+          'dias': [
+            {
+              'dia': 3,
+              'actividades': [
+                {'nombre': 'Actividad sin importe'},
+              ],
+            },
+            {'dia': 2, 'actividades': []},
+            {
+              'dia': 2,
+              'actividades': [
+                {'nombre': 'Otra actividad', 'costo_estimado': 0},
+              ],
+            },
+            {'actividades': []},
+            {'dia': 8, 'actividades': []},
+          ],
+        },
+    );
+    expect(trip.durationDays, 4);
+    expect(trip.agendaDays.length, 5);
+    expect(trip.hasIrregularDays, isTrue);
+    expect(trip.agendaActivityCount, 2);
+    expect(trip.dateForDay(trip.agendaDays.first), DateTime.utc(2026, 3, 9));
+    expect(trip.agendaDays.skip(1).map(trip.dateForDay), everyElement(isNull));
+    expect(trip.agendaDays.first.activities.single.cost, isNull);
+    expect(trip.agendaDays[2].activities.single.cost, 0);
+    expect(trip.estimatedCost, isNull);
+    expect(trip.canRequestSimulation, isFalse);
+  });
+
+  test('el resumen usa el total persistido y señala la diferencia sin modificar la agenda', () {
+    final generated = Map<String, dynamic>.from(
+      itineraryFixture()['itinerario_generado'] as Map,
+    );
+    generated['costo_total_estimado'] = 27.35;
+    final trip = UserItinerary.fromJson(
+      itineraryFixture()..['itinerario_generado'] = generated,
+    );
+    expect(trip.estimatedCost, 27.35);
+    expect(trip.activityCostTotal, 0);
+    expect(trip.hasEstimateDiscrepancy, isTrue);
+    expect(trip.originalActivities.single.cost, 0);
+    generated['costo_total_estimado'] = double.infinity;
+    final legacy = UserItinerary.fromJson(
+      itineraryFixture()..['itinerario_generado'] = generated,
+    );
+    expect(legacy.estimatedCost, 0);
+    expect(legacy.hasEstimateDiscrepancy, isFalse);
+  });
+
+  test(
+    'clasifica una agenda vacía por separado de contenido no interpretable',
+    () {
+      final empty = UserItinerary.fromJson(
+        itineraryFixture()..['itinerario_generado'] = {'dias': []},
+      );
+      final invalid = UserItinerary.fromJson(
+        itineraryFixture()..['itinerario_generado'] = {'dias': 'inválido'},
+      );
+      expect(empty.hasReadableAgenda, isTrue);
+      expect(empty.agendaActivityCount, 0);
+      expect(empty.estimatedCost, isNull);
+      expect(invalid.hasReadableAgenda, isFalse);
+      expect(invalid.canRequestSimulation, isFalse);
+    },
+  );
 }

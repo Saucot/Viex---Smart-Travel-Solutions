@@ -61,9 +61,9 @@ Map<String, dynamic> mapSimulation(UserItinerary source) {
   final count = source.originalActivities.length;
   final original = source.originalActivities.fold<double>(
     0,
-    (sum, item) => sum + item.cost,
+    (sum, item) => sum + item.cost!,
   );
-  final removedCost = count > 1 ? source.originalActivities.last.cost : 0.0;
+  final removedCost = count > 1 ? source.originalActivities.last.cost! : 0.0;
   return {
     'itinerario_id': source.id,
     'simulacion': true,

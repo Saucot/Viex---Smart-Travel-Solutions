@@ -18,9 +18,13 @@ class MapView extends StatelessWidget {
     this.mapCanvasBuilder,
     this.nativeMapBuilder,
     this.general = false,
+    this.originalOnly = false,
+    this.expectedItineraryId,
   });
   final ItineraryMapController? controller;
   final bool general;
+  final bool originalOnly;
+  final String? expectedItineraryId;
 
   /// Sustituye solo la superficie nativa en pruebas sin token, red ni plataforma.
   final MapCanvasBuilder? mapCanvasBuilder;
@@ -38,9 +42,24 @@ class MapView extends StatelessWidget {
         );
 
   Widget _content(BuildContext context) {
-    final itinerary = controller?.itinerary;
-    final cameraTarget = controller?.cameraTarget ?? MapCameraTarget.regional;
-    final activities = controller?.activities ?? const <MappedActivity>[];
+    final candidate = general
+        ? null
+        : originalOnly
+        ? controller?.originalItinerary
+        : controller?.itinerary;
+    final itinerary =
+        expectedItineraryId == null || candidate?.id == expectedItineraryId
+        ? candidate
+        : null;
+    final activities = itinerary == null
+        ? const <MappedActivity>[]
+        : (originalOnly
+              ? controller!.originalActivities
+              : controller!.activities);
+    final cameraTarget = MapCameraTarget.resolve(
+      itinerary?.destination,
+      activities,
+    );
     final markers = activities
         .where((activity) => activity.hasMarker)
         .toList(growable: false);
@@ -50,7 +69,13 @@ class MapView extends StatelessWidget {
           Expanded(
             flex: general ? 6 : 2,
             child: KeyedSubtree(
-              key: ValueKey(controller?.renderContext),
+              key: ValueKey((
+                originalOnly,
+                itinerary,
+                originalOnly || itinerary == null
+                    ? null
+                    : controller?.renderContext,
+              )),
               child:
                   mapCanvasBuilder?.call(context, markers) ??
                   _NativeItineraryMap(
@@ -92,7 +117,7 @@ class MapView extends StatelessWidget {
                       '${activities.length} actividades originales · ${markers.length} ubicaciones disponibles',
                     ),
                     const SizedBox(height: 8),
-                    if (controller!.hasInconsistency)
+                    if (!originalOnly && controller!.hasInconsistency)
                       const Text(
                         'No se puede relacionar de forma fiable esta simulación con el itinerario consultado. '
                         'Se muestran los originales sin asignar estados conservada/retirada.',
@@ -113,10 +138,14 @@ class MapView extends StatelessWidget {
                         key: Key('map-no-coordinates'),
                       ),
                     const SizedBox(height: 8),
-                    for (final item in activities)
+                    for (final (index, item) in activities.indexed)
                       Card(
                         child: ListTile(
-                          key: ValueKey('map-activity-${item.activity.id}'),
+                          key: ValueKey(
+                            originalOnly
+                                ? (index, item.activity.id)
+                                : 'map-activity-${item.activity.id}',
+                          ),
                           leading: Icon(
                             markerIcon(item.state),
                             color: markerColor(item.state),
@@ -128,7 +157,9 @@ class MapView extends StatelessWidget {
                                 item.activity.placeName!,
                               if (item.activity.address != null)
                                 item.activity.address!,
-                              item.stateLabel,
+                              originalOnly
+                                  ? 'Actividad original'
+                                  : item.stateLabel,
                               item.locationLabel,
                             ].join('\n'),
                           ),

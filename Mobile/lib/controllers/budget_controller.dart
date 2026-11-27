@@ -76,9 +76,9 @@ class BudgetController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> requestSimulation() async {
+  Future<void> requestSimulation({int? budgetCents}) async {
     if (_disposed || isSimulating) return;
-    final cents = _budgetCents;
+    final cents = budgetCents ?? _budgetCents;
     final itineraryId = _selectedItineraryId;
     final service = optimizerService;
     final tokenProvider = accessTokenProvider;

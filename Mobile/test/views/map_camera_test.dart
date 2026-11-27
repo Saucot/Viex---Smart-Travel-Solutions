@@ -490,4 +490,83 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('cámara y marcadores cambian con el contexto efectivo del UUID', (
+    tester,
+  ) async {
+    final r = rig(coordinates: true, approve: true);
+    final other = UserItinerary.fromJson(
+      mapItineraryFixture(id: secondItineraryId),
+    );
+    r.service.fetch = () async => [r.source, other];
+    await r.prepare();
+    await r.budget.requestSimulation();
+    late CameraViewportState lastViewport;
+    late Future<void> Function(MapboxMap) onCreated;
+
+    Future<void> show({
+      required bool originalOnly,
+      required String expectedId,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MapView(
+              controller: r.map,
+              originalOnly: originalOnly,
+              expectedItineraryId: expectedId,
+              nativeMapBuilder: (viewport, created) {
+                lastViewport = viewport;
+                onCreated = created;
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
+    await show(originalOnly: false, expectedId: r.source.id);
+    final comparison = _Map();
+    await onCreated(comparison);
+    expect(
+      comparison.annotations.points.added.last.textField,
+      contains('Retirada'),
+    );
+    final comparedViewport = lastViewport;
+
+    await show(originalOnly: true, expectedId: r.source.id);
+    final originalViewport = lastViewport;
+    expect(originalViewport, isNot(same(comparedViewport)));
+    final original = _Map();
+    await onCreated(original);
+    expect(
+      original.annotations.points.added.length,
+      r.source.originalActivities.length,
+    );
+    expect(
+      original.annotations.points.added.map((item) => item.textField),
+      everyElement(endsWith(' · Original')),
+    );
+    r.budget.discardSimulation();
+    await tester.pump();
+    expect(lastViewport, same(originalViewport));
+
+    r.itineraries.selectItinerary(other.id);
+    await tester.pump();
+    expect(lastViewport, isNot(same(originalViewport)));
+    expect(lastViewport.zoom, MapCameraTarget.regional.zoom);
+    final empty = _Map();
+    await onCreated(empty);
+    expect(empty.annotations.points.added, isEmpty);
+    expect(find.text(r.source.name), findsNothing);
+    expect(find.text(other.name), findsNothing);
+    await r.auth.signOut();
+    await tester.pump();
+    expect(
+      find.textContaining('Selecciona un itinerario propio'),
+      findsOneWidget,
+    );
+    expect(lastViewport.zoom, MapCameraTarget.regional.zoom);
+  });
 }

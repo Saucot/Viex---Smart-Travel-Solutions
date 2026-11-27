@@ -18,6 +18,10 @@ class UserItinerary {
     this.contentRevision,
     this.startDate,
     this.endDate,
+    this.agendaDays = const [],
+    this.hasReadableAgenda = false,
+    this.hasIncompleteAgenda = false,
+    this.persistedEstimatedCost,
   });
 
   final String id;
@@ -31,11 +35,86 @@ class UserItinerary {
   final DateTime? endDate;
   final GeneratedContentStatus generatedContentStatus;
   final List<ItineraryActivity> originalActivities;
+  final List<ItineraryDay> agendaDays;
+  final bool hasReadableAgenda;
+  final bool hasIncompleteAgenda;
+  final double? persistedEstimatedCost;
+
+  // Los registros históricos pueden tener agenda legible sin estado reconocido.
+  bool get canViewOriginal => state != 'planeado' && state != 'generando';
+
+  int? get durationDays {
+    final start = startDate;
+    final end = endDate;
+    if (start == null || end == null || end.isBefore(start)) return null;
+    return DateTime.utc(
+          end.year,
+          end.month,
+          end.day,
+        ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
+        1;
+  }
+
+  int get agendaActivityCount =>
+      agendaDays.fold(0, (total, day) => total + day.activities.length);
+
+  bool get hasIrregularDays {
+    final numbers = agendaDays.map((day) => day.number).toSet();
+    final period = durationDays;
+    return numbers.contains(null) ||
+        numbers.length != agendaDays.length ||
+        (agendaDays.isNotEmpty &&
+            (numbers.any(
+                  (number) =>
+                      number != null && number > (period ?? agendaDays.length),
+                ) ||
+                (period != null && period != agendaDays.length)));
+  }
+
+  DateTime? dateForDay(ItineraryDay day) {
+    final number = day.number;
+    final length = durationDays;
+    if (number == null ||
+        length == null ||
+        number > length ||
+        agendaDays.where((entry) => entry.number == number).length != 1) {
+      return null;
+    }
+    final start = startDate!;
+    return DateTime.utc(start.year, start.month, start.day + number - 1);
+  }
+
+  double? get activityCostTotal {
+    if (hasIncompleteAgenda) return null;
+    var total = 0.0;
+    var foundActivity = false;
+    for (final day in agendaDays) {
+      for (final activity in day.activities) {
+        final cost = activity.cost;
+        if (cost == null) return null;
+        total += cost;
+        foundActivity = true;
+      }
+    }
+    return foundActivity && total.isFinite ? total : null;
+  }
+
+  double? get estimatedCost =>
+      canViewOriginal ? persistedEstimatedCost ?? activityCostTotal : null;
+
+  bool get hasEstimateDiscrepancy {
+    final persisted = persistedEstimatedCost;
+    final computed = activityCostTotal;
+    return persisted != null &&
+        computed != null &&
+        (persisted - computed).abs() > 0.0100000001;
+  }
 
   /// Identidad de la instantánea local, no una revisión certificada remota.
   final Object? contentRevision;
 
   bool get canRequestSimulation =>
+      state == 'generado' &&
       generatedContentStatus == GeneratedContentStatus.compatible;
 
   factory UserItinerary.fromJson(Map<String, dynamic> json) {
@@ -73,6 +152,14 @@ class UserItinerary {
     final generated = json['itinerario_generado'];
     final compatible =
         generated != null && _compatibleGeneratedContent(generated);
+    final rawDays = generated is Map ? generated['dias'] : null;
+    final days = rawDays is List
+        ? ItineraryActivity.readDays(rawDays)
+        : const <ItineraryDay>[];
+    final hasIncompleteAgenda =
+        rawDays is List &&
+        (days.length != rawDays.length ||
+            days.any((day) => day.hasUnreadableActivities));
     return UserItinerary(
       id: id,
       ownerProfileId: owner,
@@ -83,8 +170,15 @@ class UserItinerary {
       generatedAt: date == null ? null : DateTime.parse(date as String),
       startDate: _calendarDate(json['fecha_inicio']),
       endDate: _calendarDate(json['fecha_fin']),
+      agendaDays: days,
+      hasReadableAgenda:
+          rawDays is List && (rawDays.isEmpty || days.isNotEmpty),
+      hasIncompleteAgenda: hasIncompleteAgenda,
+      persistedEstimatedCost: ItineraryActivity.estimatedCost(
+        generated is Map ? generated['costo_total_estimado'] : null,
+      ),
       originalActivities: compatible
-          ? ItineraryActivity.fromGenerated(generated as Map)
+          ? List.unmodifiable(days.expand((day) => day.activities))
           : const [],
       contentRevision: compatible ? Object() : null,
       generatedContentStatus: generated == null
@@ -115,11 +209,8 @@ bool _compatibleGeneratedContent(Object generated) {
   final usedIds = <String>{};
   for (final day in generated['dias'] as List) {
     if (day is! Map || day['actividades'] is! List) return false;
-    final rawDay = day['dia'];
     final dayNumber =
-        rawDay is num && rawDay.isFinite && rawDay == rawDay.truncate()
-        ? rawDay.toInt()
-        : activityCount + 1;
+        ItineraryActivity.explicitDay(day['dia']) ?? activityCount + 1;
     final activities = day['actividades'] as List;
     for (var index = 0; index < activities.length; index++) {
       final activity = activities[index];
@@ -128,13 +219,9 @@ bool _compatibleGeneratedContent(Object generated) {
           (activity['nombre'] as String).trim().isEmpty) {
         return false;
       }
-      final rawCost = activity['costo_estimado'];
-      final cost = rawCost is num
-          ? rawCost
-          : rawCost is String && rawCost.trim().isNotEmpty
-          ? num.tryParse(rawCost.trim())
-          : null;
-      if (cost == null || !cost.isFinite || cost < 0) return false;
+      if (ItineraryActivity.estimatedCost(activity['costo_estimado']) == null) {
+        return false;
+      }
       final rawId = activity['actividad_id'] is String
           ? activity['actividad_id']
           : activity['id'];

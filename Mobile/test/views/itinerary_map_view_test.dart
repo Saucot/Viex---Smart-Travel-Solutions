@@ -172,4 +172,45 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'el mapa original protege marcadores y rótulos tras una simulación',
+    (tester) async {
+      final rig = MapTestRig(
+        json: mapItineraryFixture(count: 2, coordinates: true),
+        approveFixtures: true,
+      );
+      addTearDown(rig.dispose);
+      await rig.prepare();
+      await rig.budget.requestSimulation();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MapView(
+              controller: rig.map,
+              originalOnly: true,
+              expectedItineraryId: rig.source.id,
+              mapCanvasBuilder: (_, markers) => Column(
+                children: [
+                  for (final item in markers)
+                    Text(markerOptionsFor(item).textField!),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.text('2 actividades originales · 2 ubicaciones disponibles'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('sin simulación vigente'), findsNothing);
+      expect(
+        find.textContaining('Comparación con la versión consultada'),
+        findsNothing,
+      );
+      expect(find.textContaining('simulación no guardada'), findsNothing);
+      expect(find.textContaining(' · Original'), findsNWidgets(2));
+    },
+  );
 }

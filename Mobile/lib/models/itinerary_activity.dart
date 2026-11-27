@@ -18,7 +18,7 @@ class ItineraryActivity {
   final String id;
   final bool positionalId;
   final String name;
-  final double cost;
+  final double? cost;
   final bool protected;
   final String? placeName;
   final String? address;
@@ -38,62 +38,85 @@ class ItineraryActivity {
       longitude! >= -180 &&
       longitude! <= 180;
 
-  /// Reproduce readActivities de Backend 4e1f6bf, incluso el respaldo del día.
-  /// Se usa solo después de la validación de compatibilidad de UserItinerary.
-  static List<ItineraryActivity> fromGenerated(Map generated) {
-    final result = <ItineraryActivity>[];
-    for (final day in generated['dias'] as List) {
-      final rawDay = day['dia'];
-      final dayNumber =
-          rawDay is num && rawDay.isFinite && rawDay == rawDay.truncate()
-          ? rawDay.toInt()
-          : result.length + 1;
-      final activities = day['actividades'] as List;
+  static double? estimatedCost(Object? raw) {
+    final cost = raw is num
+        ? raw.toDouble()
+        : raw is String
+        ? double.tryParse(raw.trim())
+        : null;
+    return cost != null && cost.isFinite && cost >= 0 ? cost : null;
+  }
+
+  static int? explicitDay(Object? raw) =>
+      raw is num && raw.isFinite && raw == raw.truncate() ? raw.toInt() : null;
+
+  static List<ItineraryDay> readDays(List<dynamic> source) {
+    final result = <ItineraryDay>[];
+    var activityCount = 0;
+    for (final block in source) {
+      if (block is! Map || block['actividades'] is! List) continue;
+      final number = explicitDay(block['dia']);
+      // Conserva el respaldo que usa readActivities para los IDs históricos.
+      final backendDay = number ?? activityCount + 1;
+      final activities = block['actividades'] as List;
+      final readable = <ItineraryActivity>[];
       for (var index = 0; index < activities.length; index++) {
-        final raw = activities[index] as Map;
-        // Un actividad_id vacío NO cae a id: así se comporta el Backend.
+        final raw = activities[index];
+        if (raw is! Map) continue;
+        final name = _text(raw['nombre']);
+        if (name == null) continue;
         final rawId = raw['actividad_id'] is String
             ? raw['actividad_id']
             : raw['id'];
-        final explicitId = rawId is String ? rawId.trim() : '';
+        final explicitId = _text(rawId);
         final location = raw['ubicacion'];
-        String? text(String key) {
-          final value = location is Map ? location[key] : null;
-          return value is String && value.trim().isNotEmpty
-              ? value.trim()
-              : null;
-        }
-
         double? coordinate(String key) {
           final value = location is Map ? location[key] : null;
           return value is num ? value.toDouble() : null;
         }
 
-        final cost = raw['costo_estimado'];
-        String? optionalText(Object? value) =>
-            value is String && value.trim().isNotEmpty ? value.trim() : null;
-        result.add(
+        readable.add(
           ItineraryActivity(
-            id: explicitId.isEmpty
-                ? 'dia-$dayNumber-actividad-${index + 1}'
-                : explicitId,
-            positionalId: explicitId.isEmpty,
-            name: (raw['nombre'] as String).trim(),
-            cost: cost is num
-                ? cost.toDouble()
-                : double.parse((cost as String).trim()),
+            id: explicitId ?? 'dia-$backendDay-actividad-${index + 1}',
+            positionalId: explicitId == null,
+            name: name,
+            cost: estimatedCost(raw['costo_estimado']),
             protected: raw['protegida'] == true || raw['protected'] == true,
-            placeName: text('nombre_lugar'),
-            address: text('direccion'),
+            placeName: _text(location is Map ? location['nombre_lugar'] : null),
+            address: _text(location is Map ? location['direccion'] : null),
             latitude: coordinate('latitud'),
             longitude: coordinate('longitud'),
-            day: dayNumber,
-            description: optionalText(raw['descripcion']),
-            category: optionalText(raw['categoria']),
+            day: backendDay,
+            description: _text(raw['descripcion']),
+            category: _text(raw['categoria']),
           ),
         );
       }
+      activityCount += readable.length;
+      result.add(
+        ItineraryDay(
+          number: number != null && number > 0 ? number : null,
+          activities: List.unmodifiable(readable),
+          hasUnreadableActivities: readable.length != activities.length,
+        ),
+      );
     }
     return List.unmodifiable(result);
   }
+
+  static String? _text(Object? raw) =>
+      raw is String && raw.trim().isNotEmpty ? raw.trim() : null;
+}
+
+/// Bloque tal como se recibió. Un número ausente o repetido no acredita una fecha.
+class ItineraryDay {
+  const ItineraryDay({
+    required this.number,
+    required this.activities,
+    required this.hasUnreadableActivities,
+  });
+
+  final int? number;
+  final List<ItineraryActivity> activities;
+  final bool hasUnreadableActivities;
 }

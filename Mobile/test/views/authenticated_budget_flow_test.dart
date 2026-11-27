@@ -59,6 +59,7 @@ void main() {
     AuthUser? user = testAuthUser,
     bool profile = true,
     bool optimizer = true,
+    Map<String, dynamic>? itinerary,
     Future<http.Response> Function(http.Request)? handler,
     Duration timeout = const Duration(seconds: 20),
   }) async {
@@ -77,7 +78,7 @@ void main() {
     addTearDown(authService.close);
     final itineraries = FakeItineraryService()
       ..fetch = () async => [
-        UserItinerary.fromJson(itineraryFixture()),
+        UserItinerary.fromJson(itinerary ?? itineraryFixture()),
         UserItinerary.fromJson(
           itineraryFixture(
             id: secondItineraryId,
@@ -240,6 +241,73 @@ void main() {
         ),
         isTrue,
       );
+    },
+  );
+
+  testWidgets(
+    'simular 100 MXN sobre 150 conserva el viaje original y su revisión',
+    (tester) async {
+      final reply = simulationFixture(budget: 100)
+        ..['itinerario_id'] = ownItineraryId
+        ..['costo_original'] = 150
+        ..['costo_ajustado'] = 90
+        ..['ahorro'] = 60;
+      final kept = (reply['actividades_conservadas'] as List).single as Map;
+      final removed = (reply['actividades_retiradas'] as List).single as Map;
+      kept['costo_estimado'] = 90;
+      removed['costo_estimado'] = 60;
+      final flow = await mount(
+        tester,
+        itinerary: itineraryFixture()
+          ..['presupuesto'] = 1000
+          ..['itinerario_generado'] = {
+            'costo_total_estimado': 150,
+            'dias': [
+              {
+                'dia': 1,
+                'actividades': [kept, removed],
+              },
+            ],
+          },
+        handler: (_) async => _json(reply),
+      );
+      await prepare(tester, flow, amount: '500');
+      final original = flow.itineraries.selected!;
+      flow.router.go('/presupuesto?viaje=$ownItineraryId');
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), '100');
+      await tester.pumpAndSettle();
+      await submit(tester);
+      expect(jsonDecode(flow.requests.single.body), {
+        'itinerario_id': ownItineraryId,
+        'presupuesto_maximo': 100,
+      });
+      expect(flow.requests.single.url, BudgetOptimizerService.endpoint);
+      final result = flow.budget.simulation!;
+      expect(result.originalCost, 150);
+      expect(result.adjustedCost, 90);
+      expect(result.savings, 60);
+      expect(
+        result.removedActivities.single.activityId,
+        removed['actividad_id'],
+      );
+      expect(
+        flow.budget.simulationContentRevision,
+        same(original.contentRevision),
+      );
+      expect(find.text('Demostración local'), findsNothing);
+      flow.router.go('/itinerarios');
+      await tester.pumpAndSettle();
+      final selected = flow.itineraries.selected!;
+      expect(selected.id, ownItineraryId);
+      expect(selected.contentRevision, same(original.contentRevision));
+      expect(selected.budget, 1000);
+      expect(selected.estimatedCost, 150);
+      expect(selected.originalActivities, same(original.originalActivities));
+      expect(selected.originalActivities.map((activity) => activity.cost), [
+        90,
+        60,
+      ]);
     },
   );
 
