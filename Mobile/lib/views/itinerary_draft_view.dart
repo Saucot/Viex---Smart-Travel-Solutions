@@ -158,7 +158,7 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
                         Text(
                           widget.isDemo
                               ? 'Demostración · las preferencias se usan solo en esta vista.'
-                              : 'Revisa tus preferencias. La generación desde la app aún no está disponible.',
+                              : 'Las preferencias se guardan al solicitar la generación.',
                         ),
                         const SizedBox(height: 20),
                         _textField(
@@ -344,7 +344,7 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
             ? 'Consultando tus viajes…'
             : 'Comprobando el borrador guardado…',
       ItineraryCreationStatus.ready => '¡Tu aventura está lista!',
-      ItineraryCreationStatus.pending => 'Generación en curso',
+      ItineraryCreationStatus.pending => 'Confirmación pendiente',
       ItineraryCreationStatus.unknown => 'Resultado pendiente de confirmar',
       ItineraryCreationStatus.sessionInvalid => 'Comprueba tu sesión',
       ItineraryCreationStatus.retryable => 'Borrador guardado',
@@ -373,7 +373,7 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
                   padding: EdgeInsets.only(top: 12),
                   child: Text(
                     'Tu borrador está guardado. Estamos preparando propuestas '
-                    'según tus intereses, fechas y presupuesto.',
+                    'según tus intereses, fechas y presupuesto. Puedes volver a Mis viajes y consultar el estado después.',
                   ),
                 ),
               if (controller.creationMessage case final message?)
@@ -394,9 +394,10 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
                 ),
                 if (trip.budget case final budget?)
                   Text('Presupuesto: ${budget.toStringAsFixed(2)} MXN'),
-                Text(
-                  'Costo estimado: ${trip.originalActivities.fold<num>(0, (sum, activity) => sum + activity.cost).toStringAsFixed(2)} MXN',
-                ),
+                if (trip.estimatedCost case final estimate?)
+                  Text('Costo estimado: ${estimate.toStringAsFixed(2)} MXN')
+                else
+                  const Text('Estimación pendiente'),
               ],
             ],
           ),
@@ -445,11 +446,10 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
               onPressed: controller.consultCreation,
               child: const Text('Consultar estado'),
             ),
-          if (!controller.flowBusy)
-            OutlinedButton(
-              onPressed: () => context.go('/itinerarios'),
-              child: const Text('Volver a mis itinerarios'),
-            ),
+          OutlinedButton(
+            onPressed: () => context.go('/itinerarios'),
+            child: const Text('Volver a mis itinerarios'),
+          ),
           if (stage == ItineraryCreationStatus.failed &&
               controller.canEditRequest)
             TextButton(

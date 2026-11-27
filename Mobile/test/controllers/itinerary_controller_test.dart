@@ -88,24 +88,24 @@ void main() {
     expect(controller.itineraries.single.id, ownItineraryId);
   });
 
-  test(
-    'elige únicamente un itinerario propio, devuelto y compatible',
-    () async {
-      service.fetch = () async => [
-        own(),
-        own(id: secondItineraryId, generated: false),
-      ];
-      await signIn();
-      await controller.load();
-      expect(controller.selectItinerary(secondItineraryId), isFalse);
-      expect(controller.selectItinerary('unknown'), isFalse);
-      expect(controller.selectItinerary(ownItineraryId), isTrue);
-      expect(budget.selectedItineraryId, ownItineraryId);
-      expect(controller.selected?.id, ownItineraryId);
-      expect(controller.selectItinerary(null), isTrue);
-      expect(budget.selectedItineraryId, isNull);
-    },
-  );
+  test('permite consultar una fila propia incompatible y reserva el simulador para contenido compatible', () async {
+    service.fetch = () async => [
+      own(),
+      own(id: secondItineraryId, generated: false),
+    ];
+    await signIn();
+    await controller.load();
+    expect(controller.selectItinerary(secondItineraryId), isTrue);
+    expect(controller.selected?.id, secondItineraryId);
+    expect(controller.canSimulate, isFalse);
+    expect(budget.selectedItineraryId, isNull);
+    expect(controller.selectItinerary('unknown'), isFalse);
+    expect(controller.selectItinerary(ownItineraryId), isTrue);
+    expect(budget.selectedItineraryId, ownItineraryId);
+    expect(controller.selected?.id, ownItineraryId);
+    expect(controller.selectItinerary(null), isTrue);
+    expect(budget.selectedItineraryId, isNull);
+  });
 
   test('varios itinerarios compatibles se pueden alternar', () async {
     service.fetch = () async => [own(), own(id: secondItineraryId)];
@@ -116,20 +116,19 @@ void main() {
     expect(budget.selectedItineraryId, secondItineraryId);
   });
 
-  test(
-    'refrescar lista limpia selección previa sin tocar presupuesto local',
-    () async {
-      budget.updateBudget('75.50');
-      await signIn();
-      await controller.load();
-      controller.selectItinerary(ownItineraryId);
-      await controller.load();
-      expect(controller.selected, isNull);
-      expect(budget.selectedItineraryId, isNull);
-      expect(budget.budgetCents, 7550);
-      expect(budget.totalEstimatedCents, 5500);
-    },
-  );
+  test('refrescar conserva el UUID, descarta propuestas de otra revisión y respeta el presupuesto local', () async {
+    budget.updateBudget('75.50');
+    await signIn();
+    await controller.load();
+    controller.selectItinerary(ownItineraryId);
+    final fresh = own();
+    service.fetch = () async => [fresh];
+    await controller.load();
+    expect(controller.selected, same(fresh));
+    expect(budget.selectedItineraryId, ownItineraryId);
+    expect(budget.budgetCents, 7550);
+    expect(budget.totalEstimatedCents, 5500);
+  });
 
   test('logout limpia lista y selección inmediatamente', () async {
     await signIn();
@@ -320,6 +319,50 @@ void main() {
       expect(separateBudget.budgetCents, 10000);
       expect(separateBudget.activities.length, 3);
       await logout;
+    },
+  );
+
+  test(
+    'la recarga conserva la selección que el usuario hace mientras espera',
+    () async {
+      final first = own();
+      final second = own(id: secondItineraryId);
+      service.fetch = () async => [first, second];
+      await signIn();
+      await controller.load();
+      controller.selectItinerary(first.id);
+      final pending = Completer<List<UserItinerary>>();
+      service.fetch = () => pending.future;
+      final refresh = controller.load();
+      expect(controller.status, ItineraryStatus.loading);
+      expect(controller.selected, same(first));
+      expect(controller.selectItinerary(second.id), isTrue);
+      pending.complete([own(), own(id: secondItineraryId)]);
+      await refresh;
+      expect(controller.selected?.id, second.id);
+      expect(budget.selectedItineraryId, second.id);
+      service.fetch = () async => [first];
+      await controller.load();
+      expect(controller.selected, isNull);
+      expect(budget.selectedItineraryId, isNull);
+    },
+  );
+
+  test(
+    'una recarga fallida conserva los datos de la cuenta y permite reintentar',
+    () async {
+      final first = own();
+      service.fetch = () async => [first];
+      await signIn();
+      await controller.load(selectSingle: true);
+      service.fetch = () async =>
+          throw const ItineraryServiceException(ItineraryFailure.network);
+      await controller.load();
+      expect(controller.status, ItineraryStatus.loaded);
+      expect(controller.selected, same(first));
+      expect(controller.canSimulate, isTrue);
+      expect(controller.message, isNotNull);
+      expect(controller.canLoad, isTrue);
     },
   );
 }

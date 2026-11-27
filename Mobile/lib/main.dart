@@ -197,10 +197,11 @@ GoRouter buildViexRouter({
     GoRoute(
       path: '/itinerarios',
       builder: (_, state) => ItinerariesView(
+        key: ValueKey(state.uri.queryParameters['ver']),
         focusItineraryId: state.uri.queryParameters['ver'],
+        mapController: mapController,
         controller: itineraryController,
         authController: authController,
-        budgetController: budgetController,
       ),
     ),
     GoRoute(
@@ -222,10 +223,27 @@ GoRouter buildViexRouter({
     _profileRoute(authController, profileColors ?? ProfileColorController()),
     GoRoute(
       path: '/presupuesto',
-      builder: (_, _) => BudgetView(
-        controller: budgetController,
-        itineraryController: itineraryController,
-      ),
+      builder: (_, state) {
+        final itineraryId = state.uri.queryParameters['viaje'];
+        if (itineraryId == null) {
+          return BudgetView(
+            controller: budgetController,
+            itineraryController: itineraryController,
+          );
+        }
+        return ListenableBuilder(
+          listenable: itineraryController,
+          builder: (_, _) => BudgetView(
+            key: ValueKey((
+              authController.sessionRevision,
+              itineraryController.selected?.id,
+            )),
+            controller: budgetController,
+            itineraryController: itineraryController,
+            contextItineraryId: itineraryId,
+          ),
+        );
+      },
     ),
     GoRoute(
       path: '/experiencia/:id',
@@ -244,6 +262,8 @@ GoRouter buildViexRouter({
             controller: general ? null : mapController,
             mapCanvasBuilder: mapCanvasBuilder,
             general: general,
+            originalOnly: state.uri.queryParameters['vista'] == 'itinerario',
+            expectedItineraryId: state.uri.queryParameters['viaje'],
           ),
         );
       },

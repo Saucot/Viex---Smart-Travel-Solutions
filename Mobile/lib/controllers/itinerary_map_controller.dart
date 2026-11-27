@@ -84,7 +84,7 @@ class MappedActivity {
   final bool coordinateApproved;
   bool get hasMarker => activity.hasValidCoordinates && coordinateApproved;
   String get stateLabel => switch (state) {
-    MapActivityState.original => 'Original · sin simulación vigente',
+    MapActivityState.original => 'Original',
     MapActivityState.kept => 'Conservada · simulación no guardada',
     MapActivityState.removed => 'Retirada · simulación no guardada',
     MapActivityState.inconsistent => 'Estado de simulación no verificable',
@@ -112,6 +112,36 @@ class ItineraryMapController extends ChangeNotifier {
 
   UserItinerary? get itinerary =>
       _itineraries.canSimulate ? _itineraries.selected : null;
+
+  UserItinerary? get originalItinerary {
+    final selection = _itineraries.selected;
+    return selection != null &&
+            selection.canViewOriginal &&
+            selection.agendaActivityCount > 0
+        ? selection
+        : null;
+  }
+
+  List<MappedActivity> get originalActivities {
+    final source = originalItinerary;
+    if (source == null) return const [];
+    final items = source.agendaDays.expand((day) => day.activities).toList();
+    final ids = <String>{};
+    final repeated = <String>{};
+    for (final item in items) {
+      if (!ids.add(item.id)) repeated.add(item.id);
+    }
+    return [
+      for (final item in items)
+        MappedActivity(
+          item,
+          MapActivityState.original,
+          !repeated.contains(item.id) &&
+              item.hasValidCoordinates &&
+              (_approveCoordinates?.call(source, item) ?? false),
+        ),
+    ];
+  }
 
   /// Un nuevo contexto recrea la capa nativa; no hereda anotaciones anteriores.
   Object get renderContext =>

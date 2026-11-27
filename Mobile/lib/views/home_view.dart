@@ -158,7 +158,17 @@ class HomeView extends StatelessWidget {
                       subtitle: trip.originalActivities.isEmpty
                           ? trip.destination
                           : 'Actividades de ${trip.destination}',
-                      onTap: () => context.go('/itinerarios'),
+                      onTap: () {
+                        if (itineraries?.selectItinerary(trip.id) != true) {
+                          return;
+                        }
+                        context.go(
+                          Uri(
+                            path: '/itinerarios',
+                            queryParameters: {'ver': trip.id},
+                          ).toString(),
+                        );
+                      },
                     ),
                   if (mission != null && missionPath != null) ...[
                     const SizedBox(height: 8),

@@ -410,7 +410,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('¡Tu aventura está lista!'), findsOneWidget);
       await _tap(tester, find.text('Ver mi itinerario'));
-      expect(find.text('Agenda original'), findsOneWidget);
+      final travel = find.text('Mis viajes');
+      expect(travel.hitTestable(), findsOneWidget);
+      final agenda = find.text('Agenda original');
+      await tester.scrollUntilVisible(agenda, 120, scrollable: _down);
+      expect(agenda, findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Actividad de prueba'),
+        100,
+        scrollable: _down,
+      );
       expect(find.text('Actividad de prueba'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -438,7 +447,11 @@ void main() {
       final router = await _mount(tester, auth: auth, itineraries: service);
       router.go('/itinerarios');
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('Consultar mis itinerarios'));
+      await tester.scrollUntilVisible(
+        find.text('Abrir borrador'),
+        100,
+        scrollable: _down,
+      );
       await _tap(tester, find.text('Abrir borrador'));
       final generate = find.text('Generar desde este borrador');
       await tester.ensureVisible(generate);

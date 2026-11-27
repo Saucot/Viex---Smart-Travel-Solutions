@@ -52,6 +52,8 @@ class ItineraryController extends ChangeNotifier {
   String? _authUserId;
   String? _profileId;
   int _version = 0;
+  int _selectionVersion = 0;
+  int _creationSelectionVersion = 0;
   bool _disposed = false;
   ItineraryStatus _status = ItineraryStatus.signedOut;
   List<UserItinerary> _itineraries = const [];
@@ -85,6 +87,7 @@ class ItineraryController extends ChangeNotifier {
     _ => false,
   };
   bool get hasFlow => _creation != ItineraryCreationStatus.initial;
+  bool get requiresCreationRecovery => flowBusy || _unconfirmedDraft != null;
   bool get canSubmit =>
       canCreate && !hasFlow && _status != ItineraryStatus.loading;
   bool get canConsult =>
@@ -103,12 +106,13 @@ class ItineraryController extends ChangeNotifier {
       itinerary.ownerProfileId == _profileId &&
       (itinerary.state == 'planeado' || itinerary.state == 'generando');
 
+  int get selectionRevision => _selectionVersion;
+  String? get profileId => _profileId;
   ItineraryStatus get status => _status;
   List<UserItinerary> get itineraries => _itineraries;
   UserItinerary? get selected => _selected;
   String? get message => _message;
   bool get canSimulate =>
-      _status == ItineraryStatus.loaded &&
       _auth.status == AuthStatus.authenticated &&
       _auth.user?.id == _authUserId &&
       _auth.profile?.id == _profileId &&
@@ -156,12 +160,10 @@ class ItineraryController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> load() async {
+  Future<void> load({bool selectSingle = false}) async {
     if (_disposed || !canLoad) return;
     final version = ++_version;
     final profileId = _profileId!;
-    _clearSelection();
-    _itineraries = const [];
     _message = null;
     _status = ItineraryStatus.loading;
     notifyListeners();
@@ -176,13 +178,17 @@ class ItineraryController extends ChangeNotifier {
           result.map((item) => item.id).toSet().length != result.length) {
         throw const ItineraryServiceException(ItineraryFailure.invalidResponse);
       }
-      _itineraries = List.unmodifiable(result);
-      _status = result.isEmpty ? ItineraryStatus.empty : ItineraryStatus.loaded;
+      final selectionId =
+          _selected?.id ??
+          (selectSingle && result.length == 1 ? result.single.id : null);
+      _replaceList(result, selectionId);
       notifyListeners();
     } catch (error) {
       if (!_isCurrent(version)) return;
       _message = safeItineraryException(error).message;
-      _status = ItineraryStatus.error;
+      _status = _itineraries.isEmpty
+          ? ItineraryStatus.error
+          : ItineraryStatus.loaded;
       notifyListeners();
     }
   }
@@ -196,6 +202,7 @@ class ItineraryController extends ChangeNotifier {
     _generationFailure = null;
     _candidates = null;
     _knownIds = {};
+    _creationSelectionVersion = _selectionVersion;
   }
 
   void _stage(ItineraryCreationStatus stage, [String? message]) {
@@ -220,6 +227,7 @@ class ItineraryController extends ChangeNotifier {
     if (!canSubmit) return;
     final profile = _auth.confirmedProfile!;
     final revision = _auth.sessionRevision;
+    _creationSelectionVersion = _selectionVersion;
     _knownIds = _itineraries.map((row) => row.id).toSet();
     _stage(ItineraryCreationStatus.saving);
     if (!_isActiveSession(revision)) return;
@@ -287,8 +295,8 @@ class ItineraryController extends ChangeNotifier {
               row.budget == draft.budget,
         ),
       );
-      _itineraries = List.unmodifiable(rows);
-      _status = rows.isEmpty ? ItineraryStatus.empty : ItineraryStatus.loaded;
+      ++_version;
+      _replaceList(rows, _selected?.id);
       _message = null;
       _stage(
         ItineraryCreationStatus.unknown,
@@ -378,8 +386,7 @@ class ItineraryController extends ChangeNotifier {
       if (row.state == 'generado' && row.canRequestSimulation) {
         _unsettled.remove(id);
         _generated = row;
-        _selected = row;
-        _budget.selectItinerary(id, contentRevision: row.contentRevision);
+        if (_creationSelectionVersion == _selectionVersion) _setSelection(row);
         final listVersion = _version;
         _stage(ItineraryCreationStatus.ready);
         unawaited(_refreshConfirmedList(row, revision, listVersion));
@@ -389,7 +396,7 @@ class ItineraryController extends ChangeNotifier {
         if (_unsettled.containsKey(id)) _unsettled[id] = true;
         _stage(
           ItineraryCreationStatus.pending,
-          'El viaje sigue en generación. Consulta más tarde.',
+          'El resultado aún no está confirmado. Consulta más tarde.',
         );
         return false;
       }
@@ -448,10 +455,14 @@ class ItineraryController extends ChangeNotifier {
     int revision,
     int listVersion,
   ) async {
-    if (!_isActiveSession(revision)) return;
+    if (!_isActiveSession(revision) ||
+        _creationSelectionVersion != _selectionVersion) {
+      return;
+    }
     try {
       final rows = await _service.listOwnItineraries();
       if (!_isActiveSession(revision) ||
+          _creationSelectionVersion != _selectionVersion ||
           !_isCurrent(listVersion) ||
           !identical(_generated, confirmed) ||
           rows.any((row) => row.ownerProfileId != confirmed.ownerProfileId) ||
@@ -459,7 +470,7 @@ class ItineraryController extends ChangeNotifier {
         return;
       }
       // Conserva la instantánea confirmada y la selección asociada.
-      _itineraries = _withItinerary(rows, confirmed);
+      _replaceList(_withItinerary(rows, confirmed), _selected?.id);
       notifyListeners();
     } catch (_) {
       // La fila confirmada sigue disponible si falla la actualización de la lista.
@@ -467,8 +478,10 @@ class ItineraryController extends ChangeNotifier {
   }
 
   void _storeItinerary(UserItinerary row) {
+    // Esta lectura por UUID prevalece sobre listados que empezaron antes.
+    ++_version;
     _itineraries = _withItinerary(_itineraries, row);
-    if (_selected?.id == row.id) _clearSelection();
+    if (_selected?.id == row.id) _setSelection(row);
     _status = ItineraryStatus.loaded;
     _message = null;
   }
@@ -483,16 +496,37 @@ class ItineraryController extends ChangeNotifier {
     }),
   );
 
-  bool selectItinerary(String? id) {
-    if (_disposed || _status != ItineraryStatus.loaded) return false;
-    if (id == null) {
-      _clearSelection();
-    } else {
-      final matches = _itineraries.where((item) => item.id == id);
-      if (matches.isEmpty || !matches.first.canRequestSimulation) return false;
-      _selected = matches.first;
-      _budget.selectItinerary(id, contentRevision: _selected!.contentRevision);
+  void _replaceList(List<UserItinerary> rows, String? selectionId) {
+    _itineraries = List.unmodifiable(rows);
+    _status = rows.isEmpty ? ItineraryStatus.empty : ItineraryStatus.loaded;
+    _setSelection(rows.where((row) => row.id == selectionId).firstOrNull);
+  }
+
+  void _setSelection(UserItinerary? row) {
+    if (row == null) {
+      if (_selected != null) _clearSelection();
+      return;
     }
+    _selected = row;
+    if (row.canRequestSimulation) {
+      _budget.selectItinerary(row.id, contentRevision: row.contentRevision);
+    } else {
+      _budget.selectItinerary(null);
+    }
+  }
+
+  bool selectItinerary(String? id) {
+    if (_disposed ||
+        _auth.confirmedProfile?.id != _profileId ||
+        _profileId == null) {
+      return false;
+    }
+    final row = _itineraries.where((item) => item.id == id).firstOrNull;
+    if (id != null && (row == null || row.ownerProfileId != _profileId)) {
+      return false;
+    }
+    ++_selectionVersion;
+    if (_selected?.id != id) _setSelection(row);
     notifyListeners();
     return true;
   }

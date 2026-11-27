@@ -294,4 +294,71 @@ void main() {
     expect(inserts, 0);
     expect(generatedIds, isEmpty);
   });
+
+  test(
+    'una generación tardía actualiza A sin reemplazar la selección posterior B',
+    () async {
+      final first = trip('generado', id: secondItineraryId);
+      final last = UserItinerary.fromJson(
+        itineraryFixture(id: '77777777-7777-4777-8777-777777777777'),
+      );
+      service.fetch = () async => [first, last];
+      await controller.load();
+      controller.selectItinerary(first.id);
+      final entered = Completer<void>();
+      final waiting = Completer<void>();
+      service.invokeGeneration = (_, _) {
+        entered.complete();
+        return waiting.future;
+      };
+      final operation = controller.submitDraft(draft);
+      await entered.future;
+      controller.selectItinerary(last.id);
+      row = trip('generado');
+      waiting.complete();
+      await operation;
+      expect(controller.creation, ItineraryCreationStatus.ready);
+      expect(controller.generated?.id, ownItineraryId);
+      expect(controller.selected, same(last));
+      expect(budget.selectedItineraryId, last.id);
+      expect(controller.itineraries.map((i) => i.id), contains(ownItineraryId));
+    },
+  );
+
+  test('un listado anterior no revierte la generación ya confirmada', () async {
+    final planned = trip('planeado');
+    final another = trip('generado', id: secondItineraryId);
+    service.fetch = () async => [planned, another];
+    await controller.load();
+    await controller.openDraft(planned);
+    final requested = Completer<void>();
+    final oldRows = Completer<List<UserItinerary>>();
+    var reads = 0;
+    service.fetch = () {
+      if (++reads == 1) {
+        requested.complete();
+        return oldRows.future;
+      }
+      return Future.value([planned, another]);
+    };
+    final refresh = controller.load();
+    await requested.future;
+    final generation = controller.retryGeneration();
+    controller.selectItinerary(another.id);
+    await generation;
+    final confirmed = controller.generated;
+    expect(confirmed?.state, 'generado');
+    expect(controller.selected, same(another));
+    oldRows.complete([planned]);
+    await refresh;
+    expect(
+      controller.itineraries.where((trip) => trip.id == ownItineraryId).single,
+      same(confirmed),
+    );
+    expect(controller.selected, same(another));
+    expect(budget.selectedItineraryId, another.id);
+    expect(controller.status, ItineraryStatus.loaded);
+    expect(generatedIds, [ownItineraryId]);
+    expect(inserts, 0);
+  });
 }
