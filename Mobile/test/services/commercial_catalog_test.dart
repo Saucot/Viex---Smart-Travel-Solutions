@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 import 'package:viex/controllers/auth_controller.dart';
 import 'package:viex/controllers/budget_controller.dart';
 import 'package:viex/controllers/commercial_catalog_controller.dart';
+import 'package:viex/controllers/commercial_catalog_lifecycle_binding.dart';
 import 'package:viex/controllers/itinerary_controller.dart';
 import 'package:viex/models/commercial_place.dart';
 import 'package:viex/models/device_location.dart';
@@ -94,24 +95,27 @@ void main() {
     },
   );
 
-  test('lee proyecciones y páginas usando el JWT existente, incluso para domicilios', () async {
+  test('consume la RPC catalogo_comercios_elegibles con paginación por p_after_id y domicilios embebidos', () async {
     final requests = <http.Request>[];
+    final bodies = <Map<String, dynamic>>[];
     final mock = MockClient((request) async {
       requests.add(request);
-      final params = request.url.queryParameters;
-      final isCommerce = request.url.path.endsWith('/comercios');
-      final second = params['offset'] == '100';
-      final result = isCommerce
-          ? second
-                ? [commercialRow(101)]
-                : List.generate(100, (i) => commercialRow(i + 1))
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      bodies.add(body);
+      final afterId = body['p_after_id'];
+      final result = afterId == null
+          ? List.generate(
+              100,
+              (i) => commercialRow(
+                i + 1,
+                domicilios: i == 0 ? [commercialAddress(1)] : const [],
+              ),
+            )
           : [
-              commercialAddress(
-                second
-                    ? 101
-                    : params['comercio_id']!.contains(commercialId(101))
-                    ? 101
-                    : 1,
+              commercialRow(
+                101,
+                name: 'Zafiro Café',
+                domicilios: [commercialAddress(101)],
               ),
             ];
       return http.Response(
@@ -130,44 +134,63 @@ void main() {
     final places = await SupabaseCommercialCatalogService(client)
         .load('fixture-token', isCurrent: () => true);
     expect(places, hasLength(101));
-    expect(requests, hasLength(4));
-    for (final (index, request) in requests.indexed) {
-      expect(request.method, 'GET');
+    expect(requests, hasLength(2));
+    for (final request in requests) {
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        endsWith('/rpc/${SupabaseCommercialCatalogService.rpcName}'),
+      );
+      expect(request.url.path, isNot(contains('/comercios')));
+      expect(request.url.path, isNot(contains('/domicilios')));
       expect(request.headers['authorization'], 'Bearer fixture-token');
       expect(request.headers['apikey'], 'sb_publishable_test-only');
-      final params = request.url.queryParameters;
-      final commerce = index.isEven;
-      expect(
-        params['select'],
-        commerce
-            ? SupabaseCommercialCatalogService.commercialColumns
-            : SupabaseCommercialCatalogService.addressColumns,
-      );
-      expect(
-        params['select'],
-        isNot(
-          matches(
-            r'\*|auth_id|referencias|numero_interior|direccion|email|adeudo|telefono',
-          ),
-        ),
-      );
-      expect(params[commerce ? 'activo' : 'ubicacion_confirmada'], 'eq.true');
-      expect(params['limit'], '100');
-      expect(params['offset'], index == 2 ? '100' : '0');
-      if (!commerce) expect(params['comercio_id'], startsWith('in.('));
     }
+    expect(bodies[0], {'p_limit': 100, 'p_after_id': null});
+    expect(bodies[1], {'p_limit': 100, 'p_after_id': commercialId(100)});
+    expect(places.first.source, CommercialLocationSource.registered);
+    expect(places.last.name, 'Zafiro Café');
     expect(places.last.source, CommercialLocationSource.registered);
   });
 
-  test('lee la segunda página de domicilios antes de decidir si un punto es ambiguo', () async {
+  test('gestiona catálogo vacío desde la RPC sin recurrir a tablas antiguas', () async {
     final requests = <http.Request>[];
     final mock = MockClient((request) async {
       requests.add(request);
-      final rows = request.url.path.endsWith('/comercios')
-          ? [commercialRow(1)]
-          : request.url.queryParameters['offset'] == '100'
-          ? [commercialAddress(1, id: 101, latitude: 35)]
-          : List.generate(100, (i) => commercialAddress(1, id: i + 1));
+      return http.Response(
+        jsonEncode(const []),
+        200,
+        headers: {'content-type': 'application/json'},
+        request: request,
+      );
+    });
+    final client = SupabaseClient(
+      'https://catalog-tests.invalid',
+      'sb_publishable_test-only',
+      httpClient: mock,
+    );
+    addTearDown(client.dispose);
+    final places = await SupabaseCommercialCatalogService(client)
+        .load('fixture-token', isCurrent: () => true);
+    expect(places, isEmpty);
+    expect(requests, hasLength(1));
+    expect(
+      requests.single.url.path,
+      endsWith('/rpc/${SupabaseCommercialCatalogService.rpcName}'),
+    );
+  });
+
+  test('detecta domicilios embebidos ambiguos y propaga error 42501 de la RPC', () async {
+    final mock = MockClient((request) async {
+      final rows = [
+        commercialRow(
+          1,
+          domicilios: [
+            commercialAddress(1, id: 100),
+            commercialAddress(1, id: 101, latitude: 35),
+          ],
+        ),
+      ];
       return http.Response(
         jsonEncode(rows),
         200,
@@ -183,57 +206,41 @@ void main() {
     addTearDown(client.dispose);
     final places = await SupabaseCommercialCatalogService(client)
         .load('fixture-token', isCurrent: () => true);
-    expect(requests, hasLength(3));
     expect(places.single.source, CommercialLocationSource.ambiguous);
     expect(places.single.point, isNull);
-  });
 
-  test('si la segunda tabla no está autorizada se propaga el error', () async {
-    final mock = MockClient((request) async {
-      final commerce = request.url.path.endsWith('/comercios');
+    final forbiddenMock = MockClient((request) async {
       return http.Response(
-        jsonEncode(
-          commerce
-              ? [commercialRow(1)]
-              : {'code': '42501', 'message': 'fixture'},
-        ),
-        commerce ? 200 : 403,
+        jsonEncode({'code': '42501', 'message': 'fixture'}),
+        403,
         headers: {'content-type': 'application/json'},
         request: request,
       );
     });
-    final client = SupabaseClient(
+    final forbiddenClient = SupabaseClient(
       'https://catalog-tests.invalid',
       'sb_publishable_test-only',
-      httpClient: mock,
+      httpClient: forbiddenMock,
     );
-    addTearDown(client.dispose);
+    addTearDown(forbiddenClient.dispose);
     await expectLater(
-      SupabaseCommercialCatalogService(client)
+      SupabaseCommercialCatalogService(forbiddenClient)
           .load('fixture-token', isCurrent: () => true),
       throwsA(isA<PostgrestException>().having((e) => e.code, 'code', '42501')),
     );
   });
 
   test(
-    'paginación cancelada durante la consulta de domicilios descarta resultados parciales',
+    'paginación cancelada entre páginas RPC descarta resultados parciales y corta cursores repetidos',
     () async {
       var active = true;
       final requests = <http.Request>[];
       final mock = MockClient((request) async {
         requests.add(request);
-        if (request.url.path.endsWith('/comercios')) {
-          return http.Response(
-            jsonEncode([commercialRow(1)]),
-            200,
-            headers: {'content-type': 'application/json'},
-            request: request,
-          );
-        }
-        // Invalida la consulta mientras la lectura de domicilios está en vuelo.
+        // Invalida la consulta mientras la primera página está en vuelo.
         active = false;
         return http.Response(
-          jsonEncode(List.generate(100, (i) => commercialAddress(1, id: i + 1))),
+          jsonEncode(List.generate(100, (i) => commercialRow(i + 1))),
           200,
           headers: {'content-type': 'application/json'},
           request: request,
@@ -250,7 +257,29 @@ void main() {
         isCurrent: () => active,
       );
       expect(places, isEmpty);
-      expect(requests, hasLength(2));
+      expect(requests, hasLength(1));
+
+      // Protección contra bucle infinito si el servidor repite el último cursor.
+      var repeatCalls = 0;
+      final repeatMock = MockClient((request) async {
+        repeatCalls++;
+        return http.Response(
+          jsonEncode(List.generate(100, (i) => commercialRow(i + 1))),
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      });
+      final repeatClient = SupabaseClient(
+        'https://catalog-tests.invalid',
+        'sb_publishable_test-only',
+        httpClient: repeatMock,
+      );
+      addTearDown(repeatClient.dispose);
+      final repeated = await SupabaseCommercialCatalogService(repeatClient)
+          .load('fixture-token', isCurrent: () => true);
+      expect(repeated, hasLength(100));
+      expect(repeatCalls, 2);
     },
   );
 
@@ -680,6 +709,90 @@ void main() {
       pending.complete([first, second]);
       await inFlight;
       expect(controller.selected?.id, second.id);
+    },
+  );
+
+  testWidgets(
+    'revalidación en primer plano y periódica moderada respeta pausa, cierre de sesión e intervalo mínimo',
+    (tester) async {
+      var now = DateTime.utc(2026, 11, 29, 12);
+      final placeA = CommercialPlace.fromRows(
+        commercialRow(1, name: 'Café Vigente'),
+        [commercialAddress(1)],
+      )!;
+      final backend = FakeCommercialCatalog([placeA]);
+      final source = FakeAuthService()..user = testAuthUser;
+      final auth = AuthController(source);
+      final catalog = CommercialCatalogController(
+        auth,
+        backend,
+        clock: () => now,
+        minRevalidateInterval: const Duration(seconds: 30),
+      );
+      final lifecycle = CommercialCatalogLifecycleBinding(
+        catalog,
+        periodicInterval: const Duration(minutes: 3),
+      );
+      addTearDown(() async {
+        lifecycle.dispose();
+        catalog.dispose();
+        auth.dispose();
+        await source.close();
+      });
+
+      await tester.pump();
+      expect(backend.requests, 1);
+      expect(catalog.places, [placeA]);
+
+      // Diálogo de sistema (inactive -> resumed) no dispara revalidación redundante.
+      now = now.add(const Duration(seconds: 40));
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(backend.requests, 1);
+
+      // Volver desde segundo plano antes del intervalo mínimo no repite consulta.
+      now = DateTime.utc(2026, 11, 29, 12, 0, 10);
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.paused);
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(backend.requests, 1);
+
+      // Al superar minRevalidateInterval, regresar a primer plano revalida y retira comercio no elegible.
+      backend.places = const [];
+      now = DateTime.utc(2026, 11, 29, 12, 1, 0);
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.paused);
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(backend.requests, 2);
+      expect(catalog.places, isEmpty);
+      expect(catalog.loaded, true);
+
+      // Actualización periódica moderada mientras la app está abierta en primer plano.
+      backend.places = [placeA];
+      now = now.add(const Duration(minutes: 3));
+      await tester.pump(const Duration(minutes: 3));
+      expect(backend.requests, 3);
+      expect(catalog.places, [placeA]);
+
+      // En segundo plano el temporizador se detiene y no consulta Supabase.
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.paused);
+      now = now.add(const Duration(minutes: 6));
+      await tester.pump(const Duration(minutes: 6));
+      expect(backend.requests, 3);
+
+      // Al regresar tras estar en segundo plano revalida de inmediato.
+      lifecycle.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(backend.requests, 4);
+
+      // Al cerrar sesión se detiene la actualización periódica y se limpia el catálogo.
+      await auth.signOut();
+      now = now.add(const Duration(minutes: 6));
+      await tester.pump(const Duration(minutes: 6));
+      expect(backend.requests, 4);
+      expect(catalog.places, isEmpty);
+      lifecycle.dispose();
     },
   );
 }

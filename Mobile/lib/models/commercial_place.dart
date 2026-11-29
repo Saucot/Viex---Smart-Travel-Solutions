@@ -40,22 +40,22 @@ class CommercialPlace {
     caseSensitive: false,
   );
 
+  static bool isValidUuid(Object? value) =>
+      value is String && _uuid.hasMatch(value);
+
   static CommercialPlace? fromRows(Map row, Iterable<Map> addresses) {
     final id = row['id'];
     final name = _text(row['nombre']);
-    if (id is! String ||
-        !_uuid.hasMatch(id) ||
-        name == null ||
-        row['activo'] != true) {
+    if (!isValidUuid(id) || name == null || row['activo'] != true) {
       return null;
     }
+    final validId = id as String;
     final registered = <CommercialPoint, List<Map>>{};
     for (final address in addresses) {
       final addressId = address['id'];
       final point = _point(address);
-      if (address['comercio_id'] == id &&
-          addressId is String &&
-          _uuid.hasMatch(addressId) &&
+      if (address['comercio_id'] == validId &&
+          isValidUuid(addressId) &&
           address['ubicacion_confirmada'] == true &&
           point != null) {
         registered.putIfAbsent(point, () => []).add(address);
@@ -73,7 +73,7 @@ class CommercialPlace {
         .whereType<String>()
         .toSet();
     return CommercialPlace._(
-      id: id,
+      id: validId,
       name: name,
       category: _text(row['categoria']),
       description: _text(row['descripcion']),
