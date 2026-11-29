@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
 import '../controllers/commercial_catalog_controller.dart';
+import '../controllers/commercial_experience_controller.dart';
 import '../controllers/gps_controller.dart';
 import '../controllers/gps_lifecycle_binding.dart';
 import '../models/commercial_place.dart';
@@ -42,12 +43,14 @@ class ExploreView extends StatefulWidget {
     required this.authController,
     required this.search,
     this.catalog,
+    this.experiences,
     this.proximityService,
     this.now,
   });
   final AuthController authController;
   final ExploreSearchState search;
   final CommercialCatalogController? catalog;
+  final CommercialExperienceController? experiences;
   final DeviceLocationService? proximityService;
   final DateTime Function()? now;
   @override
@@ -62,6 +65,7 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
   ModalRoute<dynamic>? _route;
   Timer? _expiry;
   int _limit = 8;
+  int _experienceLimit = 6;
   bool get _live => widget.catalog?.available ?? false;
   late final TextEditingController _search;
   ExploreSearchState get _state => widget.search;
@@ -135,6 +139,7 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
     _gps.cancelReading();
     setState(() {
       _limit = 8;
+      _experienceLimit = 6;
       _state._resetFor(_auth.sessionRevision);
       _search.clear();
     });
@@ -217,6 +222,7 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
     setState(() {
       _state._category = selected.category;
       _limit = 8;
+      _experienceLimit = 6;
     });
   }
 
@@ -233,6 +239,7 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
 
   void _clearSearch() {
     _limit = 8;
+    _experienceLimit = 6;
     _search.clear();
     _state._query = '';
   }
@@ -248,6 +255,7 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
     setState(() {
       _state._category = category;
       _limit = 8;
+      _experienceLimit = 6;
     });
   }
 
@@ -514,6 +522,131 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
     );
   }
 
+  Widget _commercialExperiencesSection() {
+    final catalog = widget.catalog!;
+    final experiences = widget.experiences!;
+    final allAssociated = experiences
+        .associatedWith(catalog)
+        .toList(growable: false);
+    final matches = experiences
+        .associatedWith(
+          catalog,
+          query: _state._query,
+          category: _state._category,
+        )
+        .toList(growable: false);
+    final waitingCatalog = !catalog.loaded && catalog.loading;
+    final isLoading = experiences.loading || waitingCatalog;
+    final hasActiveFilter =
+        _state._query.trim().isNotEmpty || _state._category != null;
+    final mutedStyle = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: ViexPalette.muted);
+    final countLabel = hasActiveFilter
+        ? '${matches.length} de ${allAssociated.length} experiencias'
+        : allAssociated.length == 1
+        ? '1 experiencia'
+        : '${allAssociated.length} experiencias';
+
+    return NaturalSection(
+      title: 'Experiencias',
+      action: IconButton(
+        tooltip: 'Actualizar experiencias',
+        onPressed: experiences.loading
+            ? null
+            : () => experiences.refresh(force: true),
+        icon: const Icon(Icons.refresh),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (isLoading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: LinearProgressIndicator(
+                semanticsLabel: 'Consultando experiencias comerciales',
+              ),
+            ),
+          if (experiences.error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: NaturalCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(error),
+                      if (experiences.loaded && allAssociated.isNotEmpty)
+                        const Text(
+                          'Se conserva la última consulta disponible.',
+                        ),
+                      TextButton(
+                        onPressed: () => experiences.refresh(force: true),
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (!isLoading &&
+              experiences.error == null &&
+              experiences.loaded &&
+              catalog.loaded &&
+              allAssociated.isEmpty)
+            Semantics(
+              liveRegion: true,
+              child: const NaturalCard(
+                child: Text(
+                  'Todavía no hay experiencias comerciales publicadas.',
+                ),
+              ),
+            ),
+          if (allAssociated.isNotEmpty) ...[
+            Text(countLabel, style: mutedStyle),
+            const SizedBox(height: 8),
+            if (matches.isEmpty) ...[
+              Semantics(
+                liveRegion: true,
+                child: const Text(
+                  'No hay experiencias que coincidan con la búsqueda.',
+                ),
+              ),
+              if (hasActiveFilter)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: _clearFilters,
+                    child: const Text('Limpiar filtros'),
+                  ),
+                ),
+            ] else ...[
+              for (final item in matches.take(_experienceLimit))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: CommercialExperienceCard(
+                    experience: item.experience,
+                    place: item.place,
+                    descriptionMaxLines: 3,
+                    onTap: () => openCommercialPlace(context, item.place),
+                  ),
+                ),
+              if (matches.length > _experienceLimit)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() => _experienceLimit += 6),
+                    child: const Text('Ver más experiencias'),
+                  ),
+                ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _couponSecondaryCard() => NaturalCard(
     color: ViexPalette.ivory,
     child: Material(
@@ -537,7 +670,12 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
     active: 1,
     auth: widget.authController,
     body: ListenableBuilder(
-      listenable: Listenable.merge([_auth, widget.catalog, _gps]),
+      listenable: Listenable.merge([
+        _auth,
+        widget.catalog,
+        widget.experiences,
+        _gps,
+      ]),
       builder: (context, _) {
         final demo = _demo;
         final live = _live;
@@ -568,11 +706,14 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
               onChanged: (text) => setState(() {
                 _state._query = text;
                 _limit = 8;
+                _experienceLimit = 6;
               }),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: live
-                    ? 'Buscar establecimientos'
+                    ? (widget.experiences != null
+                          ? 'Buscar establecimientos y experiencias'
+                          : 'Buscar establecimientos')
                     : 'Buscar lugares, experiencias…',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: Row(
@@ -648,6 +789,7 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
                   onDeleted: () => setState(() {
                     _state._category = null;
                     _limit = 8;
+                    _experienceLimit = 6;
                   }),
                 ),
               ),
@@ -711,6 +853,8 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
                         ],
                       ),
               )
+            else if (live && widget.experiences != null)
+              _commercialExperiencesSection()
             else if (!live)
               const NaturalSection(
                 title: 'Experiencias',

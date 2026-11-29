@@ -28,6 +28,7 @@ class CommercialCatalogController extends ChangeNotifier {
   (int, String?)? _session;
   DateTime? _lastSyncedAt;
   int _version = 0;
+  int _syncRevision = 0;
   bool _disposed = false;
   bool loading = false;
   bool loaded = false;
@@ -35,6 +36,7 @@ class CommercialCatalogController extends ChangeNotifier {
   List<CommercialPlace> places = const [];
 
   int get sessionRevision => _auth.sessionRevision;
+  int get syncRevision => _syncRevision;
   bool get available => _auth.confirmedProfile != null;
   CommercialPlace? find(String id) =>
       places.where((place) => place.id == id).firstOrNull;
@@ -101,6 +103,7 @@ class CommercialCatalogController extends ChangeNotifier {
       if (!current()) return;
       places = List.unmodifiable(items);
       loaded = true;
+      _syncRevision++;
       _lastSyncedAt = _clock().toUtc();
     } on PostgrestException catch (exception) {
       if (current()) {
