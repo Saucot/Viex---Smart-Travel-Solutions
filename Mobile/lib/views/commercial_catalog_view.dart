@@ -4,9 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../controllers/commercial_catalog_controller.dart';
+import '../controllers/commercial_experience_controller.dart';
+import '../models/commercial_experience.dart';
 import '../models/commercial_place.dart';
 import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
+
+final commercialDetailRouteObserver = RouteObserver<ModalRoute<dynamic>>();
 
 typedef CommercialDistance = ({
   double meters,
@@ -214,17 +218,134 @@ class CommercialCatalogFeedback extends StatelessWidget {
   }
 }
 
+class CommercialExperienceCard extends StatelessWidget {
+  const CommercialExperienceCard({
+    super.key,
+    required this.experience,
+    this.place,
+    this.descriptionMaxLines,
+    this.onTap,
+  });
+
+  final CommercialExperience experience;
+  final CommercialPlace? place;
+  final int? descriptionMaxLines;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final mutedStyle = theme.textTheme.bodySmall?.copyWith(
+      color: ViexPalette.muted,
+    );
+    final placeLabel = place == null
+        ? null
+        : place!.category == null
+        ? place!.name
+        : '${place!.name} · ${place!.category}';
+    final content = Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(experience.title, style: theme.textTheme.titleMedium),
+          if (placeLabel != null) ...[
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      commercialCategoryIcon(place!.category),
+                      size: 16,
+                      color: ViexPalette.blueDeep,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(child: Text(placeLabel, style: mutedStyle)),
+              ],
+            ),
+          ],
+          if (experience.description.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              experience.description,
+              maxLines: descriptionMaxLines,
+              overflow: descriptionMaxLines == null
+                  ? null
+                  : TextOverflow.ellipsis,
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: ViexPalette.sky,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    experience.isFree
+                        ? 'Costo estimado: Gratuito'
+                        : 'Costo estimado: ${experience.costLabel}',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: ViexPalette.blueDeep,
+                    ),
+                  ),
+                ),
+              ),
+              if (onTap != null)
+                Text(
+                  'Ver establecimiento',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: ViexPalette.blueDeep,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return NaturalCard(
+      color: ViexPalette.ivory,
+      padding: EdgeInsets.zero,
+      child: onTap == null
+          ? content
+          : Material(
+              type: MaterialType.transparency,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(onTap: onTap, child: content),
+            ),
+    );
+  }
+}
+
 class CommercialDetailView extends StatefulWidget {
   const CommercialDetailView({
     super.key,
     required this.catalog,
     required this.id,
+    this.experiences,
     this.distance,
     this.fromMap = false,
     this.now,
   });
   final CommercialCatalogController catalog;
   final String id;
+  final CommercialExperienceController? experiences;
   final CommercialDistance? distance;
   final bool fromMap;
   final DateTime Function()? now;
@@ -233,9 +354,12 @@ class CommercialDetailView extends StatefulWidget {
   State<CommercialDetailView> createState() => _CommercialDetailViewState();
 }
 
-class _CommercialDetailViewState extends State<CommercialDetailView> {
+class _CommercialDetailViewState extends State<CommercialDetailView>
+    with RouteAware {
   Timer? _expiry;
   bool _expired = false;
+  ModalRoute<dynamic>? _route;
+  bool _experienceLoadScheduled = false;
 
   DateTime _nowUtc() => (widget.now ?? DateTime.now)().toUtc();
 
@@ -243,6 +367,22 @@ class _CommercialDetailViewState extends State<CommercialDetailView> {
   void initState() {
     super.initState();
     _scheduleExpiry();
+    _scheduleExperienceLoad();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route == _route) return;
+    commercialDetailRouteObserver.unsubscribe(this);
+    _route = route;
+    if (route != null) commercialDetailRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPopNext() {
+    _scheduleExperienceLoad();
   }
 
   @override
@@ -251,6 +391,35 @@ class _CommercialDetailViewState extends State<CommercialDetailView> {
     if (oldWidget.distance != widget.distance || oldWidget.now != widget.now) {
       _scheduleExpiry();
     }
+    if (oldWidget.id != widget.id ||
+        oldWidget.experiences != widget.experiences ||
+        oldWidget.catalog != widget.catalog) {
+      if (oldWidget.experiences != null && oldWidget.id != widget.id) {
+        oldWidget.experiences!.clearPlaceSilentlyIfMatches(oldWidget.id);
+      }
+      _scheduleExperienceLoad();
+    }
+  }
+
+  void _scheduleExperienceLoad() {
+    final experiences = widget.experiences;
+    if (_experienceLoadScheduled || experiences == null) return;
+    if (!widget.catalog.available || widget.catalog.find(widget.id) == null) {
+      return;
+    }
+    if (experiences.activeComercioId == widget.id) return;
+    _experienceLoadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _experienceLoadScheduled = false;
+      if (!mounted || !(_route?.isCurrent ?? true)) return;
+      final currentExperiences = widget.experiences;
+      if (currentExperiences == null ||
+          !widget.catalog.available ||
+          widget.catalog.find(widget.id) == null) {
+        return;
+      }
+      unawaited(currentExperiences.loadForPlace(widget.id));
+    });
   }
 
   void _scheduleExpiry() {
@@ -306,8 +475,73 @@ class _CommercialDetailViewState extends State<CommercialDetailView> {
 
   @override
   void dispose() {
+    commercialDetailRouteObserver.unsubscribe(this);
+    widget.experiences?.clearPlaceSilentlyIfMatches(widget.id);
     _expiry?.cancel();
     super.dispose();
+  }
+
+  Widget _buildExperiencesSection(CommercialExperienceController experiences) {
+    final isForThisPlace = experiences.activeComercioId == widget.id;
+    final items = isForThisPlace
+        ? experiences.placeExperiences
+        : const <CommercialExperience>[];
+    final isLoading = !isForThisPlace || experiences.placeLoading;
+    final error = isForThisPlace ? experiences.placeError : null;
+    final loaded = isForThisPlace && experiences.placeLoaded;
+
+    return NaturalSection(
+      title: 'Experiencias',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (isLoading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: LinearProgressIndicator(
+                semanticsLabel: 'Consultando experiencias del establecimiento',
+              ),
+            ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: NaturalCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(error),
+                      if (loaded && items.isNotEmpty)
+                        const Text(
+                          'Se conserva la última consulta disponible.',
+                        ),
+                      TextButton(
+                        onPressed: () =>
+                            experiences.loadForPlace(widget.id, force: true),
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (!isLoading && error == null && loaded && items.isEmpty)
+            Semantics(
+              liveRegion: true,
+              child: const NaturalCard(
+                child: Text(
+                  'Este establecimiento aún no tiene experiencias publicadas.',
+                ),
+              ),
+            ),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            CommercialExperienceCard(experience: items[i]),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -316,10 +550,16 @@ class _CommercialDetailViewState extends State<CommercialDetailView> {
     body: SafeArea(
       top: false,
       child: ListenableBuilder(
-        listenable: widget.catalog,
+        listenable: Listenable.merge([widget.catalog, widget.experiences]),
         builder: (context, _) {
           final catalog = widget.catalog;
+          final experiences = widget.experiences;
           final place = catalog.available ? catalog.find(widget.id) : null;
+          if (place != null &&
+              experiences != null &&
+              experiences.activeComercioId != widget.id) {
+            _scheduleExperienceLoad();
+          }
           final sample = widget.distance;
           final age = sample == null
               ? null
@@ -332,7 +572,7 @@ class _CommercialDetailViewState extends State<CommercialDetailView> {
             children: [
               if (catalog.available)
                 CommercialCatalogFeedback(catalog: catalog, showEmpty: false),
-              if (place != null)
+              if (place != null) ...[
                 NaturalCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -390,8 +630,12 @@ class _CommercialDetailViewState extends State<CommercialDetailView> {
                       ],
                     ],
                   ),
-                )
-              else if (!catalog.available ||
+                ),
+                if (experiences != null) ...[
+                  const SizedBox(height: 20),
+                  _buildExperiencesSection(experiences),
+                ],
+              ] else if (!catalog.available ||
                   (!catalog.loading && catalog.error == null))
                 const Text(
                   'El establecimiento no está disponible en esta sesión.',
