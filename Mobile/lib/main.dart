@@ -4,6 +4,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'controllers/budget_controller.dart';
+import 'controllers/commercial_catalog_controller.dart';
 import 'controllers/gps_controller.dart';
 import 'controllers/mission_controller.dart';
 import 'models/tourist_mission.dart';
@@ -22,10 +23,13 @@ import 'services/itinerary_service.dart';
 import 'services/device_location_service.dart';
 import 'services/budget_optimizer_service.dart';
 import 'services/coupon_qr_service.dart';
+import 'services/commercial_catalog_service.dart';
 import 'services/supabase_auth_config.dart';
 import 'services/supabase_auth_service.dart';
 import 'views/budget_view.dart';
 import 'views/coupon_qr_view.dart';
+import 'views/commercial_catalog_view.dart';
+import 'views/commercial_map_view.dart';
 import 'views/experience_detail_view.dart';
 import 'views/explore_view.dart';
 import 'views/home_view.dart';
@@ -67,6 +71,9 @@ Future<void> main() async {
       authService: authService,
       itineraryService: itineraryService,
       optimizerService: optimizerService,
+      catalogService: authService is SupabaseAuthService
+          ? SupabaseCommercialCatalogService(Supabase.instance.client)
+          : null,
       couponQrService: authService is SupabaseAuthService
           ? CouponQrService(config: config, authService: authService)
           : null,
@@ -80,6 +87,11 @@ GoRouter buildViexRouter({
   required ItineraryController itineraryController,
   ItineraryMapController? mapController,
   MapCanvasBuilder? mapCanvasBuilder,
+  CommercialCatalogController? catalog,
+  DeviceLocationService? proximityService,
+  NativeMapBuilder? commercialMapBuilder,
+  @visibleForTesting CommercialMarkerImageBuilder? commercialMarkerImageBuilder,
+  @visibleForTesting DateTime Function()? clock,
   DeviceLocationService? locationService,
   MissionController? missionController,
   CouponQrService? couponQrService,
@@ -108,6 +120,7 @@ GoRouter buildViexRouter({
         authController: authController,
         itineraries: itineraryController,
         missions: missionController,
+        catalog: catalog,
       ),
     ),
     GoRoute(
@@ -138,7 +151,10 @@ GoRouter buildViexRouter({
     ),
     GoRoute(
       path: '/misiones/progreso',
-      builder: (_, _) => MissionProgressView(controller: missionController),
+      builder: (_, _) => MissionProgressView(
+        controller: missionController,
+        auth: authController,
+      ),
     ),
     GoRoute(
       path: '/misiones/acertijo-del-dia',
@@ -193,7 +209,27 @@ GoRouter buildViexRouter({
         controller: missionController!,
       ),
     ),
-    _exploreRoute(authController),
+    _exploreRoute(authController, catalog, proximityService, clock: clock),
+    if (catalog != null)
+      GoRoute(
+        path: '/comercio/:id',
+        builder: (_, state) {
+          final extra = state.extra;
+          final distance = extra is CommercialDetailExtra
+              ? extra.distance
+              : extra is CommercialDistance
+              ? extra
+              : null;
+          final fromMap = extra is CommercialDetailExtra && extra.fromMap;
+          return CommercialDetailView(
+            id: state.pathParameters['id']!,
+            catalog: catalog,
+            distance: distance,
+            fromMap: fromMap,
+            now: clock,
+          );
+        },
+      ),
     GoRoute(
       path: '/itinerarios',
       builder: (_, state) => ItinerariesView(
@@ -258,24 +294,45 @@ GoRouter buildViexRouter({
         final general = state.uri.queryParameters['vista'] == 'general';
         return Scaffold(
           appBar: AppBar(title: Text(general ? 'Mapa general' : 'Mapa VIEX')),
-          body: MapView(
-            controller: general ? null : mapController,
-            mapCanvasBuilder: mapCanvasBuilder,
-            general: general,
-            originalOnly: state.uri.queryParameters['vista'] == 'itinerario',
-            expectedItineraryId: state.uri.queryParameters['viaje'],
-          ),
+          body: general && catalog != null
+              ? CommercialMapView(
+                  catalog: catalog,
+                  focusId: state.uri.queryParameters['comercio'],
+                  nativeMapBuilder: commercialMapBuilder,
+                  markerImageBuilder: commercialMarkerImageBuilder,
+                  proximityService: proximityService,
+                  now: clock,
+                )
+              : MapView(
+                  controller: general ? null : mapController,
+                  mapCanvasBuilder: mapCanvasBuilder,
+                  general: general,
+                  originalOnly:
+                      state.uri.queryParameters['vista'] == 'itinerario',
+                  expectedItineraryId: state.uri.queryParameters['viaje'],
+                ),
         );
       },
     ),
   ],
 );
 
-GoRoute _exploreRoute(AuthController auth) {
+GoRoute _exploreRoute(
+  AuthController auth,
+  CommercialCatalogController? catalog,
+  DeviceLocationService? proximityService, {
+  DateTime Function()? clock,
+}) {
   final search = ExploreSearchState();
   return GoRoute(
     path: '/explorar',
-    builder: (_, _) => ExploreView(authController: auth, search: search),
+    builder: (_, _) => ExploreView(
+      authController: auth,
+      search: search,
+      catalog: catalog,
+      proximityService: proximityService,
+      now: clock,
+    ),
   );
 }
 
@@ -322,6 +379,7 @@ class MyApp extends StatefulWidget {
     this.locationService,
     this.missionLocationService,
     this.missionCatalog,
+    this.catalogService,
   });
 
   final AuthService authService;
@@ -331,6 +389,7 @@ class MyApp extends StatefulWidget {
   final DeviceLocationService? locationService;
   final DeviceLocationService? missionLocationService;
   final Iterable<TouristMission>? missionCatalog;
+  final CommercialCatalogService? catalogService;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -358,6 +417,9 @@ class _MyAppState extends State<MyApp> {
         : () => _simulationToken(forceRefresh: true),
   );
   late final _authController = AuthController(widget.authService);
+  late final _catalog = widget.catalogService == null
+      ? null
+      : CommercialCatalogController(_authController, widget.catalogService!);
   late final _itineraryController = ItineraryController(
     authController: _authController,
     budgetController: _budgetController,
@@ -369,6 +431,7 @@ class _MyAppState extends State<MyApp> {
     itineraryController: _itineraryController,
     mapController: _mapController,
     locationService: widget.locationService,
+    catalog: _catalog,
     missionController: _missionController,
     couponQrService: widget.couponQrService,
   );
@@ -396,6 +459,7 @@ class _MyAppState extends State<MyApp> {
     _budgetController.dispose();
     widget.optimizerService?.close();
     widget.couponQrService?.close();
+    _catalog?.dispose();
     _authController.dispose();
     super.dispose();
   }

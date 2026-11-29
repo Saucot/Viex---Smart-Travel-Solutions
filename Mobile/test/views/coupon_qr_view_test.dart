@@ -347,7 +347,12 @@ void main() {
       final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
       router.go('/explorar');
       await tester.pumpAndSettle();
-      await tap(tester, find.text('Abrir cámara'));
+      await tester.scrollUntilVisible(
+        find.text('Consultar cupón'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, find.text('Consultar cupón'));
       await tester.pumpAndSettle();
       expect(
         find.text('Inicia sesión para consultar un cupón.'),
@@ -355,7 +360,12 @@ void main() {
       );
       expect(codes, isEmpty);
       await tap(tester, find.byTooltip('Volver'));
-      expect(find.text('Escanear cupón'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Consultar cupón'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Consultar cupón'), findsOneWidget);
     },
   );
 }

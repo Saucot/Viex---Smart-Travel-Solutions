@@ -49,9 +49,25 @@ class _Annotations implements AnnotationManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ScaleBar implements ScaleBarSettingsInterface {
+  ScaleBarSettings? lastSettings;
+  int updateCalls = 0;
+
+  @override
+  Future<void> updateSettings(ScaleBarSettings settings) async {
+    updateCalls++;
+    lastSettings = settings;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Map implements MapboxMap {
   @override
   final _Annotations annotations = _Annotations();
+  @override
+  final _ScaleBar scaleBar = _ScaleBar();
   List<Point> fitted = [];
   final applied = <CameraOptions>[];
   Completer<CameraOptions>? pendingFit;
@@ -529,6 +545,13 @@ void main() {
     await show(originalOnly: false, expectedId: r.source.id);
     final comparison = _Map();
     await onCreated(comparison);
+    expect(comparison.scaleBar.updateCalls, 1);
+    expect(comparison.scaleBar.lastSettings?.enabled, isTrue);
+    expect(comparison.scaleBar.lastSettings?.isMetricUnits, isTrue);
+    expect(
+      comparison.scaleBar.lastSettings?.distanceUnits,
+      DistanceUnits.METRIC,
+    );
     expect(
       comparison.annotations.points.added.last.textField,
       contains('Retirada'),
@@ -540,6 +563,13 @@ void main() {
     expect(originalViewport, isNot(same(comparedViewport)));
     final original = _Map();
     await onCreated(original);
+    expect(original.scaleBar.updateCalls, 1);
+    expect(original.scaleBar.lastSettings?.enabled, isTrue);
+    expect(original.scaleBar.lastSettings?.isMetricUnits, isTrue);
+    expect(
+      original.scaleBar.lastSettings?.distanceUnits,
+      DistanceUnits.METRIC,
+    );
     expect(
       original.annotations.points.added.length,
       r.source.originalActivities.length,

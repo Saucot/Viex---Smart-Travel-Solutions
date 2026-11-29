@@ -163,6 +163,7 @@ class ItineraryController extends ChangeNotifier {
   Future<void> load({bool selectSingle = false}) async {
     if (_disposed || !canLoad) return;
     final version = ++_version;
+    final startSelectionVersion = _selectionVersion;
     final profileId = _profileId!;
     _message = null;
     _status = ItineraryStatus.loading;
@@ -180,7 +181,11 @@ class ItineraryController extends ChangeNotifier {
       }
       final selectionId =
           _selected?.id ??
-          (selectSingle && result.length == 1 ? result.single.id : null);
+          (selectSingle &&
+                  _selectionVersion == startSelectionVersion &&
+                  result.length == 1
+              ? result.single.id
+              : null);
       _replaceList(result, selectionId);
       notifyListeners();
     } catch (error) {

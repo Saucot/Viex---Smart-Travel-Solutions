@@ -233,9 +233,25 @@ class _NativeItineraryMapState extends State<_NativeItineraryMap> {
   );
   bool _isCurrent(int generation) => mounted && generation == _nativeGeneration;
 
+  Future<void> _configureMetricScaleBar(MapboxMap map) async {
+    try {
+      await map.scaleBar.updateSettings(
+        ScaleBarSettings(
+          enabled: true,
+          isMetricUnits: true,
+          distanceUnits: DistanceUnits.METRIC,
+        ),
+      );
+    } catch (_) {
+      // Dobles de prueba sin scaleBar no bloquean la creación de anotaciones.
+    }
+  }
+
   Future<void> _onMapCreated(MapboxMap map) async {
     if (!mounted) return;
     final generation = ++_nativeGeneration;
+    await _configureMetricScaleBar(map);
+    if (!_isCurrent(generation)) return;
     try {
       final annotations = await map.annotations.createPointAnnotationManager();
       if (!_isCurrent(generation)) return;

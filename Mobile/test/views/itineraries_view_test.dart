@@ -210,7 +210,12 @@ void main() {
     expect(rig.itineraries.selected, same(selected));
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Escanear cupón'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Consultar cupón'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Consultar cupón'), findsOneWidget);
 
     await tap(tester, find.widgetWithText(NavigationDestination, 'Inicio'));
     await tap(
@@ -271,7 +276,7 @@ void main() {
     (tester) async {
       await mount(tester, MapTestRig(), location: '/explorar');
       await tap(tester, find.byTooltip('Filtros'));
-      await tap(tester, find.text('Cultura'));
+      await tap(tester, find.widgetWithText(ChoiceChip, 'Cultura'));
       await tester.enterText(find.byType(TextField), 'Barro');
       await tester.pumpAndSettle();
       await tap(tester, find.text('Expandir mapa'));

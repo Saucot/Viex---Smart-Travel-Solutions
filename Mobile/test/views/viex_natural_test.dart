@@ -75,7 +75,12 @@ void main() {
         router.routerDelegate.currentConfiguration.last.matchedLocation,
         '/explorar',
       );
-      expect(find.text('Escanear cupón'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Consultar cupón'),
+        220,
+        scrollable: _down,
+      );
+      expect(find.text('Consultar cupón'), findsOneWidget);
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         1,
@@ -151,7 +156,12 @@ void main() {
     expect(find.text('Color del encabezado'), findsOneWidget);
     await _tap(tester, find.byTooltip('Lavanda'));
     await _tap(tester, find.byTooltip('Volver'));
-    expect(find.text('Escanear cupón'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Consultar cupón'),
+      220,
+      scrollable: _down,
+    );
+    expect(find.text('Consultar cupón'), findsOneWidget);
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
       1,
@@ -182,7 +192,12 @@ void main() {
       await _tap(tester, find.text('Cerrar sesión'));
       expect(service.currentUser, isNull);
       expect(find.text('Bruno Sur'), findsNothing);
-      expect(find.text('Escanear cupón'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Consultar cupón'),
+        220,
+        scrollable: _down,
+      );
+      expect(find.text('Consultar cupón'), findsOneWidget);
     },
   );
 
@@ -193,13 +208,18 @@ void main() {
       router.go('/explorar');
       await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('Filtros'));
-      await _tap(tester, find.text('Cultura'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Cultura'));
       await tester.enterText(find.byType(TextField), '   BARRO  ');
       await tester.pumpAndSettle();
       await _tap(tester, _tab('Inicio'));
       await _tap(tester, _tab('Explorar'));
       expect(find.widgetWithText(InputChip, 'Cultura'), findsOneWidget);
-      await _tap(tester, find.text('Abrir cámara'));
+      await tester.scrollUntilVisible(
+        find.text('Consultar cupón'),
+        220,
+        scrollable: _down,
+      );
+      await _tap(tester, find.text('Consultar cupón'));
       expect(find.text('La consulta no está disponible.'), findsOneWidget);
       router.pop();
       await tester.pumpAndSettle();
@@ -235,7 +255,7 @@ void main() {
       router.go('/explorar');
       await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('Filtros'));
-      await _tap(tester, find.text('Cultura'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Cultura'));
       await tester.enterText(find.byType(TextField), 'Barro');
       await tester.pumpAndSettle();
       await _tap(tester, _tab('Itinerarios'));
