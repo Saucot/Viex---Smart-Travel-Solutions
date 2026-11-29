@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'controllers/budget_controller.dart';
 import 'controllers/commercial_catalog_controller.dart';
+import 'controllers/commercial_catalog_lifecycle_binding.dart';
 import 'controllers/gps_controller.dart';
 import 'controllers/mission_controller.dart';
 import 'models/tourist_mission.dart';
@@ -420,6 +421,7 @@ class _MyAppState extends State<MyApp> {
   late final _catalog = widget.catalogService == null
       ? null
       : CommercialCatalogController(_authController, widget.catalogService!);
+  CommercialCatalogLifecycleBinding? _catalogLifecycle;
   late final _itineraryController = ItineraryController(
     authController: _authController,
     budgetController: _budgetController,
@@ -449,7 +451,17 @@ class _MyAppState extends State<MyApp> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    final catalog = _catalog;
+    if (catalog != null) {
+      _catalogLifecycle = CommercialCatalogLifecycleBinding(catalog);
+    }
+  }
+
+  @override
   void dispose() {
+    _catalogLifecycle?.dispose();
     _router.dispose();
     _missionController.dispose();
     _missionVerifier.dispose();

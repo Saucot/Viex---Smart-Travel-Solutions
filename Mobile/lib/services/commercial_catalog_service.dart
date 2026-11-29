@@ -11,13 +11,12 @@ abstract interface class CommercialCatalogService {
 
 class SupabaseCommercialCatalogService implements CommercialCatalogService {
   const SupabaseCommercialCatalogService(this._client);
+
   final SupabaseClient _client;
-  static const _pageSize = 100;
-  // El texto libre direccion puede incluir el número interior copiado por B2B.
-  static const commercialColumns =
-      'id,nombre,categoria,descripcion,latitud,longitud,activo';
-  static const addressColumns =
-      'id,comercio_id,codigo_postal,colonia,municipio,estado,calle,numero_exterior,latitud,longitud,ubicacion_confirmada';
+
+  static const rpcName = 'catalogo_comercios_elegibles';
+  static const pageSize = 100;
+  static const _requestTimeout = Duration(seconds: 15);
 
   @override
   Future<List<CommercialPlace>> load(
@@ -25,53 +24,53 @@ class SupabaseCommercialCatalogService implements CommercialCatalogService {
     required bool Function() isCurrent,
   }) async {
     final places = <String, CommercialPlace>{};
-    for (var offset = 0; isCurrent(); offset += _pageSize) {
-      final rows = await _client
-          .from('comercios')
-          .select(commercialColumns)
-          .eq('activo', true)
-          .order('id')
-          .range(offset, offset + _pageSize - 1)
+    final seenCursors = <String>{};
+    String? afterId;
+
+    while (isCurrent()) {
+      final response = await _client
+          .rpc(
+            rpcName,
+            params: <String, dynamic>{
+              'p_limit': pageSize,
+              'p_after_id': afterId,
+            },
+          )
           .setHeader('Authorization', 'Bearer $token')
-          .timeout(const Duration(seconds: 15));
+          .timeout(_requestTimeout);
       if (!isCurrent()) return const [];
-      final ids = rows
-          .map((row) => CommercialPlace.fromRows(row, const [])?.id)
-          .whereType<String>()
-          .toList();
-      final addresses = <String, List<Map>>{};
-      for (var start = 0; ids.isNotEmpty && isCurrent(); start += _pageSize) {
-        final entries = await _client
-            .from('domicilios')
-            .select(addressColumns)
-            .inFilter('comercio_id', ids)
-            .eq('ubicacion_confirmada', true)
-            .order('id')
-            .range(start, start + _pageSize - 1)
-            .setHeader('Authorization', 'Bearer $token')
-            .timeout(const Duration(seconds: 15));
-        if (!isCurrent()) return const [];
-        for (final row in entries) {
-          final id = row['comercio_id'];
-          if (id is String) addresses.putIfAbsent(id, () => []).add(row);
-        }
-        if (entries.length < _pageSize) break;
-      }
-      if (!isCurrent()) return const [];
-      for (final row in rows) {
-        final place = CommercialPlace.fromRows(
-          row,
-          addresses[row['id']] ?? const [],
+      if (response is! List) {
+        throw const FormatException(
+          'Respuesta inesperada del catálogo comercial.',
         );
+      }
+
+      String? pageLastId;
+      for (final entry in response) {
+        if (entry is! Map) continue;
+        final rawId = entry['id'];
+        if (CommercialPlace.isValidUuid(rawId)) {
+          pageLastId = rawId as String;
+        }
+        final rawAddresses = entry['domicilios'];
+        final addresses = rawAddresses is List
+            ? rawAddresses.whereType<Map>()
+            : const <Map>[];
+        final place = CommercialPlace.fromRows(entry, addresses);
         if (place != null) places[place.id] = place;
       }
-      if (rows.length < _pageSize) break;
+
+      if (response.length < pageSize) break;
+      if (pageLastId == null || !seenCursors.add(pageLastId)) break;
+      afterId = pageLastId;
     }
+
     if (!isCurrent()) return const [];
     final result = places.values.toList()
       ..sort((a, b) {
-        final name = commercialSearchKey(a.name)
-            .compareTo(commercialSearchKey(b.name));
+        final name = commercialSearchKey(
+          a.name,
+        ).compareTo(commercialSearchKey(b.name));
         return name == 0 ? a.id.compareTo(b.id) : name;
       });
     return List.unmodifiable(result);

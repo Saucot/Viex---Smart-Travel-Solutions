@@ -10,6 +10,7 @@ Map<String, Object?> commercialRow(
   String? category = 'Cafetería',
   double? latitude = 25,
   double? longitude = -103,
+  List<Map<String, Object?>>? domicilios,
 }) => {
   'id': commercialId(n),
   'nombre': name,
@@ -17,6 +18,7 @@ Map<String, Object?> commercialRow(
   'latitud': latitude,
   'longitud': longitude,
   'activo': true,
+  'domicilios': ?domicilios,
 };
 
 Map<String, Object?> commercialAddress(

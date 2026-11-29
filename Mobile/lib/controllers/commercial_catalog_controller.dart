@@ -11,14 +11,22 @@ import '../services/supabase_auth_service.dart';
 import 'auth_controller.dart';
 
 class CommercialCatalogController extends ChangeNotifier {
-  CommercialCatalogController(this._auth, this._service) {
+  CommercialCatalogController(
+    this._auth,
+    this._service, {
+    DateTime Function()? clock,
+    this.minRevalidateInterval = const Duration(seconds: 30),
+  }) : _clock = clock ?? DateTime.now {
     _auth.addListener(_sessionChanged);
     _sessionChanged();
   }
 
   final AuthController _auth;
   final CommercialCatalogService _service;
+  final DateTime Function() _clock;
+  final Duration minRevalidateInterval;
   (int, String?)? _session;
+  DateTime? _lastSyncedAt;
   int _version = 0;
   bool _disposed = false;
   bool loading = false;
@@ -36,6 +44,7 @@ class CommercialCatalogController extends ChangeNotifier {
     if (session == _session) return;
     _session = session;
     ++_version;
+    _lastSyncedAt = null;
     places = const [];
     loading = false;
     loaded = false;
@@ -49,6 +58,19 @@ class CommercialCatalogController extends ChangeNotifier {
 
   static const _jwtErrors = {'PGRST301', 'PGRST302', 'PGRST303', '401'};
   static const _permissionErrors = {'42501', '403'};
+
+  /// Revalida el catálogo elegible si la sesión está disponible, no hay una
+  /// consulta en curso y transcurrió al menos [minRevalidateInterval] desde
+  /// la última sincronización satisfactoria (o si [force] es true).
+  Future<void> revalidate({bool force = false}) async {
+    if (_disposed || !available || loading) return;
+    final lastSyncedAt = _lastSyncedAt;
+    if (!force && lastSyncedAt != null) {
+      final elapsed = _clock().toUtc().difference(lastSyncedAt);
+      if (!elapsed.isNegative && elapsed < minRevalidateInterval) return;
+    }
+    await refresh();
+  }
 
   Future<void> refresh() async {
     if (_disposed || !available || loading) return;
@@ -79,15 +101,18 @@ class CommercialCatalogController extends ChangeNotifier {
       if (!current()) return;
       places = List.unmodifiable(items);
       loaded = true;
+      _lastSyncedAt = _clock().toUtc();
     } on PostgrestException catch (exception) {
       if (current()) {
         if (_permissionErrors.contains(exception.code)) {
           places = const [];
           loaded = false;
+          _lastSyncedAt = null;
           error = 'La cuenta no tiene acceso al catálogo comercial.';
         } else if (_jwtErrors.contains(exception.code)) {
           places = const [];
           loaded = false;
+          _lastSyncedAt = null;
           error =
               'La sesión no pudo validarse con el catálogo comercial. Inténtalo de nuevo o vuelve a iniciar sesión.';
         } else {
@@ -99,6 +124,7 @@ class CommercialCatalogController extends ChangeNotifier {
         if (exception.kind != AuthFailure.network) {
           places = const [];
           loaded = false;
+          _lastSyncedAt = null;
         }
         error = exception.kind == AuthFailure.network
             ? 'Revisa tu conexión y vuelve a consultar el catálogo.'

@@ -1316,4 +1316,70 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'al perder elegibilidad un comercio se retira de Ficha, Mapa, Explorar e Inicio y un catálogo vacío no muestra datos demostrativos',
+    (tester) async {
+      final primero = _place(1, 'Café Elegible', latitude: 25.54);
+      final segundo = _place(2, 'Museo Vigente', category: 'Cultura', latitude: 25.56);
+      final rig = _Rig([primero, segundo]);
+
+      // 1. Ficha abierta: el comercio aparece inicialmente y desaparece tras revalidar.
+      await rig.mount(tester, '/comercio/${primero.id}');
+      expect(find.text('Café Elegible'), findsOneWidget);
+
+      rig.backend.places = [segundo];
+      await rig.catalog.revalidate(force: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Café Elegible'), findsNothing);
+      expect(
+        find.text('El establecimiento no está disponible en esta sesión.'),
+        findsOneWidget,
+      );
+
+      // 2. Mapa general: muestra solo el comercio aún elegible y retira pines cuando queda vacío.
+      rig.router.go('/mapa?vista=general');
+      await tester.pumpAndSettle();
+      final points = rig.maps.single.annotations.points;
+      expect(points.lastOptions, hasLength(1));
+      expect(find.text('Museo Vigente'), findsOneWidget);
+      expect(find.text('Café Elegible'), findsNothing);
+
+      rig.backend.places = const [];
+      await rig.catalog.revalidate(force: true);
+      await tester.pumpAndSettle();
+      expect(points.added, isEmpty);
+      expect(
+        find.text(
+          'Vista regional de referencia. No hay ubicaciones comerciales disponibles.',
+        ),
+        findsOneWidget,
+      );
+
+      // 3. Explorar con catálogo elegible vacío: sin comercios ni experiencias demo.
+      rig.router.go('/explorar');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No hay establecimientos disponibles para esta cuenta.'),
+        findsOneWidget,
+      );
+      expect(find.text('Museo Vigente'), findsNothing);
+      expect(find.text('Catálogo de demostración'), findsNothing);
+
+      // 4. Inicio con catálogo elegible vacío: sin comercios ni selección demostrativa.
+      rig.router.go('/inicio');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('No hay establecimientos disponibles para esta cuenta.'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('No hay establecimientos disponibles para esta cuenta.'),
+        findsOneWidget,
+      );
+      expect(find.text('Selección de demostración'), findsNothing);
+      expect(find.text('Museo Vigente'), findsNothing);
+    },
+  );
 }
