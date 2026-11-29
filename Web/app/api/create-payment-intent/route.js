@@ -1,48 +1,105 @@
 import { NextResponse } from "next/server";
-import Stripe from "stripe";
-import { createClient } from "@supabase/supabase-js";
+import { getStripe } from "../../../lib/stripe";
+import { usuarioDesdeRequest } from "../../../lib/auth-server";
+import {
+  AFILIACION_MONEDA,
+  construirMetadataAfiliacion,
+  obtenerEstadoActivacionPagos,
+  validarImporteClienteOpcional,
+} from "../../../lib/afiliacion-config";
+import {
+  crearClienteSupabaseAdmin,
+  obtenerComercioAutorizado,
+  SupabaseAdminConfigError,
+} from "../../../lib/supabase-admin";
 
 export async function POST(req) {
+  const usuario = await usuarioDesdeRequest(req);
+  if (!usuario) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  let body;
   try {
-    const authHeader = req.headers.get("authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Solicitud JSON inválida" }, { status: 400 });
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
+  }
+
+  const comercioId =
+    typeof body.comercioId === "string"
+      ? body.comercioId.trim()
+      : typeof body.comercio_id === "string"
+      ? body.comercio_id.trim()
+      : "";
+
+  if (!comercioId) {
+    return NextResponse.json({ error: "Debes indicar el comercio a renovar" }, { status: 400 });
+  }
+
+  const activacion = obtenerEstadoActivacionPagos();
+  if (!activacion.habilitado) {
+    return NextResponse.json({ error: activacion.error }, { status: activacion.status });
+  }
+  const { tarifa } = activacion;
+
+  const validacionImporte = validarImporteClienteOpcional(body.monto, tarifa);
+  if (!validacionImporte.valido) {
+    return NextResponse.json({ error: validacionImporte.error }, { status: 400 });
+  }
+
+  let supabaseAdmin;
+  try {
+    supabaseAdmin = crearClienteSupabaseAdmin();
+  } catch (err) {
+    if (err instanceof SupabaseAdminConfigError) {
+      return NextResponse.json({ error: err.message }, { status: 500 });
     }
+    return NextResponse.json({ error: "Error de configuración del servidor" }, { status: 500 });
+  }
 
-    const token = authHeader.split(" ")[1];
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    );
+  const autorizacion = await obtenerComercioAutorizado({
+    supabaseAdmin,
+    comercioId,
+    userId: usuario.id,
+  });
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !user) {
-      return NextResponse.json({ error: "Sesión inválida" }, { status: 401 });
-    }
+  if (!autorizacion.ok) {
+    return NextResponse.json({ error: autorizacion.error }, { status: autorizacion.status });
+  }
 
-    const { comercioId, concepto, monto } = await req.json();
-    const montoFinal = Number(monto);
+  const { comercio } = autorizacion;
+  const nombreComercio = String(comercio.nombre || "Comercio").trim().slice(0, 80);
+  const metadata = construirMetadataAfiliacion({
+    comercioId: comercio.id,
+    userId: usuario.id,
+    tarifa,
+  });
 
-    if (!comercioId || !montoFinal || montoFinal < 10) {
-      return NextResponse.json({ error: "Monto inválido (mínimo $10 MXN)" }, { status: 400 });
-    }
-
-    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+  try {
+    const stripe = getStripe();
     const paymentIntent = await stripe.paymentIntents.create({
-      amount: Math.round(montoFinal * 100),
-      currency: "mxn",
-      description: concepto || "Suscripción VIEX",
-      metadata: {
-        comercioId: String(comercioId),
-        userId: user.id,
-      },
+      amount: tarifa.montoCentavos,
+      currency: AFILIACION_MONEDA,
+      description: `Afiliación mensual VIEX - ${nombreComercio}`,
+      metadata,
     });
 
-    return NextResponse.json({ clientSecret: paymentIntent.client_secret });
+    return NextResponse.json({
+      clientSecret: paymentIntent.client_secret,
+      paymentIntentId: paymentIntent.id,
+      comercioId: comercio.id,
+      montoMxn: tarifa.montoMxn,
+      moneda: AFILIACION_MONEDA,
+    });
   } catch (err) {
-    console.error("Error creando PaymentIntent:", err);
+    console.error("Error creando PaymentIntent de afiliación:", err?.message || err);
     return NextResponse.json(
-      { error: err.message || "Error interno al crear el cobro" },
+      { error: "No se pudo preparar el cobro de afiliación" },
       { status: 500 }
     );
   }
