@@ -88,7 +88,10 @@ GoRouter buildViexRouter({
       path: '/iniciar-sesion',
       builder: (_, _) => SignInView(controller: authController),
     ),
-    GoRoute(path: '/inicio', builder: (_, _) => const HomeView()),
+    GoRoute(
+      path: '/inicio',
+      builder: (_, _) => HomeView(authController: authController),
+    ),
     GoRoute(
       path: '/cupones/consultar',
       builder: (context, _) => couponQrService == null
