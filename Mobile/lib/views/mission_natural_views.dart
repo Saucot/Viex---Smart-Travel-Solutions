@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../controllers/auth_controller.dart';
 import '../controllers/mission_controller.dart';
 import '../models/tourist_mission.dart';
 import 'widgets/mission_ui.dart';
@@ -86,17 +87,34 @@ class MissionDetailView extends StatelessWidget {
 }
 
 class MissionProgressView extends StatelessWidget {
-  const MissionProgressView({super.key, this.controller});
+  const MissionProgressView({super.key, this.controller, this.auth});
   final MissionController? controller;
+  final AuthController? auth;
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Progreso detallado')),
     body: SafeArea(
       child: ListenableBuilder(
-        listenable: Listenable.merge([controller]),
+        listenable: Listenable.merge([controller, auth]),
         builder: (context, _) {
-          final stages = controller?.progress.values ?? const <MissionStage>[];
+          final isDemo =
+              auth == null ||
+              (!auth!.isLoading && auth!.status == AuthStatus.unauthenticated);
+          final missions = controller?.missions ?? const <TouristMission>[];
+          final onlyDemoMissions =
+              missions.isNotEmpty && missions.every((item) => item.isDemo);
+          final noRealMissions =
+              !isDemo && missions.every((item) => item.isDemo);
+          final stages = noRealMissions
+              ? const <MissionStage>[]
+              : !isDemo
+              ? [
+                  for (final mission in missions)
+                    if (!mission.isDemo)
+                      ?controller?.progress[mission.id],
+                ]
+              : controller?.progress.values ?? const <MissionStage>[];
           final completed = stages
               .where((stage) => stage == MissionStage.completed)
               .length;
@@ -112,19 +130,27 @@ class MissionProgressView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        stages.isEmpty
+                        noRealMissions
+                            ? 'Aún no hay misiones reales para esta cuenta.'
+                            : stages.isEmpty
                             ? 'Sin misiones disponibles'
+                            : onlyDemoMissions
+                            ? '$completed de ${stages.length} misiones completadas · Demostración'
                             : '$completed de ${stages.length} misiones completadas',
                       ),
                       const SizedBox(height: 12),
                       Semantics(
                         label: 'Progreso local de misiones',
-                        value: '${(fraction * 100).round()} %',
+                        value: stages.isEmpty
+                            ? 'No disponible'
+                            : '${(fraction * 100).round()} %',
                         child: LinearProgressIndicator(value: fraction),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'El progreso local se conserva durante esta sesión.',
+                      Text(
+                        noRealMissions
+                            ? 'Las misiones de demostración no se contabilizan como progreso real de tu cuenta.'
+                            : 'El progreso local se conserva durante esta sesión.',
                       ),
                     ],
                   ),

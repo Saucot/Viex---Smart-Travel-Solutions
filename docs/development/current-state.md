@@ -6,7 +6,57 @@ Este documento resume el estado técnico verificable del repositorio VIEX. Su fu
 
 Es una referencia técnica viva, no un roadmap, backlog, cronograma, manual de instalación ni historial de cambios. El estado de implementación se basa principalmente en los archivos actuales del repositorio y en consultas reproducibles.
 
-Corte documental del **2026-11-09** sobre `main` en `06e245a`. Contrastamos el historial de integración con el código, las referencias QR y la evidencia reportada. Las pruebas y comprobaciones remotas citadas conservan el alcance de su ejecución original.
+Corte documental vigente del **2026-11-29** sobre el árbol de trabajo local de `feat/mobile-itinerary-geocoding` (`HEAD 8119974`, más cambios locales pendientes de consolidación de Fases 04, 04.1 y 04.2 en `Mobile/`) y referencias remotas inspeccionadas en solo lectura (`origin/main` en `c41300e` del `2026-11-26` y ramas de `supabase/`). Las secciones históricas del corte del **2026-11-09** (`main` en `06e245a`) se conservan debajo debidamente fechadas para trazabilidad; ante cualquier divergencia prevalecen el código actual y la actualización vigente del 2026-11-29.
+
+## Consolidación técnica y de producto del 2026-11-29
+
+### Estado real de Flutter (`Mobile/` en `feat/mobile-itinerary-geocoding`)
+
+- **Base integrada en `HEAD 8119974` (rama `feat/mobile-itinerary-geocoding` / `origin/integration/mobile-ux`):**
+  - Autenticación Supabase Auth con registro real de turistas (`SignUpView` + trigger de perfil) y restauración local de sesión bajo [D-013](decisions.md#d-013--restauración-local-de-la-sesión-auth).
+  - Creación de borradores de itinerarios (INSERT de 7 columnas P03), invocación autenticada de `generar-itinerarios`, recuperación de borradores pendientes, consulta de agenda por día, mapa original y simulación de presupuesto sin modificar el viaje persistido (sin transporte, conforme a [D-017](decisions.md#d-017--generación-de-itinerarios-con-gemini-y-alcance-del-presupuesto)).
+  - Interfaz de consulta de cupones (`/cupones/consultar`, con cámara `mobile_scanner` y entrada manual) conectada únicamente a `validar-cupon-qr` como consulta informativa (sin asignación ni canje).
+- **Cambios locales pendientes de consolidación Git (Fases 04, 04.1 y 04.2 en `Mobile/`):**
+  - **Implementado en código:** catálogo comercial conectado a `public.comercios` (`activo = true`, proyección pública sin columnas financieras) y `public.domicilios` (`ubicacion_confirmada = true`, priorizando domicilios confirmados no ambiguos), con `CommercialCatalogService`, `CommercialCatalogController`, `CommercialPlace`, ficha `/comercio/:id` y mapa comercial Mapbox (`/mapa?vista=general`). En Fase 04.2 se incorporaron la jerarquía accionable de `Inicio` (planificación inteligente, precarga controlada de viajes, selección determinista de 3 comercios y misiones compactas sin contar demo como progreso real), el catálogo único en `Explorar` (chips de categoría, búsqueda en descripción sin acentos, orden alfabético y por distancia bajo demanda con ampliación progresiva y comercios sin ubicación al final, desambiguación de homónimos, ocultamiento de `Experiencias` vacías en sesiones autenticadas y reubicación de `Consultar cupón` como herramienta secundaria), iconografía ampliada por categoría, escala métrica (`m`/`km`) en `CommercialMapView` y `MapView`, pines tipo gota con estado seleccionado, botón flotante `Mi ubicación` bajo demanda (primer plano, caducidad de 2 min) y panel inferior adaptativo.
+  - **Funcionalidades demostrativas (claramente etiquetadas):** experiencias estáticas Figma (`demoExperiences`) visibles únicamente en modo invitado sin autenticación; misiones y acertijos locales en memoria (`MissionController`, con aislamiento [D-012](decisions.md#d-012--aislamiento-local-del-progreso-entre-sesiones)) que ya no se contabilizan como progreso real en cuentas autenticadas.
+  - **Pendiente de integración Backend/B2B:** visibilidad comercial condicionada a afiliación mensual vigente en servidor (hoy `Mobile/` solo filtra `activo = true`), catálogo real de experiencias comerciales, flujo completo de recompensas con proximidad GPS remota + acertijo opcional + emisión y presentación de `token_canje` individual ([D-016](decisions.md#d-016--cupones-opcionales-acertijos-comerciales-proximidad-gps-y-canje-por-token-individual)), y contextualización de Gemini con comercios afiliados y experiencias publicadas ([D-017](decisions.md#d-017--generación-de-itinerarios-con-gemini-y-alcance-del-presupuesto)).
+  - **Validación automatizada previa reportada (no reejecutada en esta edición documental):** la última ejecución reportada sobre Fase 04.2 obtuvo `flutter analyze --no-pub` sin incidencias, `git diff --check` limpio y **1008 pruebas aprobadas** con `flutter test --no-pub` utilizando dobles/mocks de Auth, HTTP/PostgREST, GPS y SDK de Mapbox. Esta cifra corresponde a esa ejecución previa y no representa una corrida nueva durante esta actualización documental ni sustituye validación física ni remota.
+  - **Validación física y estado de aceptación:** tras Fase 04.1 se reportaron pruebas físicas en Android observando comercios reales en Inicio y Explorar, marcadores por categoría en Mapbox y ordenamiento GPS con precisión informada de 32 m. **La Fase 04.2 permanece pendiente de aceptación física en Android** (escala métrica en dispositivo, interacción entre controles flotantes y compás nativo de Mapbox, pines PNG y `Mi ubicación` en calle real, precarga de itinerarios contra Supabase y revisión TalkBack / texto 150 % en pantalla compacta).
+
+### Evidencia remota de Supabase proporcionada por el responsable (Auditoría SQL C43–C49)
+
+> **Distinción de fuente:** Los resultados siguientes fueron **proporcionados directamente por el responsable de Flutter** a partir de su auditoría SQL remota (`C43–C49`) sobre el entorno de Supabase. **No corresponden a consultas ejecutadas directamente sobre los archivos del repositorio** (donde dichas tablas y RPC aún no están versionadas en `main`).
+
+- Se observaron **23 comercios activos**: **4** con estado `Pagado` y **19** con estado `Pendiente`.
+- El estado `Pagado` **no acredita por sí mismo** una afiliación mensual vigente.
+- No se identificó un campo explícito de expiración de afiliación en las tablas inspeccionadas.
+- Existen en el entorno remoto las tablas `comercios`, `domicilios`, `historial_pagos`, `acertijos`, `cupones`, `usuarios_cupones` y `canjes_cupones`.
+- **No se identificó una tabla de experiencias** en la auditoría.
+- Existen en el entorno remoto las RPC `consultar_acertijo`, `obtener_cupon`, `mis_cupones`, `canjear_cupon`, `estadisticas_cupones_comercio` y `puede_gestionar_cupones`.
+- `usuarios_cupones` contiene `token_canje` individual.
+- Existen restricciones de unicidad para adquisiciones, tokens y canjes.
+- `obtener_cupon` permite acertijos opcionales, lo cual coincide con las reglas de negocio vigentes ([D-016](decisions.md#d-016--cupones-opcionales-acertijos-comerciales-proximidad-gps-y-canje-por-token-individual)).
+- Las RPC inspeccionadas **no acreditan la proximidad GPS**.
+- Los permisos sobre campos financieros y las políticas de `domicilios` requieren revisión.
+- El catálogo móvil actual utiliza `comercios.activo` como filtro, sin acreditar vigencia mensual.
+
+### Contrastación directa sobre el repositorio (solo lectura)
+
+- **`origin/main` (`c41300e`, 2026-11-26):** contiene el portal B2B `Web/` con `Resumen`, `Perfil del negocio` (`comercios` + `POST /api/domicilios`), `Pagos (prueba)` (pagos únicos en Stripe Test Mode vía `/api/create-payment-intent`, `/api/checkout` y webhook `/api/stripe/webhook` que actualiza `estado_pago`, `monto_adeudo` y `ultimo_pago` sin modificar `activo`) y `Cupones` (`acertijos`, `cupones` con `acertijo_id`, `rpc("estadisticas_cupones_comercio")` y `rpc("canjear_cupon")`). No contiene módulo de experiencias ni árbol `supabase/`.
+- **Ramas Backend fuera de `main`:** `origin/feature/versionar-supabase` (`a3290dd`) solo versiona `comercios`, `itinerarios` y `usuarios` (`comercios.activo DEFAULT true` y RLS `USING (activo IS TRUE)`); `origin/fix/sprint10-gemini-reintentos` (`5e89169`) no consulta `comercios` ni `domicilios` en `generar-itinerarios`; `origin/fix/qr-contract-errors` (`750dc91`) y `origin/feature/sprint7-backend-misiones` (`64f8c8a`) presentan contratos divergentes respecto a las RPC observadas en C43–C49 y `origin/main:Web/`.
+
+### Contradicciones resueltas respecto a secciones históricas inferiores
+
+Las secciones fechadas en el corte del **2026-11-09** (`06e245a`) se conservan abajo como registro histórico. Respecto al estado real del **2026-11-29**, quedan superadas las siguientes afirmaciones históricas:
+1. El registro de usuarios (`SignUpView`) ya no es únicamente visual: está implementado con Supabase Auth y restauración de sesión ([D-013](decisions.md#d-013--restauración-local-de-la-sesión-auth)).
+2. La interfaz QR manual y por cámara (`mobile_scanner`) ya no está únicamente en la rama `feature/mobile-qr-ui-s7-01c3a`: está integrada en `Mobile/` (`/cupones/consultar`), aunque su rol definitivo se alinea ahora con [D-016](decisions.md#d-016--cupones-opcionales-acertijos-comerciales-proximidad-gps-y-canje-por-token-individual).
+3. El portal Web B2B evolucionó en `origin/main` (`c41300e`) más allá del PR #14 histórico (domicilios confirmados, pagos únicos Stripe y gestión de acertijos/cupones), pero sigue pendiente el versionado del esquema SQL en `main` y los pendientes técnicos listados al final de este documento.
+
+---
+
+## Referencia histórica del corte 2026-11-09 (`main` en `06e245a`)
+
+Corte documental anterior del **2026-11-09** sobre `main` en `06e245a`. Contrastamos el historial de integración con el código, las referencias QR y la evidencia reportada. Las pruebas y comprobaciones remotas citadas conservan el alcance de su ejecución original.
 
 ## Actualización Mobile del 2026-11-25
 
@@ -270,6 +320,11 @@ Saúl reportó en Sprint 5 una simulación Android con Supabase real. El caso in
 - Las ramas integradas se eliminan después de comprobar que `main` contiene el cambio y que no queda trabajo pendiente.
 - José confirmó ingreso QR manual y mediante cámara; el diseño y el contrato de contenido se resuelven por separado (D-011).
 - José aprobó limpiar progreso entre identidades, conservar renovaciones válidas, mantener demostraciones anónimas y no transferir su progreso al login; la restauración Supabase permanece pendiente (D-012).
+- Restauración local de sesión Auth en preferencias privadas de Android con renovación válida y perfil propio al arranque (D-013).
+- Alcance inicial en Comarca Lagunera, aplicación móvil 100 % gratuita, monetización exclusiva mediante afiliaciones comerciales mensuales con renovación por pago manual en B2B (sin cobros recurrentes automáticos), Stripe exclusivamente en B2B, sin pagos turísticos ni reservas pagadas desde Flutter y visibilidad comercial condicionada a afiliación vigente (D-014).
+- Cada comercio administra su información, domicilio y experiencia turística y puede publicar experiencias sin ofrecer cupones; prohibido inventar establecimientos, experiencias, coordenadas o recompensas (D-015).
+- Cupones y acertijos opcionales redactados por el comercio, proximidad GPS obligatoria para obtener un cupón o desbloquear su acertijo, resolución correcta previa cuando hay acertijo, entrega de token individual al turista y validación/registro de canje por el comercio (D-016).
+- Generación de itinerarios con Gemini a partir de comercios afiliados y experiencias publicadas sin inventar contenido; presupuesto limitado a consumo, alimentación, entradas y experiencias sin transporte y solo como estimación externa (D-017).
 
 ## Política Git confirmada
 
@@ -289,16 +344,31 @@ No se realiza desarrollo ordinario directamente sobre `main`, no se mantienen ra
 
 ## Pendientes de definir
 
+### Pendientes técnicos consolidados (corte 2026-11-29)
+
+| Pendiente técnico | Coordinación | Motivo / estado verificable |
+| --- | --- | --- |
+| Cálculo de vigencia mensual | Backend (Cardiel), B2B (Salma) y Mobile (Saúl) | C43–C49: no existe campo explícito de expiración y `estado_pago = 'Pagado'` no acredita por sí mismo afiliación mensual vigente. |
+| Renovaciones anticipadas | Backend y B2B | Falta definir el criterio de extensión de periodo cuando un comercio realiza un pago manual antes del vencimiento. |
+| Elegibilidad comercial desde Backend | Backend (Cardiel) | El catálogo móvil actual filtra `comercios.activo = true`, sin acreditar vigencia mensual; se requiere regla autoritativa en servidor sin lógica financiera en Flutter. |
+| Contrato de experiencias comerciales | Backend (Cardiel), B2B (Salma) y Mobile (Saúl) | No se identificó tabla de experiencias en C43–C49 ni módulo en `origin/main:Web/`; Mobile solo tiene `demoExperiences` para invitados. |
+| Protección de campos financieros | Backend (Cardiel) y B2B (Salma) | C43–C49 y la auditoría B2B requieren revisar RLS, grants por columna y seguridad de endpoints de pago para proteger campos financieros. |
+| Integridad de domicilios | Backend (Cardiel) y B2B (Salma) | C43–C49 señala revisión pendiente de políticas de `domicilios`, además de alinear la propiedad del comercio (`usuario_id` vs `auth_id`). |
+| Radio, precisión y caducidad GPS para recompensas | Responsable de producto / QA y Mobile | Falta aprobar valores de radio, precisión máxima y antigüedad máxima de lectura para desbloquear acertijos y obtener cupones (D-016). |
+| Validación remota de proximidad | Backend (Cardiel) | C43–C49 acredita que las RPC inspeccionadas (`consultar_acertijo`, `obtener_cupon`, etc.) no validan proximidad GPS en servidor. |
+| Disponibilidad y límites de cupones | Backend (Cardiel) y B2B (Salma) | Falta especificar cupos globales, vigencias temporales y condiciones de publicación respecto a la afiliación del comercio. |
+| Tratamiento de recompensas obtenidas cuando vence una afiliación | Producto, Backend y B2B | Sin definición sobre vigencia, suspensión o canje de tokens individuales (`usuarios_cupones.token_canje`) ya emitidos si vence la afiliación del comercio. |
+| Contextualización de Gemini mediante el catálogo elegible | Backend (Cardiel) y Mobile (Saúl) | `origin/fix/sprint10-gemini-reintentos` (`5e89169`) no consulta `comercios` ni `domicilios`; falta contrato para generar itinerarios desde comercios afiliados y experiencias publicadas (D-017). |
+
+### Pendientes operativos y de entrega vigentes
+
 | Pendiente o bloqueo | Responsable / coordinación | Condición para avanzar |
 | --- | --- | --- |
-| Interfaz QR manual y cámara | Saúl, con diseño de Paola y revisión de José | Revisar la rama publicada `a1478c2`, comprobar cámara y entrada manual y tramitar su integración mediante D-009. |
-| Contenido del QR y fecha de expiración | Diego Cardiel | Confirmar formato exacto, interpretación permitida y formato temporal/zona horaria. No inferir URLs, JSON o prefijos. |
-| Validación completa del flujo QR y comprobación remota de cupones | Cardiel y Saúl; QA de José | Completar la validación en Android a partir de las pruebas parciales reportadas y comprobar la consulta autenticada con cuenta y cupón de prueba autorizados. El estado del despliegue se comprueba por separado de los PR #15 y #17. |
-| Persistencia S7-02 | Cardiel para contrato Backend; Saúl para integración; José para reglas de aceptación | Versionar identificadores, operaciones, estados, errores y autorización por propietario. S7-02A no completa este entregable. |
-| POI y política de proximidad S7-03 | José aprueba; Saúl prepara y ejecuta, con QA | Coordenadas verificadas, radio, precisión máxima y antigüedad aprobados. Las misiones actuales no tienen objetivo geográfico. La prueba en campo requiere Android autorizado y un APK identificable. |
-| Cancelación temprana del proveedor fusionado | Saúl, con coordinación de QA de José | Obtener evidencia de cancelación nativa durante la inicialización del proveedor. El A/B de adquisición del PR #27 no cubre esa secuencia. |
-| Backend y operación Web | Cardiel y Salma, según el frente | Confirmar por separado la integración y el despliegue del Backend y la operación de Web. |
-| Identidad y firma Android definitivas | Equipo | Resolver `com.example.viex` y firma release; la configuración actual sigue usando firma debug. |
+| Aceptación física de Fase 04.2 en Android | Saúl / QA | Verificar en dispositivo físico escala métrica Mapbox, pines, `Mi ubicación`, compás nativo, Explorar unificado, precarga real de viajes en Inicio y accesibilidad al 150 %. |
+| Versionado del esquema remoto en `main` | Diego Cardiel y Salma | Consolidar en migraciones versionadas en `main` las tablas, políticas RLS y RPC existentes en el proyecto remoto (C43–C49). |
+| Consolidación de contrato QR y recompensas en Mobile | Cardiel, Salma y Saúl | Alinear `/cupones/consultar` (`validar-cupon-qr`), `usuarios_cupones` (`token_canje`) y las RPC `consultar_acertijo` / `obtener_cupon` / `mis_cupones` / `canjear_cupon` bajo D-016. |
+| Cancelación temprana del proveedor GPS fusionado | Saúl, con coordinación de QA de José | Obtener evidencia física de cancelación nativa durante la inicialización del proveedor. |
+| Identidad y firma Android definitivas | Equipo | Resolver `com.example.viex` y firma release; la configuración integrada actual sigue usando firma debug. |
 | Reglas Git adicionales | Equipo | Cualquier requisito nuevo necesita una decisión; D-009 permanece vigente. |
 
 ## Riesgos y observaciones

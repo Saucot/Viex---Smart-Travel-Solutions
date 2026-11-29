@@ -1,0 +1,405 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../controllers/commercial_catalog_controller.dart';
+import '../models/commercial_place.dart';
+import 'widgets/natural_ui.dart';
+import 'widgets/viex_ui.dart';
+
+typedef CommercialDistance = ({
+  double meters,
+  double horizontalAccuracy,
+  bool approximate,
+  DateTime timestamp,
+  int revision,
+  CommercialPoint point,
+});
+
+typedef CommercialDetailExtra = ({
+  CommercialDistance? distance,
+  bool fromMap,
+});
+
+void openCommercialPlace(
+  BuildContext context,
+  CommercialPlace place, {
+  CommercialDistance? distance,
+  bool fromMap = false,
+}) {
+  context.push(
+    '/comercio/${place.id}',
+    extra: (distance: distance, fromMap: fromMap),
+  );
+}
+
+enum CommercialCategoryVisual {
+  culture,
+  iceCream,
+  cafe,
+  nightlife,
+  gastronomy,
+  lodging,
+  nature,
+  shopping,
+  entertainment,
+  other,
+}
+
+CommercialCategoryVisual classifyCommercialCategory(String? category) {
+  final key = commercialSearchKey(category ?? '');
+  if (key.isEmpty) return CommercialCategoryVisual.other;
+  if (RegExp(
+    r'museo|cultur|galeri|historic|patrimoni|centro cultural|\barte\b|artistic',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.culture;
+  }
+  if (RegExp(
+    r'helad|neveri|paleteri|nieve|postre|reposteri|pasteler|panader|churrer|dulcer',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.iceCream;
+  }
+  if (RegExp(r'cafe|cafeter|espresso|teteri|\bte\b').hasMatch(key)) {
+    return CommercialCategoryVisual.cafe;
+  }
+  if (RegExp(
+    r'nocturn|\bbar\b|bares|cantina|cervecer|\bpub\b|antro|mezcaler|vinotec|coctel|lounge',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.nightlife;
+  }
+  if (RegExp(
+    r'restaur|gastronom|comida|cocina|taquer|marisc|asador|cortes|fonda|antojit|pizzer|hamburgues|loncher|bistro|buffet|alimento|gordit|birri',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.gastronomy;
+  }
+  if (RegExp(
+    r'hotel|hosped|alojam|posada|hostal|cabana|motel|resort|estancia|quinta',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.lodging;
+  }
+  if (RegExp(
+    r'naturalez|parque|ecotur|sender|reserva|jardin|mirador|bosque|canon|desierto|duna|aire libre',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.nature;
+  }
+  if (RegExp(
+    r'compra|tienda|artesan|souvenir|mercado|plaza comercial|boutique|regalo|bazar|comercio',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.shopping;
+  }
+  if (RegExp(
+    r'entretenim|cine|teatro|diversion|espectacul|recrea|boliche|juego|evento|feria',
+  ).hasMatch(key)) {
+    return CommercialCategoryVisual.entertainment;
+  }
+  return CommercialCategoryVisual.other;
+}
+
+String? commercialCategoryGroupKey(String? category) {
+  final visual = classifyCommercialCategory(category);
+  if (visual != CommercialCategoryVisual.other) return visual.name;
+  final raw = commercialSearchKey(category ?? '');
+  return raw.isEmpty ? null : 'raw:$raw';
+}
+
+IconData commercialCategoryIcon(String? category) =>
+    switch (classifyCommercialCategory(category)) {
+      CommercialCategoryVisual.culture => Icons.museum_outlined,
+      CommercialCategoryVisual.iceCream => Icons.icecream_outlined,
+      CommercialCategoryVisual.cafe => Icons.coffee_outlined,
+      CommercialCategoryVisual.nightlife => Icons.nightlife_outlined,
+      CommercialCategoryVisual.gastronomy => Icons.restaurant_outlined,
+      CommercialCategoryVisual.lodging => Icons.bed_outlined,
+      CommercialCategoryVisual.nature => Icons.park_outlined,
+      CommercialCategoryVisual.shopping => Icons.shopping_bag_outlined,
+      CommercialCategoryVisual.entertainment => Icons.theater_comedy_outlined,
+      CommercialCategoryVisual.other => Icons.storefront_outlined,
+    };
+
+class CommercialRow extends StatelessWidget {
+  const CommercialRow({
+    super.key,
+    required this.place,
+    this.distance,
+    this.fromMap = false,
+    this.showLocationHint = false,
+    this.showUnavailableLocation = false,
+  });
+  final CommercialPlace place;
+  final CommercialDistance? distance;
+  final bool fromMap;
+  final bool showLocationHint;
+  final bool showUnavailableLocation;
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = [
+      ?place.category,
+      if (showLocationHint && place.publicLocationHint != null)
+        place.publicLocationHint!,
+      if (distance case final sample?)
+        '${commercialDistanceLabel(sample.meters)} aprox. en línea recta'
+      else if (showUnavailableLocation && place.point == null)
+        'Sin ubicación disponible',
+    ];
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: ExcludeSemantics(
+          child: Icon(commercialCategoryIcon(place.category)),
+        ),
+        title: Text(place.name),
+        subtitle: labels.isEmpty ? null : Text(labels.join(' · ')),
+        trailing: const ExcludeSemantics(child: Icon(Icons.chevron_right)),
+        onTap: () => openCommercialPlace(
+          context,
+          place,
+          distance: distance,
+          fromMap: fromMap,
+        ),
+      ),
+    );
+  }
+}
+
+class CommercialCatalogFeedback extends StatelessWidget {
+  const CommercialCatalogFeedback({
+    super.key,
+    required this.catalog,
+    this.showEmpty = true,
+  });
+  final CommercialCatalogController catalog;
+  final bool showEmpty;
+
+  @override
+  Widget build(BuildContext context) {
+    if (catalog.loading) {
+      return const LinearProgressIndicator(
+        semanticsLabel: 'Consultando catálogo comercial',
+      );
+    }
+    if (catalog.error case final error?) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Semantics(
+          liveRegion: true,
+          child: NaturalCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(error),
+                if (catalog.loaded)
+                  const Text('Se conserva la última consulta disponible.'),
+                TextButton(
+                  onPressed: catalog.refresh,
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (showEmpty && catalog.loaded && catalog.places.isEmpty) {
+      return Semantics(
+        liveRegion: true,
+        child: const Text(
+          'No hay establecimientos disponibles para esta cuenta.',
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}
+
+class CommercialDetailView extends StatefulWidget {
+  const CommercialDetailView({
+    super.key,
+    required this.catalog,
+    required this.id,
+    this.distance,
+    this.fromMap = false,
+    this.now,
+  });
+  final CommercialCatalogController catalog;
+  final String id;
+  final CommercialDistance? distance;
+  final bool fromMap;
+  final DateTime Function()? now;
+
+  @override
+  State<CommercialDetailView> createState() => _CommercialDetailViewState();
+}
+
+class _CommercialDetailViewState extends State<CommercialDetailView> {
+  Timer? _expiry;
+  bool _expired = false;
+
+  DateTime _nowUtc() => (widget.now ?? DateTime.now)().toUtc();
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(covariant CommercialDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.distance != widget.distance || oldWidget.now != widget.now) {
+      _scheduleExpiry();
+    }
+  }
+
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    _expiry = null;
+    final distance = widget.distance;
+    if (distance == null) {
+      _expired = false;
+      return;
+    }
+    final now = _nowUtc();
+    final age = now.difference(distance.timestamp);
+    if (age.isNegative || age >= commercialPositionMaxAge) {
+      _expired = true;
+      return;
+    }
+    _expired = false;
+    final remaining = distance.timestamp
+        .add(commercialPositionMaxAge)
+        .difference(now);
+    _expiry = Timer(remaining, _onExpiry);
+  }
+
+  void _onExpiry() {
+    if (!mounted) return;
+    final distance = widget.distance;
+    if (distance == null) return;
+    final remaining = distance.timestamp
+        .add(commercialPositionMaxAge)
+        .difference(_nowUtc());
+    if (remaining > Duration.zero) {
+      _expiry = Timer(remaining, _onExpiry);
+      return;
+    }
+    setState(() => _expired = true);
+  }
+
+  void _openMap(BuildContext context) {
+    if (widget.fromMap && context.canPop()) {
+      context.pop();
+      return;
+    }
+    final target = Uri(
+      path: '/mapa',
+      queryParameters: {'vista': 'general', 'comercio': widget.id},
+    ).toString();
+    if (widget.fromMap) {
+      context.go(target);
+    } else {
+      context.push(target);
+    }
+  }
+
+  @override
+  void dispose() {
+    _expiry?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Establecimiento')),
+    body: SafeArea(
+      top: false,
+      child: ListenableBuilder(
+        listenable: widget.catalog,
+        builder: (context, _) {
+          final catalog = widget.catalog;
+          final place = catalog.available ? catalog.find(widget.id) : null;
+          final sample = widget.distance;
+          final age = sample == null
+              ? null
+              : _nowUtc().difference(sample.timestamp);
+          final mutedStyle = Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: ViexPalette.muted);
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (catalog.available)
+                CommercialCatalogFeedback(catalog: catalog, showEmpty: false),
+              if (place != null)
+                NaturalCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExcludeSemantics(
+                        child: Icon(
+                          commercialCategoryIcon(place.category),
+                          size: 36,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        place.name,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      if (place.category case final category?) Text(category),
+                      const SizedBox(height: 12),
+                      if (place.description case final description?) ...[
+                        Text(description),
+                        const SizedBox(height: 12),
+                      ],
+                      Text(place.address ?? 'Dirección pública no disponible'),
+                      const SizedBox(height: 4),
+                      Text(place.locationLabel, style: mutedStyle),
+                      if (!_expired &&
+                          sample != null &&
+                          place.point == sample.point &&
+                          sample.revision == catalog.sessionRevision &&
+                          age != null &&
+                          !age.isNegative &&
+                          age < commercialPositionMaxAge) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Distancia: ${commercialDistanceLabel(sample.meters)} aprox. en línea recta',
+                        ),
+                        Text(
+                          'Precisión informada: ±${commercialDistanceLabel(sample.horizontalAccuracy)}.',
+                          style: mutedStyle,
+                        ),
+                        if (sample.approximate)
+                          Text(
+                            'Android compartió tu ubicación aproximada.',
+                            style: mutedStyle,
+                          ),
+                      ],
+                      if (place.point != null) ...[
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          icon: const Icon(Icons.map_outlined),
+                          label: Text(
+                            widget.fromMap ? 'Volver al mapa' : 'Ver en mapa',
+                          ),
+                          onPressed: () => _openMap(context),
+                        ),
+                      ],
+                    ],
+                  ),
+                )
+              else if (!catalog.available ||
+                  (!catalog.loading && catalog.error == null))
+                const Text(
+                  'El establecimiento no está disponible en esta sesión.',
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}

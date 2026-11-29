@@ -712,19 +712,35 @@ void main() {
       await select(tester, 'one');
       h.router.go('/inicio');
       await tester.pumpAndSettle();
-      expect(find.text('Progreso de misiones'), findsOneWidget);
-      expect(find.text('Progreso del viaje'), findsNothing);
-
-      Future<void> resume() async {
-        final mission = find.text('Orientación de prueba one');
+      Future<void> scrollToProgress() async {
         await tester.scrollUntilVisible(
-          mission.hitTestable(),
+          find.text('Progreso de misiones'),
           140,
           scrollable: find.byWidgetPredicate(
             (widget) =>
                 widget is Scrollable &&
                 widget.axisDirection == AxisDirection.down,
           ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await scrollToProgress();
+      expect(find.text('Progreso de misiones'), findsOneWidget);
+      expect(find.text('Progreso del viaje'), findsNothing);
+
+      Future<void> resume() async {
+        final mission = find.text('Orientación de prueba one');
+        final down = find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable && widget.axisDirection == AxisDirection.down,
+        );
+        tester.state<ScrollableState>(down).position.jumpTo(0);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          mission.hitTestable(),
+          140,
+          scrollable: down,
         );
         await tester.pumpAndSettle();
         await tester.tap(mission);
@@ -738,6 +754,7 @@ void main() {
       expect(find.byType(MissionRiddleView), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      await scrollToProgress();
       expect(find.text('Progreso de misiones'), findsOneWidget);
       expect(h.controller.stage, MissionStage.riddleUnlocked);
 
@@ -748,16 +765,19 @@ void main() {
       expect(find.byType(MissionCompletedView), findsOneWidget);
       await tester.tap(find.byTooltip('Volver'));
       await tester.pumpAndSettle();
+      await scrollToProgress();
       expect(find.text('Progreso de misiones'), findsOneWidget);
       expect(h.controller.stage, MissionStage.completed);
+      final down = find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      );
+      tester.state<ScrollableState>(down).position.jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Continuar actividades'),
         100,
-        scrollable: find.byWidgetPredicate(
-          (widget) =>
-              widget is Scrollable &&
-              widget.axisDirection == AxisDirection.down,
-        ),
+        scrollable: down,
       );
       await tester.pumpAndSettle();
       expect(find.text('Orientación de prueba one'), findsNothing);
