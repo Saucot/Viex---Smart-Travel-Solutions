@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:viex/controllers/itinerary_map_controller.dart';
+import 'package:viex/models/commercial_place.dart';
 import 'package:viex/models/itinerary_activity.dart';
 import 'package:viex/models/user_itinerary.dart';
 import 'package:viex/views/map_view.dart';
 
+import '../fixtures/commercial_catalog_fixture.dart';
+import '../fixtures/commercial_experience_fixture.dart';
 import '../fixtures/itinerary_fixture.dart';
 import '../fixtures/map_itinerary_fixture.dart';
 
@@ -599,4 +603,365 @@ void main() {
     );
     expect(lastViewport.zoom, MapCameraTarget.regional.zoom);
   });
+
+  group('Fase 07.3.1 — Mapa de itinerarios con coordenadas comerciales', () {
+    testWidgets(
+      'C68 con una actividad gratuita dibuja pin en lng/lat y encuadra directo con zoom 14',
+      (tester) async {
+        final r = MapTestRig(
+          json: c68ItineraryRowFixture(),
+          catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+          experienceService: FakeCommercialExperienceService([
+            c68CommercialExperience(),
+          ]),
+        );
+        addTearDown(r.dispose);
+        await r.prepare();
+        await tester.pump();
+
+        CameraViewportState? initial;
+        Future<void> Function(MapboxMap)? created;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MapView(
+                controller: r.map,
+                originalOnly: true,
+                expectedItineraryId: r.source.id,
+                markerImageBuilder: (_, _, {selected = false}) async =>
+                    Uint8List.fromList([selected ? 2 : 1]),
+                nativeMapBuilder: (viewport, onCreated) {
+                  initial = viewport;
+                  created = onCreated;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(initial!.center!.coordinates.lng, c68Longitude);
+        expect(initial!.center!.coordinates.lat, c68Latitude);
+        expect(
+          find.textContaining('Ubicación comercial verificada'),
+          findsOneWidget,
+        );
+
+        final map = _InteractiveMap();
+        await created!(map);
+        expect(map.annotations.points.added, hasLength(1));
+        final option = map.annotations.points.lastOptions.single;
+        expect(option.geometry.coordinates.lng, c68Longitude);
+        expect(option.geometry.coordinates.lat, c68Latitude);
+        expect(option.image, Uint8List.fromList([1]));
+        expect(map.fitted, isEmpty);
+        expect(map.applied.single.zoom, 14);
+        expect(map.applied.single.center!.coordinates.lng, c68Longitude);
+        expect(map.applied.single.center!.coordinates.lat, c68Latitude);
+      },
+    );
+
+    testWidgets(
+      'múltiples establecimientos comerciales encuadran todos los puntos mediante padding',
+      (tester) async {
+        const secondCommerce = 'd3e00000-0000-4000-8000-000000000007';
+        const secondExperience = '18a84863-cdbd-47af-9846-a70442f28403';
+        final json = c68ItineraryRowFixture();
+        rawMapActivities(json).add({
+          'actividad_id': 'dia-1-actividad-2',
+          'nombre': 'Recorrido botánico',
+          'categoria': 'Naturaleza',
+          'costo_estimado': 85,
+          'comercio_id': secondCommerce,
+          'experiencia_id': secondExperience,
+          'ubicacion': {
+            'nombre_lugar': 'Jardín Nazas',
+            'direccion': 'Av. Hidalgo 200',
+            'municipio': 'Torreón',
+            'latitud': 25.5451,
+            'longitud': -103.4212,
+          },
+        });
+        final r = MapTestRig(
+          json: json,
+          catalogService: FakeCommercialCatalog([
+            c68CommercialPlace(),
+            c68CommercialPlace(
+              id: secondCommerce,
+              name: 'Jardín Nazas',
+              category: 'Naturaleza',
+              latitude: 25.5451,
+              longitude: -103.4212,
+            ),
+          ]),
+        );
+        addTearDown(r.dispose);
+        await r.prepare();
+        await tester.pump();
+
+        Future<void> Function(MapboxMap)? created;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MapView(
+                controller: r.map,
+                nativeMapBuilder: (_, onCreated) {
+                  created = onCreated;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+
+        final map = _InteractiveMap();
+        await created!(map);
+        expect(map.annotations.points.added, hasLength(2));
+        expect(map.fitted, hasLength(2));
+        expect(map.fitted[0].coordinates.lng, c68Longitude);
+        expect(map.fitted[0].coordinates.lat, c68Latitude);
+        expect(map.fitted[1].coordinates.lng, -103.4212);
+        expect(map.fitted[1].coordinates.lat, 25.5451);
+        expect(map.applied.single.zoom, 12);
+      },
+    );
+
+    testWidgets(
+      'varias experiencias en el mismo establecimiento se agrupan en 1 marcador y selección muestra todas',
+      (tester) async {
+        const secondExperience = '18a84863-cdbd-47af-9846-a70442f28499';
+        final json = c68ItineraryRowFixture();
+        rawMapActivities(json).add({
+          'actividad_id': 'dia-1-actividad-2',
+          'nombre': 'Taller de cerámica',
+          'categoria': 'Cultura',
+          'costo_estimado': 120,
+          'comercio_id': c68CommerceId,
+          'experiencia_id': secondExperience,
+          'ubicacion': {
+            'nombre_lugar': 'Taller Luz del Desierto',
+            'direccion':
+                'Referencia: Boulevard Forjadores, S/N, Brittingham, 35030, Gómez Palacio, Durango, México',
+            'municipio': 'Gómez Palacio',
+            'latitud': c68Latitude,
+            'longitud': c68Longitude,
+          },
+        });
+        final r = MapTestRig(
+          json: json,
+          catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+        );
+        addTearDown(r.dispose);
+        await r.prepare();
+        await tester.pump();
+
+        Future<void> Function(MapboxMap)? created;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MapView(
+                controller: r.map,
+                markerImageBuilder: (_, count, {selected = false}) async =>
+                    Uint8List.fromList([count, selected ? 1 : 0]),
+                nativeMapBuilder: (_, onCreated) {
+                  created = onCreated;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+
+        final map = _InteractiveMap();
+        await created!(map);
+        expect(map.annotations.points.added, hasLength(1));
+        expect(
+          map.annotations.points.lastOptions.single.textField,
+          'Taller Luz del Desierto · 2 actividades',
+        );
+        expect(
+          map.annotations.points.lastOptions.single.image,
+          Uint8List.fromList([2, 0]),
+        );
+        expect(map.fitted, isEmpty);
+        expect(map.applied.single.zoom, 14);
+
+        map.annotations.points.tap!(map.annotations.points.added.single);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('map-selected-marker')), findsOneWidget);
+        expect(
+          find.text('Taller Luz del Desierto · 2 actividades en este establecimiento'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Galería creativa'), findsWidgets);
+        expect(find.textContaining('Taller de cerámica'), findsWidgets);
+        expect(map.applied.last.zoom, 15);
+        expect(
+          map.annotations.points.lastOptions.single.image,
+          Uint8List.fromList([2, 1]),
+        );
+
+        await tester.tap(find.text('Ver todos'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('map-selected-marker')), findsNothing);
+        expect(map.applied.last.zoom, 14);
+      },
+    );
+
+    testWidgets(
+      'catálogo tardío sincroniza anotaciones y cámara sin recrear la superficie nativa',
+      (tester) async {
+        final pendingCatalog = Completer<List<CommercialPlace>>();
+        final catalogService = FakeCommercialCatalog(const [])
+          ..handler = () => pendingCatalog.future;
+        final r = MapTestRig(
+          json: c68ItineraryRowFixture(),
+          catalogService: catalogService,
+        );
+        addTearDown(r.dispose);
+        await r.prepare();
+        await tester.pump();
+
+        var buildCount = 0;
+        Future<void> Function(MapboxMap)? created;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MapView(
+                controller: r.map,
+                nativeMapBuilder: (_, onCreated) {
+                  buildCount++;
+                  created = onCreated;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          find.text('Verificando ubicaciones con el catálogo comercial…'),
+          findsOneWidget,
+        );
+        final map = _InteractiveMap();
+        await created!(map);
+        expect(map.annotations.points.added, isEmpty);
+        expect(map.applied, isEmpty);
+
+        final initialBuilds = buildCount;
+        pendingCatalog.complete([c68CommercialPlace()]);
+        await tester.pumpAndSettle();
+
+        expect(buildCount, greaterThanOrEqualTo(initialBuilds));
+        expect(map.annotations.points.added, hasLength(1));
+        expect(map.applied.last.zoom, 14);
+        expect(map.applied.last.center!.coordinates.lng, c68Longitude);
+        expect(map.applied.last.center!.coordinates.lat, c68Latitude);
+        expect(find.byKey(const Key('map-no-coordinates')), findsNothing);
+      },
+    );
+  });
+}
+
+class _TapSubscription implements Cancelable {
+  bool cancelled = false;
+  @override
+  void cancel() => cancelled = true;
+}
+
+class _InteractivePoints implements PointAnnotationManager {
+  List<PointAnnotation> added = [];
+  List<PointAnnotationOptions> lastOptions = [];
+  Function(PointAnnotation)? tap;
+  int overlapCalls = 0;
+  int createMultiCalls = 0;
+  int deleteAllCalls = 0;
+
+  @override
+  Future<void> setTextAllowOverlap(bool value) async {
+    overlapCalls++;
+  }
+
+  @override
+  Future<void> setIconAllowOverlap(bool value) async {}
+
+  @override
+  Future<void> deleteAll() async {
+    deleteAllCalls++;
+    added = [];
+  }
+
+  @override
+  Future<List<PointAnnotation?>> createMulti(
+    List<PointAnnotationOptions> options,
+  ) async {
+    createMultiCalls++;
+    lastOptions = List.of(options);
+    added = [
+      for (final (i, option) in options.indexed)
+        PointAnnotation(
+          id: 'itinerary-pin-$createMultiCalls-$i',
+          geometry: option.geometry,
+          image: option.image,
+          iconAnchor: option.iconAnchor,
+          textField: option.textField,
+        ),
+    ];
+    return added;
+  }
+
+  @override
+  Cancelable tapEvents({required Function(PointAnnotation) onTap}) {
+    tap = onTap;
+    return _TapSubscription();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _InteractiveAnnotations implements AnnotationManager {
+  final points = _InteractivePoints();
+
+  @override
+  Future<PointAnnotationManager> createPointAnnotationManager({
+    String? id,
+    String? below,
+  }) async => points;
+
+  @override
+  Future<void> removeAnnotationManager(BaseAnnotationManager manager) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _InteractiveMap implements MapboxMap {
+  @override
+  final _InteractiveAnnotations annotations = _InteractiveAnnotations();
+  @override
+  final _ScaleBar scaleBar = _ScaleBar();
+  List<Point> fitted = [];
+  final applied = <CameraOptions>[];
+
+  @override
+  Future<CameraOptions> cameraForCoordinatesPadding(
+    List<Point> coordinates,
+    CameraOptions camera,
+    MbxEdgeInsets? padding,
+    double? maxZoom,
+    ScreenCoordinate? offset,
+  ) async {
+    fitted = coordinates;
+    return CameraOptions(zoom: 12);
+  }
+
+  @override
+  Future<void> setCamera(CameraOptions camera) async {
+    applied.add(camera);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

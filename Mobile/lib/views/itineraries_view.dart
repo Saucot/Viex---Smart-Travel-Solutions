@@ -131,7 +131,7 @@ class _ItinerariesViewState extends State<ItinerariesView> {
       active: 2,
       auth: auth,
       body: ListenableBuilder(
-        listenable: Listenable.merge([_controller, auth]),
+        listenable: Listenable.merge([_controller, auth, widget.mapController]),
         builder: (context, _) {
           final owner = auth.confirmedProfile?.id;
           final selection = _controller.selected;

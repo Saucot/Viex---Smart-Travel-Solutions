@@ -4,15 +4,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:viex/controllers/itinerary_map_controller.dart';
 import 'package:viex/models/user_itinerary.dart';
 import 'package:viex/models/user_profile.dart';
+import 'package:viex/services/commercial_catalog_service.dart';
+import 'package:viex/services/commercial_experience_service.dart';
 import 'package:viex/views/map_view.dart';
 
 import '../fixtures/auth_fixture.dart';
+import '../fixtures/commercial_catalog_fixture.dart';
+import '../fixtures/commercial_experience_fixture.dart';
 import '../fixtures/itinerary_fixture.dart';
 import '../fixtures/map_itinerary_fixture.dart';
 
 void main() {
-  MapTestRig rig({Map<String, dynamic>? json, bool approve = false}) {
-    final value = MapTestRig(json: json, approveFixtures: approve);
+  MapTestRig rig({
+    Map<String, dynamic>? json,
+    bool approve = false,
+    CommercialCatalogService? catalogService,
+    CommercialExperienceService? experienceService,
+  }) {
+    final value = MapTestRig(
+      json: json,
+      approveFixtures: approve,
+      catalogService: catalogService,
+      experienceService: experienceService,
+    );
     addTearDown(value.dispose);
     return value;
   }
@@ -273,4 +287,257 @@ void main() {
       },
     );
   }
+
+  for (final registered in [true, false]) {
+    test(
+      'C68 aprueba coordenadas comerciales (${registered ? 'domicilio registrado' : 'legacy'}) en orden lng/lat',
+      () async {
+        final place = c68CommercialPlace(registered: registered);
+        final r = rig(
+          json: c68ItineraryRowFixture(),
+          catalogService: FakeCommercialCatalog([place]),
+          experienceService: FakeCommercialExperienceService([
+            c68CommercialExperience(),
+          ]),
+        );
+        await r.prepare();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(r.map.originalActivities, hasLength(1));
+        expect(r.map.originalActivities.single.hasMarker, isTrue);
+        expect(r.map.activities, hasLength(1));
+        expect(r.map.markers, hasLength(1));
+        final marker = r.map.markers.single;
+        expect(marker.commercialPlace?.id, c68CommerceId);
+        expect(marker.locationLabel, 'Ubicación comercial verificada');
+        final option = markerOptionsFor(marker);
+        expect(option.geometry.coordinates.lng, c68Longitude);
+        expect(option.geometry.coordinates.lat, c68Latitude);
+      },
+    );
+  }
+
+  test('múltiples establecimientos comerciales producen todos sus marcadores', () async {
+    const secondCommerce = 'd3e00000-0000-4000-8000-000000000007';
+    const secondExperience = '18a84863-cdbd-47af-9846-a70442f28403';
+    final json = c68ItineraryRowFixture();
+    rawMapActivities(json).add({
+      'actividad_id': 'dia-1-actividad-2',
+      'nombre': 'Recorrido botánico',
+      'categoria': 'Naturaleza',
+      'costo_estimado': 85,
+      'comercio_id': secondCommerce,
+      'experiencia_id': secondExperience,
+      'ubicacion': {
+        'nombre_lugar': 'Jardín Nazas',
+        'direccion': 'Av. Hidalgo 200',
+        'municipio': 'Torreón',
+        'latitud': 25.5451,
+        'longitud': -103.4212,
+      },
+    });
+    final r = rig(
+      json: json,
+      catalogService: FakeCommercialCatalog([
+        c68CommercialPlace(),
+        c68CommercialPlace(
+          id: secondCommerce,
+          name: 'Jardín Nazas',
+          category: 'Naturaleza',
+          latitude: 25.5451,
+          longitude: -103.4212,
+        ),
+      ]),
+    );
+    await r.prepare();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(r.map.markers, hasLength(2));
+    final firstOption = markerOptionsFor(r.map.markers[0]);
+    final secondOption = markerOptionsFor(r.map.markers[1]);
+    expect(firstOption.geometry.coordinates.lng, c68Longitude);
+    expect(firstOption.geometry.coordinates.lat, c68Latitude);
+    expect(secondOption.geometry.coordinates.lng, -103.4212);
+    expect(secondOption.geometry.coordinates.lat, 25.5451);
+  });
+
+  test(
+    'varias experiencias en el mismo establecimiento se aprueban y agrupan en 1 punto',
+    () async {
+      const secondExperience = '18a84863-cdbd-47af-9846-a70442f28499';
+      final json = c68ItineraryRowFixture();
+      rawMapActivities(json).add({
+        'actividad_id': 'dia-1-actividad-2',
+        'nombre': 'Taller de cerámica',
+        'categoria': 'Cultura',
+        'costo_estimado': 120,
+        'comercio_id': c68CommerceId,
+        'experiencia_id': secondExperience,
+        'ubicacion': {
+          'nombre_lugar': 'Taller Luz del Desierto',
+          'direccion':
+              'Referencia: Boulevard Forjadores, S/N, Brittingham, 35030, Gómez Palacio, Durango, México',
+          'municipio': 'Gómez Palacio',
+          'latitud': c68Latitude,
+          'longitud': c68Longitude,
+        },
+      });
+      final r = rig(
+        json: json,
+        catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+      );
+      await r.prepare();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.map.markers, hasLength(2));
+      final groups = groupItineraryMarkers(r.map.markers);
+      expect(groups, hasLength(1));
+      expect(groups.values.single, hasLength(2));
+      final groupedOption = groupedMarkerOptionsFor(groups.values.single);
+      expect(groupedOption.geometry.coordinates.lng, c68Longitude);
+      expect(groupedOption.geometry.coordinates.lat, c68Latitude);
+      expect(
+        groupedOption.textField,
+        'Taller Luz del Desierto · 2 actividades',
+      );
+    },
+  );
+
+  for (final invalidCase in <String, void Function(Map<String, dynamic>)>{
+    'latitud null': (a) => (a['ubicacion'] as Map)['latitud'] = null,
+    'longitud null': (a) => (a['ubicacion'] as Map).remove('longitud'),
+    'latitud NaN': (a) => (a['ubicacion'] as Map)['latitud'] = double.nan,
+    'longitud Infinity': (a) =>
+        (a['ubicacion'] as Map)['longitud'] = double.infinity,
+    'latitud > 90': (a) => (a['ubicacion'] as Map)['latitud'] = 90.5,
+    'longitud < -180': (a) => (a['ubicacion'] as Map)['longitud'] = -180.5,
+    'origen cero (0, 0)': (a) {
+      (a['ubicacion'] as Map)['latitud'] = 0;
+      (a['ubicacion'] as Map)['longitud'] = 0;
+    },
+    'desviada > 100 m del catálogo': (a) {
+      (a['ubicacion'] as Map)['latitud'] = c68Latitude + 0.02;
+    },
+  }.entries) {
+    test(
+      'rechaza coordenada inválida (${invalidCase.key}) aun con IDs comerciales válidos',
+      () async {
+        final json = c68ItineraryRowFixture();
+        invalidCase.value(rawMapActivities(json).single);
+        final place = invalidCase.key == 'origen cero (0, 0)'
+            ? c68CommercialPlace(latitude: 0, longitude: 0)
+            : c68CommercialPlace();
+        final r = rig(
+          json: json,
+          catalogService: FakeCommercialCatalog([place]),
+        );
+        await r.prepare();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(r.map.markers, isEmpty);
+        expect(r.map.originalActivities.single.hasMarker, isFalse);
+      },
+    );
+  }
+
+  for (final idCase in [
+    'uuid-malformado',
+    'solo-experiencia',
+    'solo-comercio',
+    'comercio-fuera-de-catalogo',
+    'experiencia-de-otro-comercio',
+    'catalogo-ambiguo',
+    'catalogo-sin-ubicacion',
+    'catalogo-con-error',
+  ]) {
+    test(
+      'rechaza aprobación ante identificador o catálogo inválido ($idCase)',
+      () async {
+        final json = c68ItineraryRowFixture();
+        final activity = rawMapActivities(json).single;
+        final catalog = FakeCommercialCatalog([c68CommercialPlace()]);
+        final experiences = FakeCommercialExperienceService([
+          c68CommercialExperience(),
+        ]);
+
+        switch (idCase) {
+          case 'uuid-malformado':
+            activity['comercio_id'] = 'no-uuid';
+          case 'solo-experiencia':
+            activity.remove('comercio_id');
+          case 'solo-comercio':
+            activity.remove('experiencia_id');
+          case 'comercio-fuera-de-catalogo':
+            catalog.places = [c68CommercialPlace(id: commercialId(99))];
+          case 'experiencia-de-otro-comercio':
+            catalog.places = [
+              c68CommercialPlace(),
+              c68CommercialPlace(id: commercialId(99)),
+            ];
+            experiences.experiences = [
+              c68CommercialExperience(comercioId: commercialId(99)),
+            ];
+          case 'catalogo-ambiguo':
+            catalog.places = [c68CommercialPlace(ambiguous: true)];
+          case 'catalogo-sin-ubicacion':
+            catalog.places = [
+              c68CommercialPlace(
+                registered: false,
+                latitude: null,
+                longitude: null,
+              ),
+            ];
+          case 'catalogo-con-error':
+            catalog.handler = () async => throw Exception('Error de red');
+        }
+
+        final r = rig(
+          json: json,
+          catalogService: catalog,
+          experienceService: experiences,
+        );
+        await r.prepare();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(r.map.markers, isEmpty);
+        expect(r.map.originalActivities.single.hasMarker, isFalse);
+      },
+    );
+  }
+
+  test(
+    'itinerario histórico sin IDs comerciales conserva 0 marcadores y cámara MAP-01 aunque el catálogo esté cargado',
+    () async {
+      final historical = mapItineraryFixture(count: 2, coordinates: true)
+        ..['destino'] = 'Torreón, Coahuila';
+      final r = rig(
+        json: historical,
+        catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+      );
+      await r.prepare();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.map.markers, isEmpty);
+      expect(r.map.cameraTarget, same(MapCameraTarget.torreon));
+    },
+  );
+
+  test('cierre y cambio de sesión limpian marcadores comerciales de C68', () async {
+    final catalog = FakeCommercialCatalog([c68CommercialPlace()]);
+    final r = rig(
+      json: c68ItineraryRowFixture(),
+      catalogService: catalog,
+    );
+    await r.prepare();
+    await Future<void>.delayed(Duration.zero);
+    expect(r.map.markers, hasLength(1));
+
+    await r.auth.signOut();
+    expect(r.map.markers, isEmpty);
+    expect(r.map.activities, isEmpty);
+
+    r.authService.emit(const AuthUser(id: otherAuthId));
+    await Future<void>.delayed(Duration.zero);
+    expect(r.map.markers, isEmpty);
+  });
 }

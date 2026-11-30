@@ -97,6 +97,7 @@ GoRouter buildViexRouter({
   CommercialExperienceController? experiences,
   DeviceLocationService? proximityService,
   NativeMapBuilder? commercialMapBuilder,
+  @visibleForTesting NativeMapBuilder? itineraryMapBuilder,
   @visibleForTesting CommercialMarkerImageBuilder? commercialMarkerImageBuilder,
   @visibleForTesting DateTime Function()? clock,
   DeviceLocationService? locationService,
@@ -325,6 +326,7 @@ GoRouter buildViexRouter({
               : MapView(
                   controller: general ? null : mapController,
                   mapCanvasBuilder: mapCanvasBuilder,
+                  nativeMapBuilder: itineraryMapBuilder,
                   general: general,
                   originalOnly:
                       state.uri.queryParameters['vista'] == 'itinerario',
@@ -483,6 +485,8 @@ class _MyAppState extends State<MyApp> {
   late final _mapController = ItineraryMapController(
     itineraries: _itineraryController,
     budget: _budgetController,
+    catalog: _catalog,
+    experiences: _experiences,
   );
 
   Future<String?> _simulationToken({bool forceRefresh = false}) async {

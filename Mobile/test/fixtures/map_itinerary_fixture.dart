@@ -4,14 +4,134 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:viex/controllers/auth_controller.dart';
 import 'package:viex/controllers/budget_controller.dart';
+import 'package:viex/controllers/commercial_catalog_controller.dart';
+import 'package:viex/controllers/commercial_experience_controller.dart';
 import 'package:viex/controllers/itinerary_controller.dart';
 import 'package:viex/controllers/itinerary_map_controller.dart';
+import 'package:viex/models/commercial_experience.dart';
+import 'package:viex/models/commercial_place.dart';
 import 'package:viex/models/user_itinerary.dart';
 import 'package:viex/services/budget_optimizer_service.dart';
+import 'package:viex/services/commercial_catalog_service.dart';
+import 'package:viex/services/commercial_experience_service.dart';
 
 import 'auth_fixture.dart';
 import 'device_location_fixture.dart';
 import 'itinerary_fixture.dart';
+
+const c68CommerceId = 'd3e00000-0000-4000-8000-000000000006';
+const c68ExperienceId = '18a84863-cdbd-47af-9846-a70442f28402';
+const c68Latitude = 25.57381;
+const c68Longitude = -103.49423;
+
+/// JSON real confirmado por la consulta remota C68.
+Map<String, dynamic> c68GeneratedJson() => <String, dynamic>{
+  'dias': <Map<String, dynamic>>[
+    <String, dynamic>{
+      'dia': 1,
+      'actividades': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'nombre': 'Galería creativa',
+          'categoria': 'Cultura',
+          'ubicacion': <String, dynamic>{
+            'latitud': 25.57381,
+            'longitud': -103.49423,
+            'direccion':
+                'Referencia: Boulevard Forjadores, S/N, Brittingham, 35030, Gómez Palacio, Durango, México',
+            'municipio': 'Gómez Palacio',
+            'nombre_lugar': 'Taller Luz del Desierto',
+          },
+          'comercio_id': c68CommerceId,
+          'descripcion':
+              '[DEMO VIEX] Recorrido por una exposición artística demostrativa.',
+          'actividad_id': 'dia-1-actividad-1',
+          'costo_estimado': 0,
+          'experiencia_id': c68ExperienceId,
+        },
+      ],
+    },
+  ],
+  'destino': 'Comarca Lagunera',
+  'presupuesto_maximo': 0,
+  'costo_total_estimado': 0,
+};
+
+Map<String, dynamic> c68ItineraryRowFixture({
+  String id = ownItineraryId,
+  String owner = testProfileId,
+  String name = 'Ruta cultural C68',
+}) =>
+    itineraryFixture(id: id, owner: owner, name: name)
+      ..['destino'] = 'Comarca Lagunera'
+      ..['presupuesto'] = 0
+      ..['itinerario_generado'] = c68GeneratedJson();
+
+CommercialPlace c68CommercialPlace({
+  String id = c68CommerceId,
+  String name = 'Taller Luz del Desierto',
+  String? category = 'Cultura',
+  double? latitude = c68Latitude,
+  double? longitude = c68Longitude,
+  bool registered = true,
+  bool ambiguous = false,
+}) => CommercialPlace.fromRows(
+  {
+    'id': id,
+    'nombre': name,
+    'categoria': category,
+    'descripcion': 'Espacio artístico demostrativo.',
+    'activo': true,
+    if (!registered && !ambiguous) 'latitud': latitude,
+    if (!registered && !ambiguous) 'longitud': longitude,
+  },
+  [
+    if (registered && latitude != null && longitude != null)
+      {
+        'id': 'a3e00000-0000-4000-8000-000000000001',
+        'comercio_id': id,
+        'latitud': latitude,
+        'longitud': longitude,
+        'ubicacion_confirmada': true,
+        'calle': 'Boulevard Forjadores',
+        'numero_exterior': 'S/N',
+        'colonia': 'Brittingham',
+        'municipio': 'Gómez Palacio',
+        'estado': 'Durango',
+        'codigo_postal': '35030',
+      },
+    if (ambiguous) ...[
+      {
+        'id': 'a3e00000-0000-4000-8000-000000000001',
+        'comercio_id': id,
+        'latitud': c68Latitude,
+        'longitud': c68Longitude,
+        'ubicacion_confirmada': true,
+        'municipio': 'Gómez Palacio',
+      },
+      {
+        'id': 'a3e00000-0000-4000-8000-000000000002',
+        'comercio_id': id,
+        'latitud': c68Latitude + 0.01,
+        'longitud': c68Longitude - 0.01,
+        'ubicacion_confirmada': true,
+        'municipio': 'Gómez Palacio',
+      },
+    ],
+  ],
+)!;
+
+CommercialExperience c68CommercialExperience({
+  String id = c68ExperienceId,
+  String comercioId = c68CommerceId,
+  String title = 'Galería creativa',
+}) => CommercialExperience.fromRow({
+  'id': id,
+  'comercio_id': comercioId,
+  'titulo': title,
+  'descripcion':
+      '[DEMO VIEX] Recorrido por una exposición artística demostrativa.',
+  'costo_estimado': 0,
+})!;
 
 // Datos íntegramente sintéticos. Ningún lugar/posición representa un comercio.
 Map<String, dynamic> mapItineraryFixture({
@@ -87,10 +207,25 @@ Map<String, dynamic> mapSimulation(UserItinerary source) {
 }
 
 class MapTestRig {
-  MapTestRig({Map<String, dynamic>? json, bool approveFixtures = false}) {
+  MapTestRig({
+    Map<String, dynamic>? json,
+    bool approveFixtures = false,
+    CommercialCatalogService? catalogService,
+    CommercialExperienceService? experienceService,
+  }) {
     source = UserItinerary.fromJson(json ?? mapItineraryFixture());
     authService = FakeAuthService();
     auth = AuthController(authService);
+    catalog = catalogService == null
+        ? null
+        : CommercialCatalogController(auth, catalogService);
+    experiences = experienceService == null
+        ? null
+        : CommercialExperienceController(
+            auth,
+            experienceService,
+            catalog: catalog,
+          );
     mock = MockClient((_) async {
       final result =
           await (respond?.call() ?? Future.value(mapSimulation(source)));
@@ -118,11 +253,15 @@ class MapTestRig {
       itineraries: itineraries,
       budget: budget,
       approveCoordinates: approveFixtures ? (_, _) => true : null,
+      catalog: catalog,
+      experiences: experiences,
     );
   }
   late UserItinerary source;
   late final FakeAuthService authService;
   late final AuthController auth;
+  late final CommercialCatalogController? catalog;
+  late final CommercialExperienceController? experiences;
   late final MockClient mock;
   late final BudgetOptimizerService optimizer;
   late final BudgetController budget;
@@ -146,6 +285,8 @@ class MapTestRig {
     map.dispose();
     itineraries.dispose();
     budget.dispose();
+    experiences?.dispose();
+    catalog?.dispose();
     optimizer.close();
     mock.close();
     auth.dispose();
