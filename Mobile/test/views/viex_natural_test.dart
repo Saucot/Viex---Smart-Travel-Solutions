@@ -10,6 +10,7 @@ import 'package:viex/views/widgets/natural_travel.dart';
 import 'package:viex/views/welcome_view.dart';
 
 import '../fixtures/auth_fixture.dart';
+import '../fixtures/device_location_fixture.dart';
 import '../fixtures/itinerary_fixture.dart';
 
 Finder _tab(String name) => find.widgetWithText(NavigationDestination, name);
@@ -25,6 +26,8 @@ Future<GoRouter> _mount(
   double scale = 1,
   FakeAuthService? auth,
   FakeItineraryService? itineraries,
+  FakeDeviceLocationService? location,
+  DateTime Function()? clock,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -38,7 +41,12 @@ Future<GoRouter> _mount(
         ? const MyApp()
         : itineraries == null
         ? MyApp(authService: auth)
-        : MyApp(authService: auth, itineraryService: itineraries),
+        : MyApp(
+            authService: auth,
+            itineraryService: itineraries,
+            itineraryLocationService: location,
+            clock: clock,
+          ),
   );
   return GoRouter.of(tester.element(find.byType(WelcomeView)));
 }
@@ -310,13 +318,13 @@ void main() {
         final router = await _mount(tester, auth: service);
         router.go('/itinerarios/crear');
         await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextFormField).at(0), 'Torreón');
+        expect(find.text('Comarca Lagunera'), findsOneWidget);
         await tester.enterText(
-          find.byType(TextFormField).at(1),
+          find.byType(TextFormField).at(0),
           'Salida cultural',
         );
         await _tap(tester, find.text('Cultura'));
-        await tester.enterText(find.byType(TextFormField).at(2), '350,50');
+        await tester.enterText(find.byType(TextFormField).at(1), '350,50');
         final today = DateTime.now();
         final tomorrow = DateTime(today.year, today.month, today.day + 1);
         Future<void> pick(String label, DateTime date) async {
@@ -338,6 +346,7 @@ void main() {
         await pick('Finalización', tomorrow);
         await _tap(tester, find.text('Revisar preferencias'));
         expect(find.text('Salida cultural'), findsOneWidget);
+        expect(find.text('Comarca Lagunera'), findsOneWidget);
         if (guest) {
           expect(find.text('Vista previa de demostración'), findsOneWidget);
           expect(find.text('Clase de Barro Local'), findsOneWidget);
@@ -355,7 +364,7 @@ void main() {
               .widget<TextFormField>(find.byType(TextFormField).at(0))
               .controller
               ?.text,
-          'Torreón',
+          'Salida cultural',
         );
         expect(service.loginCalls, 0);
         expect(tester.takeException(), isNull);
@@ -367,6 +376,7 @@ void main() {
     'alta y generación esperan la lectura persistida a 150% de texto',
     (tester) async {
       final auth = FakeAuthService()..user = testAuthUser;
+      final location = FakeDeviceLocationService();
       final inserted = Completer<String>();
       final generating = Completer<void>();
       final generated = UserItinerary.fromJson(
@@ -382,13 +392,15 @@ void main() {
         ..insertDraft = (_, draft) {
           inserts++;
           expect(draft.name, 'Viaje de prueba');
+          expect(draft.destination, 'Comarca Lagunera');
           return inserted.future;
         }
         ..findDraft = (_, _) async {
           return current;
         }
-        ..invokeGeneration = (_, _) {
+        ..invokeGeneration = (_, _, origin) {
           invocations++;
+          expect(origin.radiusKm, 5);
           return generating.future;
         };
       final router = await _mount(
@@ -397,16 +409,17 @@ void main() {
         scale: 1.5,
         auth: auth,
         itineraries: service,
+        location: location,
+        clock: () => DateTime.utc(2026, 10, 28, 12, 0, 10),
       );
       router.go('/itinerarios/crear');
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).at(0), 'Torreón');
       await tester.enterText(
-        find.byType(TextFormField).at(1),
+        find.byType(TextFormField).at(0),
         'Viaje de prueba',
       );
       await _tap(tester, find.text('Cultura'));
-      await tester.enterText(find.byType(TextFormField).at(2), '350,50');
+      await tester.enterText(find.byType(TextFormField).at(1), '350,50');
       for (final label in ['Inicio', 'Finalización']) {
         await _tap(tester, find.widgetWithText(OutlinedButton, label));
         await _tap(tester, find.text('Aceptar'));
@@ -415,6 +428,7 @@ void main() {
       final action = find.widgetWithText(FilledButton, 'Generar itinerario');
       await tester.ensureVisible(action);
       await tester.tap(action);
+      await tester.pump();
       await tester.pump();
       expect(find.textContaining('Guardando las preferencias'), findsOneWidget);
       expect(action, findsNothing);
@@ -449,6 +463,7 @@ void main() {
     'reabre un borrador desde Mis viajes y un resultado tardío no navega',
     (tester) async {
       final auth = FakeAuthService()..user = testAuthUser;
+      final location = FakeDeviceLocationService();
       final request = Completer<void>();
       var current = UserItinerary.fromJson(
         itineraryFixture(generated: false)..['estado'] = 'planeado',
@@ -460,11 +475,17 @@ void main() {
         ..findDraft = (_, _) async {
           return current;
         }
-        ..invokeGeneration = (_, id) {
+        ..invokeGeneration = (_, id, _) {
           expect(id, ownItineraryId);
           return request.future;
         };
-      final router = await _mount(tester, auth: auth, itineraries: service);
+      final router = await _mount(
+        tester,
+        auth: auth,
+        itineraries: service,
+        location: location,
+        clock: () => DateTime.utc(2026, 10, 28, 12, 0, 10),
+      );
       router.go('/itinerarios');
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
@@ -476,6 +497,7 @@ void main() {
       final generate = find.text('Generar desde este borrador');
       await tester.ensureVisible(generate);
       await tester.tap(generate);
+      await tester.pump();
       await tester.pump();
       expect(find.text('Preparando tu próxima aventura'), findsOneWidget);
       router.go('/itinerarios');

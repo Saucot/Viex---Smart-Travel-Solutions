@@ -188,6 +188,8 @@ class _Rig {
     authController: auth,
     budgetController: budget,
     itineraryService: _itineraryService,
+    locationService: gps,
+    clock: clock ?? () => DateTime.utc(2026, 10, 28, 12, 0, 10),
   );
   late final router = buildViexRouter(
     authController: auth,
@@ -978,7 +980,6 @@ void main() {
       // Simular una escritura incierta que activa requiresCreationRecovery.
       final draft = ItineraryDraft(
         name: 'Viaje Incierto',
-        destination: 'Torreón, Coahuila',
         start: DateTime(2026, 12, 1),
         end: DateTime(2026, 12, 3),
         budgetCents: 120000,

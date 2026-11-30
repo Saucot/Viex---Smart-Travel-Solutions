@@ -105,4 +105,38 @@ void main() {
     expect(source.canRequestSimulation, isFalse);
     expect(source.originalActivities, isEmpty);
   });
+
+  test(
+    'deserializa experiencia_id y comercio_id válidos y conserva coordenadas comerciales sin romper históricos',
+    () {
+      const experienceId = '11111111-1111-4111-8111-111111111111';
+      const commerceId = '22222222-2222-4222-8222-222222222222';
+      final json = mapItineraryFixture(count: 3, coordinates: true);
+      final raw = rawMapActivities(json);
+      // Actividad nueva con UUIDs comerciales válidos.
+      raw[0]['experiencia_id'] = ' $experienceId ';
+      raw[0]['comercio_id'] = commerceId;
+      // Actividad histórica sin campos comerciales.
+      // raw[1] no define experiencia_id ni comercio_id.
+      // Actividad con valores malformados que degradan a null sin invalidar.
+      raw[2]['experiencia_id'] = 'no-es-uuid';
+      raw[2]['comercio_id'] = 12345;
+
+      final source = UserItinerary.fromJson(json);
+      expect(source.canRequestSimulation, isTrue);
+      expect(source.originalActivities, hasLength(3));
+
+      expect(source.originalActivities[0].experienceId, experienceId);
+      expect(source.originalActivities[0].commerceId, commerceId);
+      expect(source.originalActivities[0].hasValidCoordinates, isTrue);
+      expect(source.originalActivities[0].latitude, 25.0);
+      expect(source.originalActivities[0].longitude, -103.0);
+
+      expect(source.originalActivities[1].experienceId, isNull);
+      expect(source.originalActivities[1].commerceId, isNull);
+
+      expect(source.originalActivities[2].experienceId, isNull);
+      expect(source.originalActivities[2].commerceId, isNull);
+    },
+  );
 }

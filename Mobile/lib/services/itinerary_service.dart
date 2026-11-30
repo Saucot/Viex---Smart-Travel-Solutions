@@ -16,6 +16,8 @@ enum ItineraryFailure {
   invalidResponse,
   query,
   requestRejected,
+  emptyCatalog,
+  insufficientBudget,
   forbidden,
   notFound,
   conflict,
@@ -41,6 +43,10 @@ class ItineraryServiceException implements Exception {
       'No se pudieron consultar tus itinerarios. Inténtalo de nuevo.',
     ItineraryFailure.requestRejected =>
       'El servicio rechazó la solicitud. Revisa los datos del viaje.',
+    ItineraryFailure.emptyCatalog =>
+      'No se encontraron experiencias afiliadas dentro del radio de exploración seleccionado.',
+    ItineraryFailure.insufficientBudget =>
+      'El presupuesto del viaje no alcanza para las experiencias disponibles en esta zona.',
     ItineraryFailure.forbidden =>
       'Tu sesión no tiene autorización para esta operación.',
     ItineraryFailure.notFound =>
@@ -62,7 +68,11 @@ abstract interface class ItineraryService {
   Future<List<UserItinerary>> listOwnItineraries();
   Future<String> createDraft(UserProfile profile, ItineraryDraft draft);
   Future<UserItinerary?> getOwnItinerary(UserProfile profile, String id);
-  Future<void> generateItinerary(UserProfile profile, String id);
+  Future<void> generateItinerary(
+    UserProfile profile,
+    String id, {
+    required ItineraryGenerationOrigin origin,
+  });
 }
 
 class UnavailableItineraryService implements ItineraryService {
@@ -83,7 +93,11 @@ class UnavailableItineraryService implements ItineraryService {
       throw const ItineraryServiceException(ItineraryFailure.unavailable);
 
   @override
-  Future<void> generateItinerary(UserProfile profile, String id) async =>
+  Future<void> generateItinerary(
+    UserProfile profile,
+    String id, {
+    required ItineraryGenerationOrigin origin,
+  }) async =>
       throw const ItineraryServiceException(ItineraryFailure.unavailable);
 
   @override
@@ -146,7 +160,7 @@ class SupabaseItineraryService implements ItineraryService {
           .insert({
             'usuario_id': profile.id,
             'nombre': draft.name,
-            'destino': draft.destination,
+            'destino': ItineraryDraft.fixedDestination,
             'fecha_inicio': ItineraryDraft.calendarDate(draft.start),
             'fecha_fin': ItineraryDraft.calendarDate(draft.end),
             'presupuesto': draft.budget,
@@ -206,7 +220,11 @@ class SupabaseItineraryService implements ItineraryService {
   }
 
   @override
-  Future<void> generateItinerary(UserProfile profile, String id) async {
+  Future<void> generateItinerary(
+    UserProfile profile,
+    String id, {
+    required ItineraryGenerationOrigin origin,
+  }) async {
     if (!_uuid.hasMatch(id)) {
       throw const ItineraryServiceException(ItineraryFailure.requestRejected);
     }
@@ -217,7 +235,7 @@ class SupabaseItineraryService implements ItineraryService {
           .invoke(
             'generar-itinerarios',
             headers: {'Authorization': 'Bearer $token'},
-            body: {'itinerario_id': id},
+            body: origin.toRequestBody(id),
             abortSignal: abort.future,
           )
           .timeout(
@@ -238,27 +256,129 @@ class SupabaseItineraryService implements ItineraryService {
         throw const ItineraryServiceException(ItineraryFailure.outcomeUnknown);
       }
     } on FunctionException catch (error) {
-      final kind = switch (error.status) {
-        400 => ItineraryFailure.requestRejected,
-        401 => ItineraryFailure.session,
-        403 => ItineraryFailure.forbidden,
-        404 => ItineraryFailure.notFound,
-        409 => ItineraryFailure.conflict,
-        429 => ItineraryFailure.rateLimited,
-        // Un error de plataforma puede llegar mientras el servidor sigue activo.
-        500 || 502
-            when error is FunctionsHttpException &&
-                error.details is Map &&
-                (error.details as Map)['error'] is String =>
-          ItineraryFailure.provider,
-        _ => ItineraryFailure.outcomeUnknown,
-      };
-      throw ItineraryServiceException(kind);
+      throw ItineraryServiceException(_classifyGenerationError(error));
     } on ItineraryServiceException {
       rethrow;
     } catch (_) {
       throw const ItineraryServiceException(ItineraryFailure.outcomeUnknown);
     }
+  }
+
+  /// Clasifica errores de `generar-itinerarios` hacia códigos locales seguros
+  /// sin exponer mensajes crudos del servidor ni coordenadas personales.
+  static ItineraryFailure _classifyGenerationError(FunctionException error) {
+    final details = error.details;
+    final map = details is Map ? details : null;
+    final code = _normalizeBackendToken(map?['code'] ?? map?['codigo']);
+    final text = _normalizeBackendText([
+      map?['error'],
+      map?['message'],
+      map?['mensaje'],
+      map?['reason'],
+      map?['motivo'],
+      map?['detalle'],
+      map?['detail'],
+    ]);
+
+    ItineraryFailure? domainFailure() {
+      if (_isInsufficientBudgetError(code, text)) {
+        return ItineraryFailure.insufficientBudget;
+      }
+      if (_isEmptyCatalogError(code, text)) {
+        return ItineraryFailure.emptyCatalog;
+      }
+      return null;
+    }
+
+    return switch (error.status) {
+      400 => domainFailure() ?? ItineraryFailure.requestRejected,
+      401 => ItineraryFailure.session,
+      403 => ItineraryFailure.forbidden,
+      404 =>
+        !text.contains('itinerario no encontrado') &&
+                _isEmptyCatalogError(code, text)
+            ? ItineraryFailure.emptyCatalog
+            : ItineraryFailure.notFound,
+      409 => ItineraryFailure.conflict,
+      422 => domainFailure() ?? ItineraryFailure.requestRejected,
+      429 => ItineraryFailure.rateLimited,
+      // Un error de plataforma puede llegar mientras el servidor sigue activo.
+      500 || 502
+          when error is FunctionsHttpException &&
+              map != null &&
+              map['error'] is String =>
+        ItineraryFailure.provider,
+      _ => ItineraryFailure.outcomeUnknown,
+    };
+  }
+
+  static String _normalizeBackendToken(Object? raw) => raw is String
+      ? _stripAccents(raw).replaceAll(RegExp(r'[\s\-]+'), '_')
+      : '';
+
+  static String _normalizeBackendText(Iterable<Object?> values) => values
+      .whereType<String>()
+      .map(_stripAccents)
+      .where((value) => value.isNotEmpty)
+      .join(' ');
+
+  static String _stripAccents(String raw) {
+    var value = raw.toLowerCase().trim();
+    const accented = 'áéíóúüñ';
+    const plain = 'aeiouun';
+    for (var i = 0; i < accented.length; i++) {
+      value = value.replaceAll(accented[i], plain[i]);
+    }
+    return value.replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  static bool _isInsufficientBudgetError(String code, String text) {
+    const budgetCodes = {
+      'presupuesto_insuficiente',
+      'insufficient_budget',
+      'budget_too_low',
+      'budget_insufficient',
+      'sin_experiencias_presupuesto',
+    };
+    if (budgetCodes.contains(code)) return true;
+    return text.contains('presupuesto insuficiente') ||
+        text.contains('no alcanza el presupuesto') ||
+        text.contains('presupuesto no alcanza') ||
+        text.contains('presupuesto es insuficiente') ||
+        text.contains('presupuesto minimo') ||
+        text.contains('presupuesto demasiado bajo') ||
+        text.contains('dentro del presupuesto') ||
+        text.contains('excede el presupuesto') ||
+        text.contains('supera el presupuesto') ||
+        text.contains('costo minimo') ||
+        text.contains('insufficient budget');
+  }
+
+  static bool _isEmptyCatalogError(String code, String text) {
+    const emptyCodes = {
+      'catalogo_vacio',
+      'empty_catalog',
+      'sin_experiencias',
+      'sin_experiencias_cercanas',
+      'sin_experiencias_en_radio',
+      'no_experiences',
+      'no_experiences_in_radius',
+      'no_nearby_experiences',
+      'radio_sin_experiencias',
+      'sin_comercios_cercanos',
+    };
+    if (emptyCodes.contains(code)) return true;
+    return text.contains('catalogo vacio') ||
+        text.contains('sin experiencias') ||
+        text.contains('no hay experiencias') ||
+        text.contains('no existen experiencias') ||
+        text.contains('no se encontraron experiencias') ||
+        text.contains('ninguna experiencia') ||
+        text.contains('sin comercios') ||
+        text.contains('no hay comercios') ||
+        text.contains('no se encontraron comercios') ||
+        text.contains('empty catalog') ||
+        text.contains('no experiences');
   }
 
   static const columns =
