@@ -13,6 +13,8 @@ class ItineraryActivity {
     this.day = 1,
     this.description,
     this.category,
+    this.experienceId,
+    this.commerceId,
   });
 
   final String id;
@@ -27,6 +29,16 @@ class ItineraryActivity {
   final int day;
   final String? description;
   final String? category;
+
+  /// Referencias comerciales opcionales emitidas por el Backend actualizado.
+  /// Permanecen nulas en itinerarios históricos sin invalidarlos.
+  final String? experienceId;
+  final String? commerceId;
+
+  static final _uuidPattern = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
 
   bool get hasValidCoordinates =>
       latitude != null &&
@@ -89,6 +101,8 @@ class ItineraryActivity {
             day: backendDay,
             description: _text(raw['descripcion']),
             category: _text(raw['categoria']),
+            experienceId: _uuid(raw['experiencia_id']),
+            commerceId: _uuid(raw['comercio_id']),
           ),
         );
       }
@@ -106,6 +120,11 @@ class ItineraryActivity {
 
   static String? _text(Object? raw) =>
       raw is String && raw.trim().isNotEmpty ? raw.trim() : null;
+
+  static String? _uuid(Object? raw) {
+    final value = _text(raw);
+    return value != null && _uuidPattern.hasMatch(value) ? value : null;
+  }
 }
 
 /// Bloque tal como se recibió. Un número ausente o repetido no acredita una fecha.

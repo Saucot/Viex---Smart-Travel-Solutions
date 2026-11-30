@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../controllers/budget_controller.dart';
+import '../controllers/gps_lifecycle_binding.dart';
 import '../controllers/itinerary_controller.dart';
 import '../models/itinerary_draft.dart';
-
+import '../services/itinerary_service.dart';
+import 'gps_view.dart';
 import 'widgets/demo_experience.dart';
 import 'widgets/natural_travel.dart';
 import 'widgets/natural_ui.dart';
+import 'widgets/viex_ui.dart';
 
 class ItineraryDraftView extends StatefulWidget {
   const ItineraryDraftView({
@@ -22,19 +25,57 @@ class ItineraryDraftView extends StatefulWidget {
   State<ItineraryDraftView> createState() => _ItineraryDraftViewState();
 }
 
-class _ItineraryDraftViewState extends State<ItineraryDraftView> {
+class _ItineraryDraftViewState extends State<ItineraryDraftView> with RouteAware {
   final _form = GlobalKey<FormState>();
-  final _destination = TextEditingController();
   final _name = TextEditingController();
   final _budget = TextEditingController();
   final _interests = <String>{};
   DateTime? _start;
   DateTime? _end;
+  int _radiusKm = ItineraryDraft.defaultExplorationRadiusKm;
+  late int _retryRadiusKm = widget.controller.explorationRadiusKm;
   bool _review = false;
+  ModalRoute<dynamic>? _route;
+  GpsLifecycleBinding? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    final gps = widget.controller.gpsController;
+    if (gps != null) {
+      _lifecycle = GpsLifecycleBinding(
+        gps,
+        isCurrent: () => _route?.isCurrent ?? true,
+        onDeactivate: widget.controller.cancelLocationReading,
+      );
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != _route) {
+      gpsRouteObserver.unsubscribe(this);
+      _route = route;
+      if (route != null) gpsRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() => widget.controller.cancelLocationReading();
+
+  @override
+  void didPop() => widget.controller.cancelLocationReading();
+
+  @override
+  void didPopNext() => widget.controller.activateLocation();
 
   @override
   void dispose() {
-    _destination.dispose();
+    gpsRouteObserver.unsubscribe(this);
+    _lifecycle?.dispose();
+    widget.controller.cancelLocationReading(notify: false);
     _name.dispose();
     _budget.dispose();
     super.dispose();
@@ -118,14 +159,78 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
   void _submit() {
     final draft = ItineraryDraft(
       name: _name.text,
-      destination: _destination.text,
       start: _start!,
       end: _end!,
       budgetCents: BudgetController.parseBudgetCents(_budget.text)!,
       interests: _interests,
+      radiusKm: _radiusKm,
     );
+    _retryRadiusKm = _radiusKm;
     widget.controller.submitDraft(draft);
   }
+
+  bool get _hasDraftInput =>
+      ItineraryDraft.validTitle(_name.text) &&
+      _start != null &&
+      _end != null &&
+      !_end!.isBefore(_start!) &&
+      _interests.isNotEmpty &&
+      ItineraryDraft.validBudget(
+        BudgetController.parseBudgetCents(_budget.text),
+      );
+
+  void _retryAfterLocationError() {
+    if (!_hasDraftInput) {
+      widget.controller.startAnotherDraft();
+      setState(() => _review = false);
+      return;
+    }
+    widget.controller.startAnotherDraft();
+    _submit();
+  }
+
+  Future<void> _openLocationSettings() async {
+    final opened = await widget.controller.openLocationSettings();
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudieron abrir los ajustes.')),
+      );
+    }
+  }
+
+  Widget _radiusSelector({
+    required int selectedRadius,
+    required ValueChanged<int> onChanged,
+    String keyPrefix = 'radius-option',
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'Radio de exploración',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final radius in ItineraryDraft.explorationRadiiKm)
+            ChoiceChip(
+              key: ValueKey('$keyPrefix-$radius'),
+              label: Text('$radius km'),
+              selected: selectedRadius == radius,
+              onSelected: (_) => onChanged(radius),
+            ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'Radio aproximado en línea recta desde tu ubicación actual. '
+        'No representa distancia por carretera.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -161,17 +266,57 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
                               : 'Las preferencias se guardan al solicitar la generación.',
                         ),
                         const SizedBox(height: 20),
-                        _textField(
-                          'Destino',
-                          _destination,
-                          Icons.place_outlined,
+                        NaturalCard(
+                          color: ViexPalette.sand,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.place_outlined,
+                                    color: ViexPalette.blueDeep,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Destino',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.labelLarge,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                ItineraryDraft.fixedDestination,
+                                key: const Key('fixed-destination'),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Los nuevos itinerarios exploran experiencias '
+                                'afiliadas alrededor de tu ubicación actual.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(height: 16),
                         _textField(
                           'Nombre del viaje',
                           _name,
                           Icons.edit_outlined,
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 8),
+                        _radiusSelector(
+                          selectedRadius: _radiusKm,
+                          onChanged: (radius) =>
+                              setState(() => _radiusKm = radius),
+                        ),
+                        const SizedBox(height: 16),
                         Text(
                           'Fechas del viaje',
                           style: Theme.of(context).textTheme.titleMedium,
@@ -271,62 +416,75 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
     final samples = demoExperiences
         .where((item) => _interests.contains(item.category))
         .toList();
-    return ListView(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      children: [
-        Text(
-          'Resumen del viaje',
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
-        const SizedBox(height: 16),
-        NaturalCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _name.text.trim(),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              Text(_destination.text.trim()),
-              Text('${travelDate(_start!)} – ${travelDate(_end!)}'),
-              Text(_interests.join(' · ')),
-              Text('Presupuesto: ${_budget.text.trim()} MXN'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        if (widget.isDemo) ...[
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Text(
-            'Vista previa de demostración',
-            style: Theme.of(context).textTheme.titleMedium,
+            'Resumen del viaje',
+            style: Theme.of(context).textTheme.headlineMedium,
           ),
-          const Text(
-            'Muestras del catálogo local. Aún no se generó ni guardó un itinerario.',
+          const SizedBox(height: 16),
+          NaturalCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _name.text.trim(),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const Text(ItineraryDraft.fixedDestination),
+                Text(
+                  'Radio de exploración: $_radiusKm km (línea recta aproximada)',
+                ),
+                Text('${travelDate(_start!)} – ${travelDate(_end!)}'),
+                Text(_interests.join(' · ')),
+                Text('Presupuesto: ${_budget.text.trim()} MXN'),
+              ],
+            ),
           ),
-          for (final item in samples)
-            ListTile(
-              leading: const Icon(Icons.explore_outlined),
-              title: Text(item.title),
+          const SizedBox(height: 16),
+          if (widget.isDemo) ...[
+            Text(
+              'Vista previa de demostración',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-          if (samples.isEmpty)
             const Text(
-              'El catálogo de demostración no tiene muestras para estos intereses.',
+              'Muestras del catálogo local. Aún no se generó ni guardó un itinerario.',
             ),
-        ] else ...[
-          if (!widget.controller.canCreate)
-            const Text(
-              'La generación requiere una sesión y un perfil propio disponibles.',
+            for (final item in samples)
+              ListTile(
+                leading: const Icon(Icons.explore_outlined),
+                title: Text(item.title),
+              ),
+            if (samples.isEmpty)
+              const Text(
+                'El catálogo de demostración no tiene muestras para estos intereses.',
+              ),
+          ] else ...[
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Al generar solicitaremos tu ubicación actual en primer plano '
+                'para buscar experiencias cercanas sin guardar tus coordenadas.',
+              ),
             ),
-          FilledButton(
-            onPressed: widget.controller.canSubmit ? _submit : null,
-            child: const Text('Generar itinerario'),
+            if (!widget.controller.canCreate)
+              const Text(
+                'La generación requiere una sesión y un perfil propio disponibles.',
+              ),
+            FilledButton(
+              onPressed: widget.controller.canSubmit ? _submit : null,
+              child: const Text('Generar itinerario'),
+            ),
+          ],
+          OutlinedButton(
+            onPressed: () => setState(() => _review = false),
+            child: const Text('Editar preferencias'),
           ),
         ],
-        OutlinedButton(
-          onPressed: () => setState(() => _review = false),
-          child: const Text('Editar preferencias'),
-        ),
-      ],
+      ),
     );
   }
 
@@ -335,6 +493,7 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
     final trip = controller.generated;
     final stage = controller.creation;
     final title = switch (stage) {
+      ItineraryCreationStatus.locating => 'Obteniendo tu ubicación actual…',
       ItineraryCreationStatus.saving =>
         'Guardando las preferencias de tu viaje…',
       ItineraryCreationStatus.draftSaved => 'Borrador guardado',
@@ -347,8 +506,17 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
       ItineraryCreationStatus.pending => 'Confirmación pendiente',
       ItineraryCreationStatus.unknown => 'Resultado pendiente de confirmar',
       ItineraryCreationStatus.sessionInvalid => 'Comprueba tu sesión',
-      ItineraryCreationStatus.retryable => 'Borrador guardado',
-      _ => 'No pudimos completar la solicitud',
+      ItineraryCreationStatus.retryable =>
+        controller.generationFailure == ItineraryFailure.emptyCatalog
+            ? 'Sin experiencias cercanas'
+            : 'Borrador guardado',
+      _ =>
+        controller.locationIssue != null
+            ? 'Ubicación requerida'
+            : controller.generationFailure ==
+                  ItineraryFailure.insufficientBudget
+            ? 'Presupuesto insuficiente'
+            : 'No pudimos completar la solicitud',
     };
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -368,12 +536,22 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
                 const SizedBox(height: 12),
                 const LinearProgressIndicator(),
               ],
-              if (stage == ItineraryCreationStatus.requesting)
+              if (stage == ItineraryCreationStatus.locating)
                 const Padding(
                   padding: EdgeInsets.only(top: 12),
                   child: Text(
+                    'Consultamos tu GPS en primer plano para buscar experiencias '
+                    'en Comarca Lagunera sin guardar tu ubicación.',
+                  ),
+                ),
+              if (stage == ItineraryCreationStatus.requesting)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
                     'Tu borrador está guardado. Estamos preparando propuestas '
-                    'según tus intereses, fechas y presupuesto. Puedes volver a Mis viajes y consultar el estado después.',
+                    'en un radio de ${controller.explorationRadiusKm} km según '
+                    'tus intereses, fechas y presupuesto. Puedes volver a Mis '
+                    'viajes y consultar el estado después.',
                   ),
                 ),
               if (controller.creationMessage case final message?)
@@ -436,12 +614,87 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
             child: const Text('Ver mi itinerario'),
           )
         else ...[
-          if (stage == ItineraryCreationStatus.retryable)
+          if (controller.canOpenLocationSettings) ...[
+            OutlinedButton.icon(
+              onPressed: _openLocationSettings,
+              icon: const Icon(Icons.settings_outlined),
+              label: Text(
+                controller.locationIssue == ItineraryOriginIssue.deniedForever
+                    ? 'Abrir ajustes de la app'
+                    : 'Abrir ajustes de ubicación',
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (stage == ItineraryCreationStatus.failed &&
+              controller.locationIssue != null &&
+              controller.canEditRequest)
             FilledButton(
-              onPressed: controller.retryGeneration,
-              child: const Text('Generar desde este borrador'),
+              onPressed: _retryAfterLocationError,
+              child: const Text('Reintentar ubicación y generar'),
             )
-          else if (controller.canConsult)
+          else if (stage == ItineraryCreationStatus.failed &&
+              controller.generationFailure ==
+                  ItineraryFailure.insufficientBudget &&
+              controller.canStartAnother)
+            FilledButton(
+              onPressed: () => _startAnother(keepPreferences: true),
+              child: const Text('Ajustar presupuesto en un nuevo viaje'),
+            )
+          else if (stage == ItineraryCreationStatus.retryable) ...[
+            if (controller.generationFailure ==
+                ItineraryFailure.emptyCatalog) ...[
+              if (controller.canExpandRadius) ...[
+                Text(
+                  'Ampliar radio de exploración',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Elige un radio mayor en línea recta aproximada para volver '
+                  'a buscar experiencias con este mismo borrador.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final radius in controller.expandableRadiiKm)
+                      FilledButton(
+                        key: ValueKey('expand-radius-$radius'),
+                        onPressed: () {
+                          setState(() => _retryRadiusKm = radius);
+                          controller.retryGeneration(radiusKm: radius);
+                        },
+                        child: Text('Ampliar a $radius km'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
+              FilledButton.tonal(
+                onPressed: () => controller.retryGeneration(
+                  radiusKm: controller.explorationRadiusKm,
+                ),
+                child: Text(
+                  'Reintentar con ${controller.explorationRadiusKm} km',
+                ),
+              ),
+            ] else ...[
+              _radiusSelector(
+                selectedRadius: _retryRadiusKm,
+                onChanged: (radius) => setState(() => _retryRadiusKm = radius),
+                keyPrefix: 'retry-radius-option',
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () =>
+                    controller.retryGeneration(radiusKm: _retryRadiusKm),
+                child: const Text('Generar desde este borrador'),
+              ),
+            ],
+          ] else if (controller.canConsult)
             FilledButton.tonal(
               onPressed: controller.consultCreation,
               child: const Text('Consultar estado'),
@@ -469,7 +722,7 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
     );
   }
 
-  Future<void> _startAnother() async {
+  Future<void> _startAnother({bool keepPreferences = false}) async {
     final proceed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -492,15 +745,20 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> {
     );
     if (!mounted || proceed != true) return;
     widget.controller.startAnotherDraft();
-    _form.currentState?.reset();
+    if (!keepPreferences) {
+      _form.currentState?.reset();
+    }
     setState(() {
       _review = false;
-      _name.clear();
-      _destination.clear();
-      _budget.clear();
-      _interests.clear();
-      _start = null;
-      _end = null;
+      if (!keepPreferences) {
+        _name.clear();
+        _budget.clear();
+        _interests.clear();
+        _start = null;
+        _end = null;
+        _radiusKm = ItineraryDraft.defaultExplorationRadiusKm;
+      }
+      _retryRadiusKm = _radiusKm;
     });
   }
 }

@@ -76,15 +76,20 @@ void main() {
   final profile = UserProfile.fromJson(profileFixture());
   final draft = ItineraryDraft(
     name: ' Viaje de un día ',
-    destination: 'Torreón, Coahuila',
     start: DateTime(2026, 11, 30),
     end: DateTime(2026, 11, 30),
     budgetCents: 17550,
     interests: ['Cultura'],
+    radiusKm: 5,
+  );
+  final origin = ItineraryGenerationOrigin(
+    latitude: 25.54,
+    longitude: -103.42,
+    radiusKm: 5,
   );
 
   test(
-    'alta P03 envía solo siete columnas y devuelve el UUID del servidor',
+    'alta P03 envía solo siete columnas con destino fijo Comarca Lagunera y sin coordenadas',
     () async {
       await signIn();
       fetchItineraries = (request) async {
@@ -94,10 +99,11 @@ void main() {
           request.headers['Authorization'],
           'Bearer ${client.auth.currentSession!.accessToken}',
         );
-        expect(jsonDecode(request.body), {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(payload, {
           'usuario_id': testProfileId,
           'nombre': 'Viaje de un día',
-          'destino': 'Torreón, Coahuila',
+          'destino': 'Comarca Lagunera',
           'fecha_inicio': '2026-11-30',
           'fecha_fin': '2026-11-30',
           'presupuesto': 175.50,
@@ -105,6 +111,8 @@ void main() {
             'intereses': ['Cultura'],
           },
         });
+        expect(payload.containsKey('origen'), isFalse);
+        expect(payload.containsKey('radio_km'), isFalse);
         return response({'id': ownItineraryId}, 201);
       };
       expect(await service.createDraft(profile, draft), ownItineraryId);
@@ -117,7 +125,7 @@ void main() {
       throwsA(failure(ItineraryFailure.session)),
     );
     await expectLater(
-      service.generateItinerary(profile, ownItineraryId),
+      service.generateItinerary(profile, ownItineraryId, origin: origin),
       throwsA(failure(ItineraryFailure.session)),
     );
     expect(requests, isEmpty);
@@ -170,22 +178,35 @@ void main() {
   });
 
   test(
-    'generar-itinerarios envía el UUID y el access token vigentes',
+    'generar-itinerarios envía UUID, origen, radio_km y access token vigentes',
     () async {
       await signIn();
+      final customOrigin = ItineraryGenerationOrigin(
+        latitude: 25.55123,
+        longitude: -103.4321,
+        radiusKm: 10,
+      );
       fetchGeneration = (request) async {
         expect(request.method, 'POST');
         expect(
           request.headers['Authorization'],
           'Bearer ${client.auth.currentSession!.accessToken}',
         );
-        expect(jsonDecode(request.body), {'itinerario_id': ownItineraryId});
+        expect(jsonDecode(request.body), {
+          'itinerario_id': ownItineraryId,
+          'origen': {'latitud': 25.55123, 'longitud': -103.4321},
+          'radio_km': 10,
+        });
         return response({
           'itinerario_id': ownItineraryId,
           'itinerario_generado': {'dias': []},
         });
       };
-      await service.generateItinerary(profile, ownItineraryId);
+      await service.generateItinerary(
+        profile,
+        ownItineraryId,
+        origin: customOrigin,
+      );
       expect(
         requests.where((r) => r.url.path.contains('/functions/')).length,
         1,
@@ -204,7 +225,7 @@ void main() {
         await signIn();
         fetchGeneration = (_) async => response(body);
         await expectLater(
-          service.generateItinerary(profile, ownItineraryId),
+          service.generateItinerary(profile, ownItineraryId, origin: origin),
           throwsA(failure(ItineraryFailure.outcomeUnknown)),
         );
       },
@@ -217,6 +238,7 @@ void main() {
     (403, ItineraryFailure.forbidden),
     (404, ItineraryFailure.notFound),
     (409, ItineraryFailure.conflict),
+    (422, ItineraryFailure.requestRejected),
     (429, ItineraryFailure.rateLimited),
     (500, ItineraryFailure.provider),
     (502, ItineraryFailure.provider),
@@ -229,18 +251,80 @@ void main() {
         fetchGeneration = (_) async =>
             response({'error': 'detalle interno'}, status);
         await expectLater(
-          service.generateItinerary(profile, ownItineraryId),
+          service.generateItinerary(profile, ownItineraryId, origin: origin),
           throwsA(
-            failure(kind).having(
-              (e) => e.toString(),
-              'mensaje',
-              isNot(contains('detalle interno')),
-            ),
+            failure(kind)
+                .having(
+                  (e) => e.toString(),
+                  'mensaje',
+                  isNot(contains('detalle interno')),
+                )
+                .having(
+                  (e) => e.toString(),
+                  'sin coordenadas',
+                  isNot(contains('25.54')),
+                ),
           ),
         );
         expect(
           requests.where((r) => r.url.path.contains('/functions/')).length,
           1,
+        );
+      },
+    );
+  }
+
+  for (final (status, body, expected) in [
+    (
+      422,
+      {'code': 'CATALOGO_VACIO', 'error': 'detalle privado'},
+      ItineraryFailure.emptyCatalog,
+    ),
+    (
+      422,
+      {'error': 'No se encontraron experiencias cercanas dentro del radio'},
+      ItineraryFailure.emptyCatalog,
+    ),
+    (
+      404,
+      {'error': 'No hay experiencias disponibles en el radio seleccionado'},
+      ItineraryFailure.emptyCatalog,
+    ),
+    (
+      404,
+      {'error': 'Itinerario no encontrado'},
+      ItineraryFailure.notFound,
+    ),
+    (
+      422,
+      {'codigo': 'PRESUPUESTO_INSUFICIENTE', 'error': 'detalle privado'},
+      ItineraryFailure.insufficientBudget,
+    ),
+    (
+      422,
+      {'error': 'El presupuesto insuficiente no alcanza para las experiencias'},
+      ItineraryFailure.insufficientBudget,
+    ),
+    (
+      400,
+      {'error': 'No hay experiencias dentro del presupuesto indicado'},
+      ItineraryFailure.insufficientBudget,
+    ),
+  ]) {
+    test(
+      'clasifica error de dominio HTTP $status ($expected) sin filtrar texto crudo',
+      () async {
+        await signIn();
+        fetchGeneration = (_) async => response(body, status);
+        await expectLater(
+          service.generateItinerary(profile, ownItineraryId, origin: origin),
+          throwsA(
+            failure(expected).having(
+              (e) => e.toString(),
+              'sin detalle privado',
+              isNot(contains('detalle privado')),
+            ),
+          ),
         );
       },
     );
@@ -256,7 +340,7 @@ void main() {
       generationTimeout: const Duration(milliseconds: 100),
     );
     await expectLater(
-      fast.generateItinerary(profile, ownItineraryId),
+      fast.generateItinerary(profile, ownItineraryId, origin: origin),
       throwsA(failure(ItineraryFailure.outcomeUnknown)),
     );
     pending.complete(response({}, 200));
@@ -268,7 +352,7 @@ void main() {
     fetchGeneration = (_) async =>
         throw http.ClientException('detalle privado');
     await expectLater(
-      service.generateItinerary(profile, ownItineraryId),
+      service.generateItinerary(profile, ownItineraryId, origin: origin),
       throwsA(failure(ItineraryFailure.outcomeUnknown)),
     );
   });

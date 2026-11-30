@@ -398,10 +398,12 @@ class MyApp extends StatefulWidget {
     this.optimizerService,
     this.couponQrService,
     this.locationService,
+    this.itineraryLocationService,
     this.missionLocationService,
     this.missionCatalog,
     this.catalogService,
     this.experienceService,
+    @visibleForTesting this.clock,
   });
 
   final AuthService authService;
@@ -409,16 +411,24 @@ class MyApp extends StatefulWidget {
   final BudgetOptimizerService? optimizerService;
   final CouponQrService? couponQrService;
   final DeviceLocationService? locationService;
+  final DeviceLocationService? itineraryLocationService;
   final DeviceLocationService? missionLocationService;
   final Iterable<TouristMission>? missionCatalog;
   final CommercialCatalogService? catalogService;
   final CommercialExperienceService? experienceService;
+  @visibleForTesting
+  final DateTime Function()? clock;
 
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
 class _MyAppState extends State<MyApp> {
+  late final _itineraryGps = GpsController(
+    widget.itineraryLocationService ??
+        widget.locationService ??
+        GeolocatorDeviceLocationService(),
+  );
   late final _missionGps = GpsController(
     widget.missionLocationService ?? GeolocatorDeviceLocationService(),
   );
@@ -455,6 +465,8 @@ class _MyAppState extends State<MyApp> {
     authController: _authController,
     budgetController: _budgetController,
     itineraryService: widget.itineraryService,
+    gpsController: _itineraryGps,
+    clock: widget.clock,
   );
   late final GoRouter _router = buildViexRouter(
     budgetController: _budgetController,
@@ -466,6 +478,7 @@ class _MyAppState extends State<MyApp> {
     experiences: _experiences,
     missionController: _missionController,
     couponQrService: widget.couponQrService,
+    clock: widget.clock,
   );
   late final _mapController = ItineraryMapController(
     itineraries: _itineraryController,
@@ -498,6 +511,7 @@ class _MyAppState extends State<MyApp> {
     _missionGps.dispose();
     _mapController.dispose();
     _itineraryController.dispose();
+    _itineraryGps.dispose();
     _budgetController.dispose();
     widget.optimizerService?.close();
     widget.couponQrService?.close();

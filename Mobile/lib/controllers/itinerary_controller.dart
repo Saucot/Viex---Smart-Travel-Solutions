@@ -5,9 +5,11 @@ import 'package:flutter/foundation.dart';
 import '../models/itinerary_draft.dart';
 import '../models/user_itinerary.dart';
 import '../models/user_profile.dart';
+import '../services/device_location_service.dart';
 import '../services/itinerary_service.dart';
 import 'auth_controller.dart';
 import 'budget_controller.dart';
+import 'gps_controller.dart';
 
 enum ItineraryStatus {
   signedOut,
@@ -21,6 +23,7 @@ enum ItineraryStatus {
 
 enum ItineraryCreationStatus {
   initial,
+  locating,
   saving,
   draftSaved,
   requesting,
@@ -39,9 +42,17 @@ class ItineraryController extends ChangeNotifier {
     required AuthController authController,
     required BudgetController budgetController,
     required ItineraryService itineraryService,
+    GpsController? gpsController,
+    DeviceLocationService? locationService,
+    DateTime Function()? clock,
   }) : _auth = authController,
        _budget = budgetController,
-       _service = itineraryService {
+       _service = itineraryService,
+       _gps =
+           gpsController ??
+           (locationService == null ? null : GpsController(locationService)),
+       _ownsGps = gpsController == null && locationService != null,
+       _clock = clock ?? DateTime.now {
     _auth.addListener(_onAuthChanged);
     _onAuthChanged();
   }
@@ -49,9 +60,13 @@ class ItineraryController extends ChangeNotifier {
   final AuthController _auth;
   final BudgetController _budget;
   final ItineraryService _service;
+  final GpsController? _gps;
+  final bool _ownsGps;
+  final DateTime Function() _clock;
   String? _authUserId;
   String? _profileId;
   int _version = 0;
+  int _locationVersion = 0;
   int _selectionVersion = 0;
   int _creationSelectionVersion = 0;
   bool _disposed = false;
@@ -65,21 +80,42 @@ class ItineraryController extends ChangeNotifier {
   String? _draftId;
   UserItinerary? _generated;
   ItineraryFailure? _generationFailure;
+  ItineraryOriginIssue? _locationIssue;
+  int _explorationRadiusKm = ItineraryDraft.defaultExplorationRadiusKm;
   List<UserItinerary>? _candidates;
   Set<String> _knownIds = {};
   // El valor indica si se alcanzó a observar el estado remoto generando.
   final Map<String, bool> _unsettled = {};
 
+  GpsController? get gpsController => _gps;
   ItineraryCreationStatus get creation => _creation;
   String? get creationMessage => _creationMessage;
   String? get draftId => _draftId;
   UserItinerary? get generated => _generated;
+  ItineraryFailure? get generationFailure => _generationFailure;
+  ItineraryOriginIssue? get locationIssue => _locationIssue;
+  int get explorationRadiusKm => _explorationRadiusKm;
   List<UserItinerary>? get recoveryCandidates => _candidates;
+  bool get canOpenLocationSettings =>
+      _gps != null &&
+      (_locationIssue == ItineraryOriginIssue.deniedForever ||
+          _locationIssue == ItineraryOriginIssue.serviceDisabled);
+  bool get canExpandRadius =>
+      canCreate &&
+      !flowBusy &&
+      _draftId != null &&
+      _creation == ItineraryCreationStatus.retryable &&
+      _generationFailure == ItineraryFailure.emptyCatalog &&
+      ItineraryDraft.largerRadiiKm(_explorationRadiusKm).isNotEmpty;
+  List<int> get expandableRadiiKm => canExpandRadius
+      ? ItineraryDraft.largerRadiiKm(_explorationRadiusKm)
+      : const [];
   bool get canCreate =>
       !_disposed &&
       _auth.confirmedProfile != null &&
       _service.supportsGeneration;
   bool get flowBusy => switch (_creation) {
+    ItineraryCreationStatus.locating ||
     ItineraryCreationStatus.saving ||
     ItineraryCreationStatus.draftSaved ||
     ItineraryCreationStatus.requesting ||
@@ -145,6 +181,8 @@ class ItineraryController extends ChangeNotifier {
     final nextProfile = profile?.id;
     if (ready && _authUserId == nextUser && _profileId == nextProfile) return;
     ++_version;
+    ++_locationVersion;
+    _gps?.cancelReading();
     _authUserId = nextUser;
     _profileId = nextProfile;
     _clearCreation();
@@ -199,12 +237,15 @@ class ItineraryController extends ChangeNotifier {
   }
 
   void _clearCreation() {
+    ++_locationVersion;
     _creation = ItineraryCreationStatus.initial;
     _creationMessage = null;
     _unconfirmedDraft = null;
     _draftId = null;
     _generated = null;
     _generationFailure = null;
+    _locationIssue = null;
+    _explorationRadiusKm = ItineraryDraft.defaultExplorationRadiusKm;
     _candidates = null;
     _knownIds = {};
     _creationSelectionVersion = _selectionVersion;
@@ -228,12 +269,126 @@ class ItineraryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void cancelLocationReading({bool notify = true}) {
+    if (_disposed) return;
+    ++_locationVersion;
+    _gps?.cancelReading();
+    if (_creation == ItineraryCreationStatus.locating) {
+      _locationIssue = ItineraryOriginIssue.cancelled;
+      _creation = _draftId == null
+          ? ItineraryCreationStatus.failed
+          : ItineraryCreationStatus.retryable;
+      _creationMessage = itineraryOriginIssueMessage(
+        ItineraryOriginIssue.cancelled,
+      );
+      if (notify) notifyListeners();
+    }
+  }
+
+  void activateLocation() {
+    if (!_disposed) _gps?.activate();
+  }
+
+  Future<bool> openLocationSettings() async {
+    if (_disposed || !canOpenLocationSettings) return false;
+    return _gps!.openSettings();
+  }
+
+  Future<ItineraryGenerationOrigin?> _acquireOrigin({
+    required int revision,
+    required int radiusKm,
+  }) async {
+    final locationVersion = ++_locationVersion;
+    _locationIssue = null;
+    _stage(
+      ItineraryCreationStatus.locating,
+      'Obteniendo tu ubicación actual para el radio de $radiusKm km…',
+    );
+    if (!_isActiveSession(revision) || locationVersion != _locationVersion) {
+      return null;
+    }
+    final gps = _gps;
+    if (gps == null) {
+      _locationIssue = ItineraryOriginIssue.unexpected;
+      return null;
+    }
+    if (!gps.isActive) {
+      _locationIssue = ItineraryOriginIssue.cancelled;
+      return null;
+    }
+    if (gps.isBusy) {
+      _locationIssue = ItineraryOriginIssue.busy;
+      return null;
+    }
+    await gps.obtainLocation();
+    if (!_isActiveSession(revision) || locationVersion != _locationVersion) {
+      if (!_disposed && gps.location != null) gps.cancelReading();
+      return null;
+    }
+    final reading = gps.location;
+    final failure = gps.failure;
+    if (reading == null) {
+      _locationIssue = _mapLocationFailure(failure);
+      return null;
+    }
+    // Libera la lectura inmediatamente para no conservar coordenadas personales.
+    gps.cancelReading();
+    final validationIssue = validateItineraryOriginReading(reading, _clock());
+    if (validationIssue != null) {
+      _locationIssue = validationIssue;
+      return null;
+    }
+    try {
+      return ItineraryGenerationOrigin(
+        latitude: reading.latitude,
+        longitude: reading.longitude,
+        radiusKm: radiusKm,
+      );
+    } on FormatException {
+      _locationIssue = ItineraryOriginIssue.invalidReading;
+      return null;
+    }
+  }
+
+  static ItineraryOriginIssue _mapLocationFailure(
+    DeviceLocationFailure? failure,
+  ) => switch (failure) {
+    DeviceLocationFailure.denied => ItineraryOriginIssue.denied,
+    DeviceLocationFailure.deniedForever => ItineraryOriginIssue.deniedForever,
+    DeviceLocationFailure.serviceDisabled =>
+      ItineraryOriginIssue.serviceDisabled,
+    DeviceLocationFailure.timeout => ItineraryOriginIssue.timeout,
+    DeviceLocationFailure.invalidReading => ItineraryOriginIssue.invalidReading,
+    DeviceLocationFailure.cancelled => ItineraryOriginIssue.cancelled,
+    DeviceLocationFailure.busy => ItineraryOriginIssue.busy,
+    DeviceLocationFailure.unexpected || null => ItineraryOriginIssue.unexpected,
+  };
+
   Future<void> submitDraft(ItineraryDraft draft) async {
     if (!canSubmit) return;
     final profile = _auth.confirmedProfile!;
     final revision = _auth.sessionRevision;
     _creationSelectionVersion = _selectionVersion;
     _knownIds = _itineraries.map((row) => row.id).toSet();
+    _explorationRadiusKm = draft.radiusKm;
+    _generationFailure = null;
+    final origin = await _acquireOrigin(
+      revision: revision,
+      radiusKm: draft.radiusKm,
+    );
+    if (!_isActiveSession(revision) ||
+        _creation != ItineraryCreationStatus.locating) {
+      return;
+    }
+    if (origin == null) {
+      _stage(
+        ItineraryCreationStatus.failed,
+        itineraryOriginIssueMessage(
+          _locationIssue ?? ItineraryOriginIssue.unexpected,
+        ),
+      );
+      return;
+    }
     _stage(ItineraryCreationStatus.saving);
     if (!_isActiveSession(revision)) return;
     try {
@@ -257,7 +412,7 @@ class ItineraryController extends ChangeNotifier {
       }
       return;
     }
-    await _requestGeneration(profile, revision);
+    await _requestGeneration(profile, revision, origin: origin);
   }
 
   Future<void> openDraft(UserItinerary itinerary) async {
@@ -330,23 +485,63 @@ class ItineraryController extends ChangeNotifier {
     await _readDraft(_auth.confirmedProfile!, _auth.sessionRevision);
   }
 
-  Future<void> retryGeneration() async {
+  Future<void> retryGeneration({int? radiusKm}) async {
     if (!canConsult || _creation != ItineraryCreationStatus.retryable) return;
-    await _requestGeneration(_auth.confirmedProfile!, _auth.sessionRevision);
+    final targetRadius = radiusKm ?? _explorationRadiusKm;
+    if (!ItineraryDraft.validRadiusKm(targetRadius)) return;
+    final profile = _auth.confirmedProfile!;
+    final revision = _auth.sessionRevision;
+    // Una lectura fresca evita solicitar GPS o reenviar si el viaje ya se generó.
+    if (!await _readDraft(profile, revision, forRequest: true) ||
+        !_isActiveSession(revision)) {
+      return;
+    }
+    final origin = await _acquireOrigin(
+      revision: revision,
+      radiusKm: targetRadius,
+    );
+    if (!_isActiveSession(revision) ||
+        _creation != ItineraryCreationStatus.locating) {
+      return;
+    }
+    if (origin == null) {
+      _stage(
+        ItineraryCreationStatus.retryable,
+        itineraryOriginIssueMessage(
+          _locationIssue ?? ItineraryOriginIssue.unexpected,
+        ),
+      );
+      return;
+    }
+    _explorationRadiusKm = targetRadius;
+    await _invokeGeneration(profile, revision, origin: origin);
   }
 
-  Future<void> _requestGeneration(UserProfile profile, int revision) async {
-    final id = _draftId!;
+  Future<void> _requestGeneration(
+    UserProfile profile,
+    int revision, {
+    required ItineraryGenerationOrigin origin,
+  }) async {
     // Una lectura fresca evita reenviar solicitudes para viajes ya generados.
     if (!await _readDraft(profile, revision, forRequest: true) ||
         !_isActiveSession(revision)) {
       return;
     }
+    await _invokeGeneration(profile, revision, origin: origin);
+  }
+
+  Future<void> _invokeGeneration(
+    UserProfile profile,
+    int revision, {
+    required ItineraryGenerationOrigin origin,
+  }) async {
+    final id = _draftId!;
     _stage(ItineraryCreationStatus.requesting);
     if (!_isActiveSession(revision)) return;
     _generationFailure = null;
+    _locationIssue = null;
     try {
-      await _service.generateItinerary(profile, id);
+      await _service.generateItinerary(profile, id, origin: origin);
       if (!_isActiveSession(revision)) return;
       _unsettled[id] = false;
     } catch (error) {
@@ -424,6 +619,7 @@ class ItineraryController extends ChangeNotifier {
       _unsettled.remove(id);
       final failure = _generationFailure;
       if (failure == ItineraryFailure.requestRejected ||
+          failure == ItineraryFailure.insufficientBudget ||
           failure == ItineraryFailure.forbidden ||
           failure == ItineraryFailure.notFound ||
           failure == ItineraryFailure.session) {
@@ -434,12 +630,18 @@ class ItineraryController extends ChangeNotifier {
         return false;
       }
       if (forRequest) return true;
-      _stage(
-        ItineraryCreationStatus.retryable,
-        failure == null
-            ? 'Tu borrador está guardado.'
-            : ItineraryServiceException(failure).message,
-      );
+      final retryMessage = switch (failure) {
+        null => 'Tu borrador está guardado.',
+        ItineraryFailure.emptyCatalog =>
+          ItineraryDraft.largerRadiiKm(_explorationRadiusKm).isNotEmpty
+              ? 'No se encontraron experiencias afiliadas en un radio de '
+                    '$_explorationRadiusKm km alrededor de tu ubicación actual. '
+                    'Puedes ampliar el radio para buscar opciones más lejos.'
+              : 'No se encontraron experiencias afiliadas en el radio máximo '
+                    'de $_explorationRadiusKm km alrededor de tu ubicación actual.',
+        _ => ItineraryServiceException(failure).message,
+      };
+      _stage(ItineraryCreationStatus.retryable, retryMessage);
       return true;
     } catch (error) {
       if (!_isActiveSession(revision)) return false;
@@ -542,7 +744,13 @@ class ItineraryController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     ++_version;
+    ++_locationVersion;
     _auth.removeListener(_onAuthChanged);
+    if (_ownsGps) {
+      _gps?.dispose();
+    } else {
+      _gps?.cancelReading();
+    }
     super.dispose();
   }
 }

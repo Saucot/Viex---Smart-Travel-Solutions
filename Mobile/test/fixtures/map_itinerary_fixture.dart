@@ -10,6 +10,7 @@ import 'package:viex/models/user_itinerary.dart';
 import 'package:viex/services/budget_optimizer_service.dart';
 
 import 'auth_fixture.dart';
+import 'device_location_fixture.dart';
 import 'itinerary_fixture.dart';
 
 // Datos íntegramente sintéticos. Ningún lugar/posición representa un comercio.
@@ -105,10 +106,13 @@ class MapTestRig {
       accessTokenProvider: () => auth.validAccessToken(),
     );
     service = FakeItineraryService()..fetch = () async => [source];
+    locationService = FakeDeviceLocationService();
     itineraries = ItineraryController(
       authController: auth,
       budgetController: budget,
       itineraryService: service,
+      locationService: locationService,
+      clock: () => DateTime.utc(2026, 10, 28, 12, 0, 10),
     );
     map = ItineraryMapController(
       itineraries: itineraries,
@@ -123,6 +127,7 @@ class MapTestRig {
   late final BudgetOptimizerService optimizer;
   late final BudgetController budget;
   late final FakeItineraryService service;
+  late final FakeDeviceLocationService locationService;
   late final ItineraryController itineraries;
   late final ItineraryMapController map;
   Future<Map<String, dynamic>> Function()? respond;

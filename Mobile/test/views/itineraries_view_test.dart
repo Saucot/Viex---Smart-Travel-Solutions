@@ -784,7 +784,6 @@ void main() {
       await rig.itineraries.submitDraft(
         ItineraryDraft(
           name: 'Viaje de prueba',
-          destination: 'Destino de prueba',
           start: DateTime(2026, 11, 30),
           end: DateTime(2026, 11, 30),
           budgetCents: 10050,
@@ -823,7 +822,7 @@ void main() {
     final invoked = <String>[];
     rig.service.fetch = () async => [planned, another];
     rig.service.findDraft = (_, _) async => planned;
-    rig.service.invokeGeneration = (_, id) {
+    rig.service.invokeGeneration = (_, id, _) {
       invoked.add(id);
       return request.future;
     };
