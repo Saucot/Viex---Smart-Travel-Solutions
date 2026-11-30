@@ -1,8 +1,12 @@
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 
+import '../models/commercial_place.dart';
 import '../models/itinerary_activity.dart';
 import '../models/user_itinerary.dart';
 import 'budget_controller.dart';
+import 'commercial_catalog_controller.dart';
+import 'commercial_experience_controller.dart';
 import 'itinerary_controller.dart';
 
 enum MapActivityState { original, kept, removed, inconsistent }
@@ -73,15 +77,20 @@ class MapCameraTarget {
   };
 }
 
-/// La aprobación es evidencia externa, no un campo inventado del contrato JSON.
-/// Producción no proporciona aprobaciones: el contrato actual no acredita origen.
+/// La aprobación es evidencia externa o validación comercial contra catálogo.
 typedef CoordinateApproval = bool Function(UserItinerary, ItineraryActivity);
 
 class MappedActivity {
-  const MappedActivity(this.activity, this.state, this.coordinateApproved);
+  const MappedActivity(
+    this.activity,
+    this.state,
+    this.coordinateApproved, {
+    this.commercialPlace,
+  });
   final ItineraryActivity activity;
   final MapActivityState state;
   final bool coordinateApproved;
+  final CommercialPlace? commercialPlace;
   bool get hasMarker => activity.hasValidCoordinates && coordinateApproved;
   String get stateLabel => switch (state) {
     MapActivityState.original => 'Original',
@@ -90,7 +99,9 @@ class MappedActivity {
     MapActivityState.inconsistent => 'Estado de simulación no verificable',
   };
   String get locationLabel => hasMarker
-      ? 'Coordenadas con procedencia aceptada'
+      ? commercialPlace != null
+            ? 'Ubicación comercial verificada'
+            : 'Coordenadas con procedencia aceptada'
       : activity.hasValidCoordinates
       ? 'Ubicación no disponible: procedencia de coordenadas sin verificar'
       : 'Ubicación no disponible';
@@ -102,13 +113,102 @@ class ItineraryMapController extends ChangeNotifier {
     required this._itineraries,
     required this._budget,
     this._approveCoordinates,
+    this._catalog,
+    this._experiences,
   }) {
     _itineraries.addListener(_changed);
     _budget.addListener(_changed);
+    _catalog?.addListener(_changed);
+    _experiences?.addListener(_changed);
   }
   final ItineraryController _itineraries;
   final BudgetController _budget;
   final CoordinateApproval? _approveCoordinates;
+  final CommercialCatalogController? _catalog;
+  final CommercialExperienceController? _experiences;
+
+  static const double maxCatalogCoordinateDriftMeters = 100.0;
+
+  bool get isVerifyingCommercialLocations =>
+      _catalog != null &&
+      _catalog.available &&
+      _catalog.loading &&
+      !_catalog.loaded;
+
+  bool get hasCatalogVerificationError =>
+      _catalog != null &&
+      _catalog.available &&
+      !_catalog.loaded &&
+      !_catalog.loading &&
+      _catalog.error != null;
+
+  bool get canRetryCatalogVerification =>
+      _catalog != null &&
+      _catalog.available &&
+      !_catalog.loaded &&
+      !_catalog.loading;
+
+  Future<void> retryCatalogVerification() async {
+    if (canRetryCatalogVerification) {
+      await _catalog!.revalidate(force: true);
+    }
+  }
+
+  CommercialPlace? commercialPlaceFor(ItineraryActivity activity) {
+    final catalog = _catalog;
+    final commerceId = activity.commerceId;
+    if (catalog == null ||
+        !catalog.available ||
+        !catalog.loaded ||
+        commerceId == null) {
+      return null;
+    }
+    final targetId = commerceId.toLowerCase();
+    for (final place in catalog.places) {
+      if (place.id.toLowerCase() == targetId) return place;
+    }
+    return null;
+  }
+
+  bool _isCoordinateApproved(
+    UserItinerary source,
+    ItineraryActivity activity,
+    CommercialPlace? place,
+  ) {
+    if (!activity.hasValidCoordinates) return false;
+    if (_approveCoordinates != null) {
+      return _approveCoordinates(source, activity);
+    }
+    if (!activity.hasNonZeroCoordinates || !activity.hasCommercialIdentifiers) {
+      return false;
+    }
+    if (place == null ||
+        place.source == CommercialLocationSource.ambiguous ||
+        place.point == null) {
+      return false;
+    }
+    final distance = Geolocator.distanceBetween(
+      activity.latitude!,
+      activity.longitude!,
+      place.point!.latitude,
+      place.point!.longitude,
+    );
+    if (!distance.isFinite || distance > maxCatalogCoordinateDriftMeters) {
+      return false;
+    }
+    final experiences = _experiences;
+    if (experiences != null && experiences.available && experiences.loaded) {
+      final targetExpId = activity.experienceId!.toLowerCase();
+      final targetCommerceId = activity.commerceId!.toLowerCase();
+      for (final experience in experiences.experiences) {
+        if (experience.id.toLowerCase() == targetExpId &&
+            experience.comercioId.toLowerCase() != targetCommerceId) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
 
   UserItinerary? get itinerary =>
       _itineraries.canSimulate ? _itineraries.selected : null;
@@ -137,8 +237,8 @@ class ItineraryMapController extends ChangeNotifier {
           item,
           MapActivityState.original,
           !repeated.contains(item.id) &&
-              item.hasValidCoordinates &&
-              (_approveCoordinates?.call(source, item) ?? false),
+              _isCoordinateApproved(source, item, commercialPlaceFor(item)),
+          commercialPlace: commercialPlaceFor(item),
         ),
     ];
   }
@@ -207,8 +307,9 @@ class ItineraryMapController extends ChangeNotifier {
             .toSet() ??
         <String>{};
     return List.unmodifiable(
-      source.originalActivities.map(
-        (activity) => MappedActivity(
+      source.originalActivities.map((activity) {
+        final place = commercialPlaceFor(activity);
+        return MappedActivity(
           activity,
           inconsistent
               ? MapActivityState.inconsistent
@@ -217,10 +318,10 @@ class ItineraryMapController extends ChangeNotifier {
               : removedIds.contains(activity.id)
               ? MapActivityState.removed
               : MapActivityState.kept,
-          activity.hasValidCoordinates &&
-              (_approveCoordinates?.call(source, activity) ?? false),
-        ),
-      ),
+          _isCoordinateApproved(source, activity, place),
+          commercialPlace: place,
+        );
+      }),
     );
   }
 
@@ -234,6 +335,8 @@ class ItineraryMapController extends ChangeNotifier {
   void dispose() {
     _itineraries.removeListener(_changed);
     _budget.removeListener(_changed);
+    _catalog?.removeListener(_changed);
+    _experiences?.removeListener(_changed);
     super.dispose();
   }
 }

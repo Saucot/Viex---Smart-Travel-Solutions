@@ -8,6 +8,7 @@ class ItineraryActivity {
     required this.protected,
     this.placeName,
     this.address,
+    this.municipality,
     this.latitude,
     this.longitude,
     this.day = 1,
@@ -24,6 +25,7 @@ class ItineraryActivity {
   final bool protected;
   final String? placeName;
   final String? address;
+  final String? municipality;
   final double? latitude;
   final double? longitude;
   final int day;
@@ -49,6 +51,12 @@ class ItineraryActivity {
       latitude! <= 90 &&
       longitude! >= -180 &&
       longitude! <= 180;
+
+  bool get hasCommercialIdentifiers =>
+      experienceId != null && commerceId != null;
+
+  bool get hasNonZeroCoordinates =>
+      hasValidCoordinates && !(latitude == 0 && longitude == 0);
 
   static double? estimatedCost(Object? raw) {
     final cost = raw is num
@@ -96,6 +104,7 @@ class ItineraryActivity {
             protected: raw['protegida'] == true || raw['protected'] == true,
             placeName: _text(location is Map ? location['nombre_lugar'] : null),
             address: _text(location is Map ? location['direccion'] : null),
+            municipality: _text(location is Map ? location['municipio'] : null),
             latitude: coordinate('latitud'),
             longitude: coordinate('longitud'),
             day: backendDay,

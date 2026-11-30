@@ -139,4 +139,41 @@ void main() {
       expect(source.originalActivities[2].commerceId, isNull);
     },
   );
+
+  test(
+    'deserializa el JSON real de C68 con coordenadas comerciales gratuitas y municipio',
+    () {
+      final itinerary = UserItinerary.fromJson(c68ItineraryRowFixture());
+      expect(itinerary.destination, 'Comarca Lagunera');
+      expect(itinerary.budget, 0);
+      expect(itinerary.persistedEstimatedCost, 0.0);
+      expect(itinerary.canViewOriginal, isTrue);
+      expect(itinerary.canRequestSimulation, isTrue);
+      expect(itinerary.originalActivities, hasLength(1));
+
+      final activity = itinerary.originalActivities.single;
+      expect(activity.id, 'dia-1-actividad-1');
+      expect(activity.positionalId, isFalse);
+      expect(activity.name, 'Galería creativa');
+      expect(activity.category, 'Cultura');
+      expect(activity.cost, 0.0);
+      expect(
+        activity.description,
+        '[DEMO VIEX] Recorrido por una exposición artística demostrativa.',
+      );
+      expect(activity.experienceId, c68ExperienceId);
+      expect(activity.commerceId, c68CommerceId);
+      expect(activity.placeName, 'Taller Luz del Desierto');
+      expect(
+        activity.address,
+        'Referencia: Boulevard Forjadores, S/N, Brittingham, 35030, Gómez Palacio, Durango, México',
+      );
+      expect(activity.municipality, 'Gómez Palacio');
+      expect(activity.latitude, c68Latitude);
+      expect(activity.longitude, c68Longitude);
+      expect(activity.hasValidCoordinates, isTrue);
+      expect(activity.hasNonZeroCoordinates, isTrue);
+      expect(activity.hasCommercialIdentifiers, isTrue);
+    },
+  );
 }
