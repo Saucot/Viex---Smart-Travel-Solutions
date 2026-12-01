@@ -7,15 +7,19 @@ import 'controllers/budget_controller.dart';
 import 'controllers/commercial_catalog_controller.dart';
 import 'controllers/commercial_catalog_lifecycle_binding.dart';
 import 'controllers/commercial_experience_controller.dart';
+import 'controllers/commercial_rewards_controller.dart';
 import 'controllers/gps_controller.dart';
 import 'controllers/mission_controller.dart';
 import 'models/tourist_mission.dart';
 import 'services/gps_mission_location_verifier.dart';
+import 'services/reward_location_verifier.dart';
 import 'views/mission_list_view.dart';
 import 'views/mission_location_view.dart';
 import 'views/mission_natural_views.dart';
 import 'views/mission_riddle_view.dart';
 import 'views/mission_completed_view.dart';
+import 'views/my_coupons_view.dart';
+import 'views/reward_claim_view.dart';
 import 'views/widgets/mission_ui.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/itinerary_controller.dart';
@@ -27,6 +31,7 @@ import 'services/budget_optimizer_service.dart';
 import 'services/coupon_qr_service.dart';
 import 'services/commercial_catalog_service.dart';
 import 'services/commercial_experience_service.dart';
+import 'services/commercial_reward_service.dart';
 import 'services/supabase_auth_config.dart';
 import 'services/supabase_auth_service.dart';
 import 'views/budget_view.dart';
@@ -80,6 +85,9 @@ Future<void> main() async {
       experienceService: authService is SupabaseAuthService
           ? SupabaseCommercialExperienceService(Supabase.instance.client)
           : null,
+      rewardService: authService is SupabaseAuthService
+          ? SupabaseCommercialRewardService(Supabase.instance.client)
+          : null,
       couponQrService: authService is SupabaseAuthService
           ? CouponQrService(config: config, authService: authService)
           : null,
@@ -95,6 +103,7 @@ GoRouter buildViexRouter({
   MapCanvasBuilder? mapCanvasBuilder,
   CommercialCatalogController? catalog,
   CommercialExperienceController? experiences,
+  CommercialRewardsController? rewards,
   DeviceLocationService? proximityService,
   NativeMapBuilder? commercialMapBuilder,
   @visibleForTesting NativeMapBuilder? itineraryMapBuilder,
@@ -111,6 +120,7 @@ GoRouter buildViexRouter({
     missionRouteObserver,
     couponQrRouteObserver,
     commercialDetailRouteObserver,
+    rewardClaimRouteObserver,
   ],
   initialLocation: '/bienvenida',
   routes: [
@@ -226,9 +236,30 @@ GoRouter buildViexRouter({
       authController,
       catalog,
       experiences,
+      rewards,
       proximityService,
       clock: clock,
     ),
+    GoRoute(
+      path: '/mis-cupones',
+      builder: (_, _) => MyCouponsView(
+        authController: authController,
+        rewards: rewards,
+        catalog: catalog,
+        now: clock,
+      ),
+    ),
+    if (catalog != null && rewards != null)
+      GoRoute(
+        path: '/comercio/:id/recompensa/:cuponId',
+        builder: (_, state) => RewardClaimView(
+          comercioId: state.pathParameters['id']!,
+          couponId: state.pathParameters['cuponId']!,
+          catalog: catalog,
+          rewards: rewards,
+          now: clock,
+        ),
+      ),
     if (catalog != null)
       GoRoute(
         path: '/comercio/:id',
@@ -244,6 +275,7 @@ GoRouter buildViexRouter({
             id: state.pathParameters['id']!,
             catalog: catalog,
             experiences: experiences,
+            rewards: rewards,
             distance: distance,
             fromMap: fromMap,
             now: clock,
@@ -258,6 +290,7 @@ GoRouter buildViexRouter({
         mapController: mapController,
         controller: itineraryController,
         authController: authController,
+        catalog: catalog,
       ),
     ),
     GoRoute(
@@ -342,6 +375,7 @@ GoRoute _exploreRoute(
   AuthController auth,
   CommercialCatalogController? catalog,
   CommercialExperienceController? experiences,
+  CommercialRewardsController? rewards,
   DeviceLocationService? proximityService, {
   DateTime Function()? clock,
 }) {
@@ -353,6 +387,7 @@ GoRoute _exploreRoute(
       search: search,
       catalog: catalog,
       experiences: experiences,
+      rewards: rewards,
       proximityService: proximityService,
       now: clock,
     ),
@@ -402,9 +437,11 @@ class MyApp extends StatefulWidget {
     this.locationService,
     this.itineraryLocationService,
     this.missionLocationService,
+    this.rewardLocationService,
     this.missionCatalog,
     this.catalogService,
     this.experienceService,
+    this.rewardService,
     @visibleForTesting this.clock,
   });
 
@@ -415,9 +452,11 @@ class MyApp extends StatefulWidget {
   final DeviceLocationService? locationService;
   final DeviceLocationService? itineraryLocationService;
   final DeviceLocationService? missionLocationService;
+  final DeviceLocationService? rewardLocationService;
   final Iterable<TouristMission>? missionCatalog;
   final CommercialCatalogService? catalogService;
   final CommercialExperienceService? experienceService;
+  final CommercialRewardService? rewardService;
   @visibleForTesting
   final DateTime Function()? clock;
 
@@ -462,6 +501,28 @@ class _MyAppState extends State<MyApp> {
           widget.experienceService!,
           catalog: _catalog,
         );
+  late final _rewardGps = widget.rewardService == null
+      ? null
+      : GpsController(
+          widget.rewardLocationService ??
+              widget.locationService ??
+              GeolocatorDeviceLocationService(),
+        );
+  late final _rewardLocationVerifier = _rewardGps == null
+      ? null
+      : RewardLocationVerifier(
+          gpsController: _rewardGps,
+          now: widget.clock,
+        );
+  late final _rewards = widget.rewardService == null
+      ? null
+      : CommercialRewardsController(
+          _authController,
+          widget.rewardService!,
+          _rewardLocationVerifier!,
+          catalog: _catalog,
+          clock: widget.clock,
+        );
   CommercialCatalogLifecycleBinding? _catalogLifecycle;
   late final _itineraryController = ItineraryController(
     authController: _authController,
@@ -478,6 +539,7 @@ class _MyAppState extends State<MyApp> {
     locationService: widget.locationService,
     catalog: _catalog,
     experiences: _experiences,
+    rewards: _rewards,
     missionController: _missionController,
     couponQrService: widget.couponQrService,
     clock: widget.clock,
@@ -519,6 +581,9 @@ class _MyAppState extends State<MyApp> {
     _budgetController.dispose();
     widget.optimizerService?.close();
     widget.couponQrService?.close();
+    _rewards?.dispose();
+    _rewardLocationVerifier?.dispose();
+    _rewardGps?.dispose();
     _experiences?.dispose();
     _catalog?.dispose();
     _authController.dispose();

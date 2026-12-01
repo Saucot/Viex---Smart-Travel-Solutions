@@ -5,9 +5,12 @@ import 'package:go_router/go_router.dart';
 
 import '../controllers/commercial_catalog_controller.dart';
 import '../controllers/commercial_experience_controller.dart';
+import '../controllers/commercial_rewards_controller.dart';
 import '../models/commercial_experience.dart';
 import '../models/commercial_place.dart';
+import '../models/commercial_reward.dart';
 import 'widgets/natural_ui.dart';
+import 'widgets/reward_qr_code.dart';
 import 'widgets/viex_ui.dart';
 
 final commercialDetailRouteObserver = RouteObserver<ModalRoute<dynamic>>();
@@ -339,6 +342,7 @@ class CommercialDetailView extends StatefulWidget {
     required this.catalog,
     required this.id,
     this.experiences,
+    this.rewards,
     this.distance,
     this.fromMap = false,
     this.now,
@@ -346,6 +350,7 @@ class CommercialDetailView extends StatefulWidget {
   final CommercialCatalogController catalog;
   final String id;
   final CommercialExperienceController? experiences;
+  final CommercialRewardsController? rewards;
   final CommercialDistance? distance;
   final bool fromMap;
   final DateTime Function()? now;
@@ -360,6 +365,7 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
   bool _expired = false;
   ModalRoute<dynamic>? _route;
   bool _experienceLoadScheduled = false;
+  bool _rewardsLoadScheduled = false;
 
   DateTime _nowUtc() => (widget.now ?? DateTime.now)().toUtc();
 
@@ -368,6 +374,7 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
     super.initState();
     _scheduleExpiry();
     _scheduleExperienceLoad();
+    _scheduleRewardsLoad();
   }
 
   @override
@@ -383,6 +390,7 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
   @override
   void didPopNext() {
     _scheduleExperienceLoad();
+    _scheduleRewardsLoad();
   }
 
   @override
@@ -393,11 +401,16 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
     }
     if (oldWidget.id != widget.id ||
         oldWidget.experiences != widget.experiences ||
+        oldWidget.rewards != widget.rewards ||
         oldWidget.catalog != widget.catalog) {
       if (oldWidget.experiences != null && oldWidget.id != widget.id) {
         oldWidget.experiences!.clearPlaceSilentlyIfMatches(oldWidget.id);
       }
+      if (oldWidget.rewards != null && oldWidget.id != widget.id) {
+        oldWidget.rewards!.clearPlaceSilentlyIfMatches(oldWidget.id);
+      }
       _scheduleExperienceLoad();
+      _scheduleRewardsLoad();
     }
   }
 
@@ -419,6 +432,27 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
         return;
       }
       unawaited(currentExperiences.loadForPlace(widget.id));
+    });
+  }
+
+  void _scheduleRewardsLoad() {
+    final rewards = widget.rewards;
+    if (_rewardsLoadScheduled || rewards == null) return;
+    if (!widget.catalog.available || widget.catalog.find(widget.id) == null) {
+      return;
+    }
+    if (rewards.activeComercioId == widget.id) return;
+    _rewardsLoadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _rewardsLoadScheduled = false;
+      if (!mounted || !(_route?.isCurrent ?? true)) return;
+      final currentRewards = widget.rewards;
+      if (currentRewards == null ||
+          !widget.catalog.available ||
+          widget.catalog.find(widget.id) == null) {
+        return;
+      }
+      unawaited(currentRewards.loadForPlace(widget.id));
     });
   }
 
@@ -477,6 +511,7 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
   void dispose() {
     commercialDetailRouteObserver.unsubscribe(this);
     widget.experiences?.clearPlaceSilentlyIfMatches(widget.id);
+    widget.rewards?.clearPlaceSilentlyIfMatches(widget.id);
     _expiry?.cancel();
     super.dispose();
   }
@@ -544,21 +579,109 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
     );
   }
 
+  Widget _buildRewardsSection(
+    CommercialPlace place,
+    CommercialRewardsController rewards,
+  ) {
+    final isForThisPlace = rewards.activeComercioId == widget.id;
+    final items = isForThisPlace
+        ? rewards.placeCoupons
+        : const <CommercialCoupon>[];
+    final isLoading = !isForThisPlace || rewards.placeLoading;
+    final error = isForThisPlace ? rewards.placeError : null;
+    final loaded = isForThisPlace && rewards.placeLoaded;
+    final nowUtc = _nowUtc();
+
+    return NaturalSection(
+      title: 'Cupones y recompensas',
+      action: TextButton(
+        onPressed: () => context.push('/mis-cupones'),
+        child: const Text('Mis cupones'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (isLoading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: LinearProgressIndicator(
+                semanticsLabel: 'Consultando cupones del establecimiento',
+              ),
+            ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: NaturalCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(error),
+                      if (loaded && items.isNotEmpty)
+                        const Text(
+                          'Se conserva la última consulta disponible.',
+                        ),
+                      TextButton(
+                        onPressed: () =>
+                            rewards.loadForPlace(widget.id, force: true),
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (!isLoading && error == null && loaded && items.isEmpty)
+            Semantics(
+              liveRegion: true,
+              child: const NaturalCard(
+                child: Text(
+                  'Este establecimiento no tiene cupones disponibles por ahora.',
+                ),
+              ),
+            ),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _CommercialCouponCard(
+              place: place,
+              coupon: items[i],
+              owned: rewards.ownedCouponFor(items[i].id),
+              nowUtc: nowUtc,
+              onOpenClaim: () =>
+                  context.push('/comercio/${place.id}/recompensa/${items[i].id}'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Establecimiento')),
     body: SafeArea(
       top: false,
       child: ListenableBuilder(
-        listenable: Listenable.merge([widget.catalog, widget.experiences]),
+        listenable: Listenable.merge([
+          widget.catalog,
+          widget.experiences,
+          widget.rewards,
+        ]),
         builder: (context, _) {
           final catalog = widget.catalog;
           final experiences = widget.experiences;
+          final rewards = widget.rewards;
           final place = catalog.available ? catalog.find(widget.id) : null;
           if (place != null &&
               experiences != null &&
               experiences.activeComercioId != widget.id) {
             _scheduleExperienceLoad();
+          }
+          if (place != null &&
+              rewards != null &&
+              rewards.activeComercioId != widget.id) {
+            _scheduleRewardsLoad();
           }
           final sample = widget.distance;
           final age = sample == null
@@ -635,6 +758,10 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
                   const SizedBox(height: 20),
                   _buildExperiencesSection(experiences),
                 ],
+                if (rewards != null) ...[
+                  const SizedBox(height: 20),
+                  _buildRewardsSection(place, rewards),
+                ],
               ] else if (!catalog.available ||
                   (!catalog.loading && catalog.error == null))
                 const Text(
@@ -646,4 +773,152 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
       ),
     ),
   );
+}
+
+class _CommercialCouponCard extends StatelessWidget {
+  const _CommercialCouponCard({
+    required this.place,
+    required this.coupon,
+    required this.owned,
+    required this.nowUtc,
+    required this.onOpenClaim,
+  });
+
+  final CommercialPlace place;
+  final CommercialCoupon coupon;
+  final UserCoupon? owned;
+  final DateTime nowUtc;
+  final VoidCallback onOpenClaim;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final loc = MaterialLocalizations.of(context);
+    final mutedStyle = theme.textTheme.bodySmall?.copyWith(
+      color: ViexPalette.muted,
+    );
+    final ownedStatus = owned?.statusAt(nowUtc);
+    final expired =
+        ownedStatus == UserCouponStatus.expired ||
+        (ownedStatus == null && coupon.isExpiredAt(nowUtc));
+    final notStarted = ownedStatus == null && coupon.isNotStartedAt(nowUtc);
+    final redeemed = ownedStatus == UserCouponStatus.redeemed;
+    final obtainedAvailable = ownedStatus == UserCouponStatus.available;
+
+    final statusLabel = switch (ownedStatus) {
+      UserCouponStatus.available => 'Obtenido · Disponible',
+      UserCouponStatus.redeemed => 'Canjeado',
+      UserCouponStatus.expired => 'Vencido',
+      null =>
+        expired
+            ? 'Vencido'
+            : notStarted
+            ? 'Próximamente'
+            : 'Disponible',
+    };
+    final (badgeBg, badgeFg) = switch (ownedStatus) {
+      UserCouponStatus.available => (ViexPalette.sky, ViexPalette.success),
+      UserCouponStatus.redeemed => (ViexPalette.sand, ViexPalette.blueDeep),
+      UserCouponStatus.expired => (ViexPalette.lightGrey, ViexPalette.muted),
+      null =>
+        expired || notStarted
+            ? (ViexPalette.lightGrey, ViexPalette.muted)
+            : (ViexPalette.sand, ViexPalette.blueDeep),
+    };
+
+    final start = loc.formatMediumDate(coupon.startsAt.toLocal());
+    final exp = coupon.expiresAt;
+    final validityText = exp == null
+        ? 'Vigente desde $start'
+        : 'Vigente del $start al ${loc.formatMediumDate(exp.toLocal())}';
+
+    return NaturalCard(
+      color: ViexPalette.ivory,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: badgeFg,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    coupon.requiresRiddle ? 'Requiere acertijo' : 'Sin acertijo',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(coupon.title, style: theme.textTheme.titleMedium),
+          if (coupon.description case final description?) ...[
+            const SizedBox(height: 6),
+            Text(description),
+          ],
+          const SizedBox(height: 8),
+          Text(validityText, style: mutedStyle),
+          if (coupon.redemptionLimit case final limit?)
+            Text('Límite de canjes: $limit', style: mutedStyle),
+          if (obtainedAvailable && owned != null) ...[
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              onPressed: () => showRewardQrSheet(
+                context,
+                tokenCanje: owned!.tokenCanje,
+                title: coupon.title,
+                commerceName: place.name,
+                expiresAt: owned!.expiresAt ?? coupon.expiresAt,
+              ),
+              icon: const Icon(Icons.qr_code_2),
+              label: const Text('Ver mi QR'),
+            ),
+          ] else if (!redeemed && !expired && !notStarted) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: onOpenClaim,
+              icon: Icon(
+                coupon.requiresRiddle
+                    ? Icons.quiz_outlined
+                    : Icons.redeem_outlined,
+              ),
+              label: Text(
+                coupon.requiresRiddle
+                    ? 'Desbloquear acertijo'
+                    : 'Obtener cupón',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

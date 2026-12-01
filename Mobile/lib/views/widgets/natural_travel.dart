@@ -181,10 +181,18 @@ class TravelPicker extends StatelessWidget {
 }
 
 class TripAgenda extends StatefulWidget {
-  const TripAgenda({super.key, required this.trip, required this.locationIds});
+  const TripAgenda({
+    super.key,
+    required this.trip,
+    required this.locationIds,
+    this.canOpenCommerce,
+    this.onOpenCommerce,
+  });
 
   final UserItinerary trip;
   final Set<String> locationIds;
+  final bool Function(String commerceId)? canOpenCommerce;
+  final void Function(String commerceId)? onOpenCommerce;
 
   @override
   State<TripAgenda> createState() => _TripAgendaState();
@@ -277,6 +285,13 @@ class _TripAgendaState extends State<TripAgenda>
               key: ValueKey((_activeDay, index)),
               activity: activity,
               hasLocation: widget.locationIds.contains(activity.id),
+              canOpenCommerce:
+                  activity.commerceId != null &&
+                  (widget.canOpenCommerce?.call(activity.commerceId!) ?? false),
+              onOpenCommerce: activity.commerceId != null &&
+                      widget.onOpenCommerce != null
+                  ? () => widget.onOpenCommerce!(activity.commerceId!)
+                  : null,
             ),
       ],
     );
@@ -288,9 +303,13 @@ class _ActivityCard extends StatelessWidget {
     super.key,
     required this.activity,
     required this.hasLocation,
+    this.canOpenCommerce = false,
+    this.onOpenCommerce,
   });
   final ItineraryActivity activity;
   final bool hasLocation;
+  final bool canOpenCommerce;
+  final VoidCallback? onOpenCommerce;
 
   @override
   Widget build(BuildContext context) {
@@ -339,6 +358,14 @@ class _ActivityCard extends StatelessWidget {
                 ? 'Ubicación pendiente de verificación'
                 : 'Ubicación no disponible',
           ),
+          if (canOpenCommerce && onOpenCommerce != null) ...[
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: onOpenCommerce,
+              icon: const Icon(Icons.storefront_outlined),
+              label: const Text('Ver comercio y recompensas'),
+            ),
+          ],
         ],
       ),
     );

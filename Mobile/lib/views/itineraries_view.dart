@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
+import '../controllers/commercial_catalog_controller.dart';
 import '../controllers/itinerary_controller.dart';
 import '../controllers/itinerary_map_controller.dart';
 import '../models/user_itinerary.dart';
+import 'commercial_catalog_view.dart';
 import 'widgets/natural_travel.dart';
 import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
@@ -17,12 +19,14 @@ class ItinerariesView extends StatefulWidget {
     required this.controller,
     required this.authController,
     this.mapController,
+    this.catalog,
     this.focusItineraryId,
   });
 
   final ItineraryController controller;
   final AuthController authController;
   final ItineraryMapController? mapController;
+  final CommercialCatalogController? catalog;
   final String? focusItineraryId;
 
   @override
@@ -131,7 +135,12 @@ class _ItinerariesViewState extends State<ItinerariesView> {
       active: 2,
       auth: auth,
       body: ListenableBuilder(
-        listenable: Listenable.merge([_controller, auth, widget.mapController]),
+        listenable: Listenable.merge([
+          _controller,
+          auth,
+          widget.mapController,
+          widget.catalog,
+        ]),
         builder: (context, _) {
           final owner = auth.confirmedProfile?.id;
           final selection = _controller.selected;
@@ -223,6 +232,16 @@ class _ItinerariesViewState extends State<ItinerariesView> {
                               in widget.mapController?.originalActivities ??
                                   const <MappedActivity>[])
                             if (item.hasMarker) item.activity.id,
+                        },
+                        canOpenCommerce: (commerceId) =>
+                            widget.catalog != null &&
+                            widget.catalog!.available &&
+                            widget.catalog!.find(commerceId) != null,
+                        onOpenCommerce: (commerceId) {
+                          final place = widget.catalog?.find(commerceId);
+                          if (place != null) {
+                            openCommercialPlace(context, place);
+                          }
                         },
                       ),
                     ),

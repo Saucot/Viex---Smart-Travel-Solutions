@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/commercial_catalog_controller.dart';
 import '../controllers/commercial_experience_controller.dart';
+import '../controllers/commercial_rewards_controller.dart';
 import '../controllers/gps_controller.dart';
 import '../controllers/gps_lifecycle_binding.dart';
 import '../models/commercial_place.dart';
@@ -44,6 +45,7 @@ class ExploreView extends StatefulWidget {
     required this.search,
     this.catalog,
     this.experiences,
+    this.rewards,
     this.proximityService,
     this.now,
   });
@@ -51,6 +53,7 @@ class ExploreView extends StatefulWidget {
   final ExploreSearchState search;
   final CommercialCatalogController? catalog;
   final CommercialExperienceController? experiences;
+  final CommercialRewardsController? rewards;
   final DeviceLocationService? proximityService;
   final DateTime Function()? now;
   @override
@@ -647,6 +650,28 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
     );
   }
 
+  Widget _myCouponsCard() => NaturalCard(
+    color: ViexPalette.ivory,
+    child: Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const ExcludeSemantics(
+          child: Icon(
+            Icons.confirmation_number_outlined,
+            color: ViexPalette.blueDeep,
+          ),
+        ),
+        title: const Text('Mis cupones'),
+        subtitle: const Text(
+          'Revisa tus recompensas obtenidas y códigos QR individuales.',
+        ),
+        trailing: const ExcludeSemantics(child: Icon(Icons.chevron_right)),
+        onTap: () => context.push('/mis-cupones'),
+      ),
+    ),
+  );
+
   Widget _couponSecondaryCard() => NaturalCard(
     color: ViexPalette.ivory,
     child: Material(
@@ -866,7 +891,16 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
               ),
             NaturalSection(
               title: 'Herramientas',
-              child: _couponSecondaryCard(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (live && widget.rewards != null) ...[
+                    _myCouponsCard(),
+                    const SizedBox(height: 10),
+                  ],
+                  _couponSecondaryCard(),
+                ],
+              ),
             ),
           ],
         );
