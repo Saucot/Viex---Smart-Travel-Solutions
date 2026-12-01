@@ -155,21 +155,24 @@ void main() {
   testWidgets(
     'puede presentar actividades sugeridas si el contrato las contiene',
     (tester) async {
-      // El motor 4e1f6bf devuelve esta lista vacía; solo se prueba la presentación.
       final json = simulationFixture()
         ..['actividades_sugeridas'] = [
-          {
-            'actividad_id': 'sugerencia-prueba',
-            'nombre': 'Sugerencia de prueba',
-            'costo_estimado': 0,
-            'protegida': false,
-          },
+          suggestedActivityFixture(
+            activityId: 'sugerencia-prueba',
+            name: 'Sugerencia de prueba',
+            estimatedCost: 0,
+          ),
         ];
       final controller = create((_) async => response(json));
       await mount(tester, controller);
       await submit(tester);
       await tester.pumpAndSettle();
       expect(find.text('Sugerencia de prueba'), findsOneWidget);
+      expect(
+        find.byKey(const Key('suggested-replaces-sugerencia-prueba')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Gratuita'), findsOneWidget);
       expect(find.text('Sin actividades sugeridas.'), findsNothing);
     },
   );
@@ -269,4 +272,61 @@ void main() {
     expect(controller.activities.length, 3);
     expect(controller.budgetCents, 10000);
   });
+
+  testWidgets(
+    'diferencia conservadas, retiradas y sugeridas con sustitución y soporta texto al 150%',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = create(
+        (_) async => response(
+          simulationWithSubstitutionsFixture(budget: 90, suggestedCost: 20),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: BudgetView(controller: controller),
+          ),
+        ),
+      );
+      await submit(tester, budget: '90');
+      await tester.pumpAndSettle();
+
+      expect(value(tester, 'simulation-original'), r'$130.00');
+      expect(value(tester, 'simulation-adjusted'), r'$100.00');
+      expect(value(tester, 'simulation-savings'), r'$30.00');
+      expect(find.byKey(const Key('simulation-composition')), findsOneWidget);
+      expect(
+        find.text('Resultado por encima del presupuesto'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('El presupuesto no alcanza aun aplicando alternativas.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('removed-replaced-by-dia-1-actividad-2')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('suggested-replaces-sugerencia-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Sustituye a: Actividad opcional de ejemplo'),
+        findsOneWidget,
+      );
+      expect(find.text('Día 1 · Cultura'), findsOneWidget);
+      expect(
+        find.textContaining('Taller Luz del Desierto'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

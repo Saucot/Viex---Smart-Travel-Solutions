@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../models/budget_simulation.dart';
 import '../models/commercial_place.dart';
 import '../models/itinerary_activity.dart';
 import '../models/user_itinerary.dart';
@@ -9,7 +10,7 @@ import 'commercial_catalog_controller.dart';
 import 'commercial_experience_controller.dart';
 import 'itinerary_controller.dart';
 
-enum MapActivityState { original, kept, removed, inconsistent }
+enum MapActivityState { original, kept, removed, suggested, inconsistent }
 
 enum MapCameraKind { verifiedActivities, destination, regionalFallback }
 
@@ -86,16 +87,24 @@ class MappedActivity {
     this.state,
     this.coordinateApproved, {
     this.commercialPlace,
+    this.replacesActivityName,
+    this.replacedByName,
   });
   final ItineraryActivity activity;
   final MapActivityState state;
   final bool coordinateApproved;
   final CommercialPlace? commercialPlace;
+  final String? replacesActivityName;
+  final String? replacedByName;
   bool get hasMarker => activity.hasValidCoordinates && coordinateApproved;
   String get stateLabel => switch (state) {
     MapActivityState.original => 'Original',
     MapActivityState.kept => 'Conservada · simulación no guardada',
-    MapActivityState.removed => 'Retirada · simulación no guardada',
+    MapActivityState.removed =>
+      replacedByName != null
+          ? 'Retirada (sustituida) · simulación no guardada'
+          : 'Retirada · simulación no guardada',
+    MapActivityState.suggested => 'Sugerida · simulación no guardada',
     MapActivityState.inconsistent => 'Estado de simulación no verificable',
   };
   String get locationLabel => hasMarker
@@ -261,9 +270,7 @@ class ItineraryMapController extends ChangeNotifier {
     }
     final originals = source.originalActivities;
     final byId = {for (final activity in originals) activity.id: activity};
-    if (byId.length != originals.length ||
-        originals.isEmpty ||
-        simulation.suggestedActivities.isNotEmpty) {
+    if (byId.length != originals.length || originals.isEmpty) {
       return true;
     }
     final seen = <String>{};
@@ -293,7 +300,27 @@ class ItineraryMapController extends ChangeNotifier {
       }
     }
     if (simulation.removedActivities.any((item) => item.protected)) return true;
-    return seen.length != originals.length;
+    if (seen.length != originals.length) return true;
+
+    final keptIds = {
+      for (final item in simulation.keptActivities) item.activityId,
+    };
+    final removedIds = {
+      for (final item in simulation.removedActivities) item.activityId,
+    };
+    final seenSuggestedIds = <String>{};
+    final seenReplacedIds = <String>{};
+    for (final suggested in simulation.suggestedActivities) {
+      if (!seenSuggestedIds.add(suggested.activityId) ||
+          byId.containsKey(suggested.activityId) ||
+          keptIds.contains(suggested.replacesActivityId) ||
+          !removedIds.contains(suggested.replacesActivityId) ||
+          !seenReplacedIds.add(suggested.replacesActivityId) ||
+          byId[suggested.replacesActivityId]?.protected == true) {
+        return true;
+      }
+    }
+    return false;
   }
 
   List<MappedActivity> get activities {
@@ -306,23 +333,55 @@ class ItineraryMapController extends ChangeNotifier {
             .map((activity) => activity.activityId)
             .toSet() ??
         <String>{};
-    return List.unmodifiable(
-      source.originalActivities.map((activity) {
-        final place = commercialPlaceFor(activity);
-        return MappedActivity(
-          activity,
-          inconsistent
+    final replacementByRemovedId =
+        simulation != null && !inconsistent
+        ? {
+            for (final suggested in simulation.suggestedActivities)
+              suggested.replacesActivityId: suggested,
+          }
+        : const <String, SuggestedBudgetActivity>{};
+    final result = <MappedActivity>[
+      for (final activity in source.originalActivities)
+        () {
+          final place = commercialPlaceFor(activity);
+          final state = inconsistent
               ? MapActivityState.inconsistent
               : simulation == null
               ? MapActivityState.original
               : removedIds.contains(activity.id)
               ? MapActivityState.removed
-              : MapActivityState.kept,
-          _isCoordinateApproved(source, activity, place),
-          commercialPlace: place,
+              : MapActivityState.kept;
+          return MappedActivity(
+            activity,
+            state,
+            _isCoordinateApproved(source, activity, place),
+            commercialPlace: place,
+            replacedByName: state == MapActivityState.removed
+                ? replacementByRemovedId[activity.id]?.name
+                : null,
+          );
+        }(),
+    ];
+    if (simulation != null && !inconsistent) {
+      final originalById = {
+        for (final activity in source.originalActivities) activity.id: activity,
+      };
+      for (final suggested in simulation.suggestedActivities) {
+        final activity = suggested.toItineraryActivity();
+        final place = commercialPlaceFor(activity);
+        result.add(
+          MappedActivity(
+            activity,
+            MapActivityState.suggested,
+            _isCoordinateApproved(source, activity, place),
+            commercialPlace: place,
+            replacesActivityName:
+                originalById[suggested.replacesActivityId]?.name,
+          ),
         );
-      }),
-    );
+      }
+    }
+    return List.unmodifiable(result);
   }
 
   List<MappedActivity> get markers => activities

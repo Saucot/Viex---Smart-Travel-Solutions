@@ -9,6 +9,7 @@ import 'package:viex/services/commercial_experience_service.dart';
 import 'package:viex/views/map_view.dart';
 
 import '../fixtures/auth_fixture.dart';
+import '../fixtures/budget_simulation_fixture.dart';
 import '../fixtures/commercial_catalog_fixture.dart';
 import '../fixtures/commercial_experience_fixture.dart';
 import '../fixtures/itinerary_fixture.dart';
@@ -123,7 +124,7 @@ void main() {
     'cost',
     'protected',
     'protected-removed',
-    'suggested',
+    'suggested-unknown-removed',
   ]) {
     test('inconsistencia $defect no asigna estados falsos', () async {
       final r = rig();
@@ -159,8 +160,17 @@ void main() {
               ...Map<String, dynamic>.from(kept.removeAt(0) as Map),
               'motivo': 'Inválido',
             });
-          case 'suggested':
-            (json['actividades_sugeridas'] as List).add({...kept.first as Map});
+          case 'suggested-unknown-removed':
+            removed.add({
+              'actividad_id': 'retirada-fantasma',
+              'nombre': 'No existe en el original',
+              'costo_estimado': 30,
+              'protegida': false,
+              'motivo': 'Inconsistente',
+            });
+            (json['actividades_sugeridas'] as List).add(
+              suggestedActivityFixture(replacesActivityId: 'retirada-fantasma'),
+            );
         }
         return json;
       };
@@ -539,5 +549,227 @@ void main() {
     r.authService.emit(const AuthUser(id: otherAuthId));
     await Future<void>.delayed(Duration.zero);
     expect(r.map.markers, isEmpty);
+  });
+
+  group('Fase 08.2 — alternativas comerciales en mapa de itinerario', () {
+    test(
+      'alternativa comercial gratuita con domicilio verificado se agrega al mapa sin alterar originalActivities',
+      () async {
+        final json = mapItineraryFixture(count: 2, explicitIds: true);
+        final r = rig(
+          json: json,
+          catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+          experienceService: FakeCommercialExperienceService([
+            c68CommercialExperience(),
+          ]),
+        );
+        r.respond = () async => mapSimulationWithSubstitutions(r.source);
+        await r.prepare();
+        await Future<void>.delayed(Duration.zero);
+        expect(r.map.markers, isEmpty);
+
+        await r.budget.requestSimulation();
+        expect(r.map.hasInconsistency, isFalse);
+        expect(r.map.originalActivities, hasLength(2));
+        expect(r.map.activities, hasLength(3));
+        expect(r.map.activities[0].state, MapActivityState.kept);
+        expect(r.map.activities[1].state, MapActivityState.removed);
+        expect(r.map.activities[1].replacedByName, 'Galería creativa');
+        expect(r.map.activities[1].stateLabel, contains('sustituida'));
+
+        final suggested = r.map.activities[2];
+        expect(suggested.state, MapActivityState.suggested);
+        expect(suggested.replacesActivityName, 'Actividad sintética 2');
+        expect(suggested.hasMarker, isTrue);
+        expect(suggested.commercialPlace?.id, c68CommerceId);
+        expect(suggested.locationLabel, 'Ubicación comercial verificada');
+        expect(r.map.markers, hasLength(1));
+        expect(r.map.markers.single.activity.name, 'Galería creativa');
+
+        r.budget.discardSimulation();
+        expect(r.map.activities, hasLength(2));
+        expect(r.map.markers, isEmpty);
+
+        await r.budget.requestSimulation();
+        expect(r.map.markers, hasLength(1));
+        await r.auth.signOut();
+        expect(r.map.activities, isEmpty);
+        expect(r.map.markers, isEmpty);
+      },
+    );
+
+    for (final caseName in [
+      'desviada',
+      'origen-cero',
+      'fuera-de-catalogo',
+      'catalogo-ambiguo',
+      'experiencia-de-otro-comercio',
+    ]) {
+      test(
+        'alternativa sugerida con coordenada o catálogo inválido ($caseName) no genera marcador',
+        () async {
+          final catalog = FakeCommercialCatalog([c68CommercialPlace()]);
+          final experiences = FakeCommercialExperienceService([
+            c68CommercialExperience(),
+          ]);
+          double? lat = c68Latitude;
+          double? lon = c68Longitude;
+          switch (caseName) {
+            case 'desviada':
+              lat = c68Latitude + 0.02;
+            case 'origen-cero':
+              lat = 0;
+              lon = 0;
+              catalog.places = [c68CommercialPlace(latitude: 0, longitude: 0)];
+            case 'fuera-de-catalogo':
+              catalog.places = [c68CommercialPlace(id: commercialId(99))];
+            case 'catalogo-ambiguo':
+              catalog.places = [c68CommercialPlace(ambiguous: true)];
+            case 'experiencia-de-otro-comercio':
+              catalog.places = [
+                c68CommercialPlace(),
+                c68CommercialPlace(id: commercialId(99)),
+              ];
+              experiences.experiences = [
+                c68CommercialExperience(comercioId: commercialId(99)),
+              ];
+          }
+          final r = rig(
+            json: mapItineraryFixture(count: 2, explicitIds: true),
+            catalogService: catalog,
+            experienceService: experiences,
+          );
+          r.respond = () async => mapSimulationWithSubstitutions(
+            r.source,
+            latitude: lat,
+            longitude: lon,
+          );
+          await r.prepare();
+          await Future<void>.delayed(Duration.zero);
+          await r.budget.requestSimulation();
+
+          expect(r.map.hasInconsistency, isFalse);
+          expect(r.map.activities.last.state, MapActivityState.suggested);
+          expect(r.map.activities.last.hasMarker, isFalse);
+          expect(r.map.markers, isEmpty);
+        },
+      );
+    }
+
+    test(
+      'itinerario histórico con coordenadas no aprobadas conserva 0 marcadores originales y aprueba solo la sugerencia comercial',
+      () async {
+        final historical = mapItineraryFixture(
+          count: 2,
+          coordinates: true,
+          explicitIds: true,
+        )..['destino'] = 'Torreón, Coahuila';
+        final r = rig(
+          json: historical,
+          catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+        );
+        r.respond = () async => mapSimulationWithSubstitutions(r.source);
+        await r.prepare();
+        await Future<void>.delayed(Duration.zero);
+        expect(r.map.markers, isEmpty);
+
+        await r.budget.requestSimulation();
+        expect(r.map.activities, hasLength(3));
+        expect(r.map.activities[0].hasMarker, isFalse);
+        expect(r.map.activities[1].hasMarker, isFalse);
+        expect(r.map.activities[2].hasMarker, isTrue);
+        expect(r.map.markers, hasLength(1));
+        expect(r.map.markers.single.state, MapActivityState.suggested);
+      },
+    );
+
+    test(
+      'regresión C68: sustituye "dia-1-actividad-1" por experiencia comercial con ID textual',
+      () async {
+        const secondCommerce = 'd3e00000-0000-4000-8000-000000000007';
+        const secondExperience = '18a84863-cdbd-47af-9846-a70442f28403';
+        final json = c68ItineraryRowFixture();
+        rawMapActivities(json).single['costo_estimado'] = 120;
+
+        final r = rig(
+          json: json,
+          catalogService: FakeCommercialCatalog([
+            c68CommercialPlace(),
+            c68CommercialPlace(
+              id: secondCommerce,
+              name: 'Jardín Nazas',
+              category: 'Naturaleza',
+              latitude: 25.5451,
+              longitude: -103.4212,
+            ),
+          ]),
+          experienceService: FakeCommercialExperienceService([
+            c68CommercialExperience(),
+            c68CommercialExperience(
+              id: secondExperience,
+              comercioId: secondCommerce,
+              title: 'Paseo botánico económico',
+            ),
+          ]),
+        );
+        r.respond = () async => {
+          'itinerario_id': r.source.id,
+          'simulacion': true,
+          'presupuesto_maximo': 50,
+          'costo_original': 120,
+          'costo_ajustado': 20,
+          'ahorro': 100,
+          'dentro_del_presupuesto': true,
+          'transporte_incluido': false,
+          'actividades_conservadas': <Object?>[],
+          'actividades_retiradas': [
+            <String, dynamic>{
+              'actividad_id': 'dia-1-actividad-1',
+              'nombre': 'Galería creativa',
+              'costo_estimado': 120,
+              'protegida': false,
+              'motivo': 'Sustituida por alternativa económica',
+            },
+          ],
+          'actividades_sugeridas': [
+            suggestedActivityFixture(
+              activityId: 'sustitucion-dia-1-actividad-1',
+              replacesActivityId: 'dia-1-actividad-1',
+              experienceId: secondExperience,
+              commerceId: secondCommerce,
+              name: 'Paseo botánico económico',
+              category: 'Naturaleza',
+              estimatedCost: 20,
+              latitude: 25.5451,
+              longitude: -103.4212,
+              municipality: 'Torreón',
+              address: 'Av. Hidalgo 200',
+              placeName: 'Jardín Nazas',
+            ),
+          ],
+          'advertencias': <String>[],
+          'mensaje': 'Simulación sintética no guardada',
+        };
+
+        await r.prepare();
+        await Future<void>.delayed(Duration.zero);
+        await r.budget.requestSimulation();
+
+        expect(r.map.hasInconsistency, isFalse);
+        expect(r.map.activities, hasLength(2));
+        expect(r.map.activities[0].activity.id, 'dia-1-actividad-1');
+        expect(r.map.activities[0].state, MapActivityState.removed);
+        expect(
+          r.map.activities[0].replacedByName,
+          'Paseo botánico económico',
+        );
+        expect(r.map.activities[1].activity.id, 'sustitucion-dia-1-actividad-1');
+        expect(r.map.activities[1].state, MapActivityState.suggested);
+        expect(r.map.activities[1].replacesActivityName, 'Galería creativa');
+        expect(r.map.activities[1].hasMarker, isTrue);
+        expect(r.map.activities[1].commercialPlace?.id, secondCommerce);
+        expect(r.map.markers, hasLength(2));
+      },
+    );
   });
 }

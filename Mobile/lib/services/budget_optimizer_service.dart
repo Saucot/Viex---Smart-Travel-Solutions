@@ -82,6 +82,7 @@ class BudgetOptimizerService {
     required String itineraryId,
     required int budgetCents,
     required String accessToken,
+    bool allowSubstitutions = true,
   }) async {
     if (!_uuid.hasMatch(itineraryId) || itineraryId.trim() != itineraryId) {
       throw ArgumentError('itineraryId debe ser un UUID válido.');
@@ -106,6 +107,7 @@ class BudgetOptimizerService {
             body: jsonEncode({
               'itinerario_id': itineraryId,
               'presupuesto_maximo': budgetCents / 100,
+              'permitir_sustituciones': allowSubstitutions,
             }),
           )
           .timeout(_timeout);

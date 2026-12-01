@@ -862,6 +862,71 @@ void main() {
       },
     );
   });
+
+  group('Fase 08.2 — Mapbox nativo con sustituciones comerciales', () {
+    testWidgets(
+      'alternativa comercial sugerida dibuja pin en lng/lat, muestra sustitución al tocar y desaparece al descartar',
+      (tester) async {
+        final r = MapTestRig(
+          json: mapItineraryFixture(count: 2, explicitIds: true),
+          catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+          experienceService: FakeCommercialExperienceService([
+            c68CommercialExperience(),
+          ]),
+        );
+        r.respond = () async => mapSimulationWithSubstitutions(r.source);
+        addTearDown(r.dispose);
+        await r.prepare();
+        await r.budget.requestSimulation();
+        await tester.pump();
+
+        CameraViewportState? initial;
+        Future<void> Function(MapboxMap)? created;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MapView(
+                controller: r.map,
+                markerImageBuilder: (_, _, {selected = false}) async =>
+                    Uint8List.fromList([selected ? 2 : 1]),
+                nativeMapBuilder: (viewport, onCreated) {
+                  initial = viewport;
+                  created = onCreated;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(initial!.center!.coordinates.lng, c68Longitude);
+        expect(initial!.center!.coordinates.lat, c68Latitude);
+
+        final map = _InteractiveMap();
+        await created!(map);
+        expect(map.annotations.points.added, hasLength(1));
+        final option = map.annotations.points.lastOptions.single;
+        expect(option.geometry.coordinates.lng, c68Longitude);
+        expect(option.geometry.coordinates.lat, c68Latitude);
+        expect(option.textField, contains('Sugerida · simulación no guardada'));
+        expect(map.applied.single.zoom, 14);
+
+        map.annotations.points.tap!(map.annotations.points.added.single);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('map-selected-marker')), findsOneWidget);
+        expect(
+          find.text('Sustituye a: Actividad sintética 2'),
+          findsOneWidget,
+        );
+
+        r.budget.discardSimulation();
+        await tester.pumpAndSettle();
+        expect(r.map.markers, isEmpty);
+        expect(find.byKey(const Key('map-no-coordinates')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 }
 
 class _TapSubscription implements Cancelable {

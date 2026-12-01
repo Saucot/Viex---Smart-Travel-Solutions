@@ -147,7 +147,10 @@ class BudgetController extends ChangeNotifier {
       if (!_isCurrent(version)) return;
       _simulation = result;
       _simulationContentRevision = sourceRevision;
-      _simulationStatus = result.warnings.isNotEmpty || !result.withinBudget
+      _simulationStatus =
+          result.warnings.isNotEmpty ||
+              !result.withinBudget ||
+              result.hasAdjustedCostDiscrepancy
           ? BudgetSimulationStatus.warning
           : BudgetSimulationStatus.success;
       notifyListeners();
