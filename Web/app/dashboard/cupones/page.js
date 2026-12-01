@@ -1,20 +1,32 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { createBrowserClient } from "@supabase/ssr";
+import LectorQrCanje from "../../../components/LectorQrCanje";
+import {
+  alternarEstadoAcertijoComercio,
+  alternarEstadoCuponComercio,
+  borrarCuponComercio,
+  canjearCuponIndividual,
+  cargarComerciosUsuarioCupones,
+  cargarDatosCuponesComercio,
+  crearAcertijoComercio,
+  crearCoordinadorCanje,
+  crearCuponComercio,
+  validarTokenCanje,
+} from "../../../lib/cupones-canje";
 
-const ERRORES_CANJE = {
-  NO_AUTENTICADO: "Inicia sesión para continuar.",
-  CUPON_NO_DISPONIBLE: "Esta promoción ya no está disponible o expiró.",
-  CUPON_AGOTADO: "Se alcanzó el límite global de canjes.",
-  TOKEN_INVALIDO: "El código QR no corresponde a un cupón obtenido.",
-  CANJE_NO_AUTORIZADO: "Este cupón pertenece a otro comercio o no tienes permiso.",
-  CUPON_YA_CANJEADO: "Este cupón ya fue utilizado anteriormente.",
-};
+function getSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return null;
+  return createBrowserClient(url, key);
+}
 
 export default function Cupones() {
+  const [userId, setUserId] = useState(null);
   const [comercios, setComercios] = useState([]);
   const [comercioId, setComercioId] = useState("");
-  const [esAdmin, setEsAdmin] = useState(false);
+  const [comerciosOmitidos, setComerciosOmitidos] = useState(0);
 
   const [cupones, setCupones] = useState([]);
   const [acertijos, setAcertijos] = useState([]);
@@ -33,6 +45,7 @@ export default function Cupones() {
 
   // Canje QR individual
   const [codigoValidar, setCodigoValidar] = useState("");
+  const [mostrarLectorQr, setMostrarLectorQr] = useState(false);
   const [canjeando, setCanjeando] = useState(false);
   const [resultadoValidacion, setResultadoValidacion] = useState(null);
 
@@ -40,115 +53,106 @@ export default function Cupones() {
   const [guardando, setGuardando] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const getSupabase = () => {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!url || !key) return null;
-    return createBrowserClient(url, key);
-  };
-
-  const cargarEstadisticas = useCallback(async (idComercio) => {
-    const supabase = getSupabase();
-    if (!supabase || !idComercio) return;
-
-    const { data, error } = await supabase.rpc("estadisticas_cupones_comercio", {
-      p_comercio_id: idComercio,
-    });
-
-    if (!error && data) {
-      const mapa = {};
-      data.forEach((row) => {
-        mapa[row.cupon_id] = {
-          obtenidos: Number(row.total_obtenidos || 0),
-          canjeados: Number(row.total_canjeados || 0),
-        };
-      });
-      setEstadisticas(mapa);
-    }
-  }, []);
+  const coordinadorCanjeRef = useRef(crearCoordinadorCanje());
+  const comercioActual = comercios.find((c) => c.id === comercioId) || null;
 
   useEffect(() => {
+    let cancelado = false;
+
     const inicializar = async () => {
       setCargando(true);
       setErrorMsg("");
       const supabase = getSupabase();
-      if (!supabase) return;
-
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-
-      if (!user) {
+      if (!supabase) {
         setCargando(false);
         return;
       }
 
-      const admin = user.email === "viexcomercio@gmail.com";
-      setEsAdmin(admin);
+      const resultado = await cargarComerciosUsuarioCupones(supabase);
+      if (cancelado) return;
 
-      let queryComercios = supabase
-        .from("comercios")
-        .select("id, nombre, activo")
-        .order("nombre", { ascending: true });
-
-      if (!admin) {
-        queryComercios = queryComercios.or(`usuario_id.eq.${user.id},auth_id.eq.${user.id}`);
+      if (!resultado.ok) {
+        if (resultado.error?.tipo !== "no_autenticado") {
+          setErrorMsg(resultado.error?.mensaje || "No se pudieron consultar tus comercios.");
+        }
+        setUserId(null);
+        setComercios([]);
+        setComercioId("");
+        setCargando(false);
+        return;
       }
 
-      const { data: misComercios } = await queryComercios;
+      setUserId(resultado.user.id);
+      setComercios(resultado.comercios);
+      setComerciosOmitidos(resultado.comerciosOmitidosPorConflicto || 0);
 
-      if (misComercios && misComercios.length > 0) {
-        setComercios(misComercios);
-        setComercioId(misComercios[0].id);
+      if (resultado.comercios.length > 0) {
+        setComercioId(resultado.comercios[0].id);
       } else {
         setCargando(false);
       }
     };
 
     inicializar();
+    return () => {
+      cancelado = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (!comercioId) return;
+    if (!comercioActual || !userId) return;
+
+    let cancelado = false;
 
     const cargarDatosComercio = async () => {
       setCargando(true);
       setErrorMsg("");
       setAcertijoSeleccionadoId("");
+      setResultadoValidacion(null);
+      setMostrarLectorQr(false);
+
       const supabase = getSupabase();
-      if (!supabase) return;
+      if (!supabase) {
+        setCargando(false);
+        return;
+      }
 
-      const [
-        { data: misCupones, error: errCupones },
-        { data: misAcertijos, error: errAcertijos },
-      ] = await Promise.all([
-        supabase
-          .from("cupones")
-          .select("*")
-          .eq("comercio_id", comercioId)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("acertijos")
-          .select("*")
-          .eq("comercio_id", comercioId)
-          .order("created_at", { ascending: false }),
-      ]);
+      const resultado = await cargarDatosCuponesComercio(supabase, {
+        comercio: comercioActual,
+        userId,
+      });
 
-      if (errCupones) setErrorMsg(`Error cargando cupones: ${errCupones.message}`);
-      else setCupones(misCupones || []);
+      if (cancelado) return;
 
-      if (errAcertijos) setErrorMsg(`Error cargando acertijos: ${errAcertijos.message}`);
-      else setAcertijos(misAcertijos || []);
+      setCupones(resultado.cupones || []);
+      setAcertijos(resultado.acertijos || []);
+      setEstadisticas(resultado.estadisticas || {});
 
-      await cargarEstadisticas(comercioId);
+      if (!resultado.ok && resultado.error?.mensaje) {
+        setErrorMsg(resultado.error.mensaje);
+      }
+
       setCargando(false);
     };
 
     cargarDatosComercio();
-  }, [comercioId, cargarEstadisticas]);
+    return () => {
+      cancelado = true;
+    };
+  }, [comercioActual, userId]);
+
+  const manejarCambioComercio = (nuevoComercioId) => {
+    setComercioId(nuevoComercioId);
+    setResultadoValidacion(null);
+    setMostrarLectorQr(false);
+    setErrorMsg("");
+  };
 
   async function crearAcertijo(e) {
     e.preventDefault();
-    if (!preguntaAcertijo.trim() || !respuestaAcertijo.trim() || !comercioId) {
+    if (!comercioActual || !userId || guardandoAcertijo) return;
+
+    if (!preguntaAcertijo.trim() || !respuestaAcertijo.trim()) {
       setErrorMsg("Escribe tanto la pregunta como la respuesta correcta del acertijo.");
       return;
     }
@@ -156,52 +160,51 @@ export default function Cupones() {
     setGuardandoAcertijo(true);
     setErrorMsg("");
     const supabase = getSupabase();
+    const resultado = await crearAcertijoComercio(supabase, {
+      comercio: comercioActual,
+      userId,
+      pregunta: preguntaAcertijo,
+      respuestaCorrecta: respuestaAcertijo,
+    });
 
-    const { data, error } = await supabase
-      .from("acertijos")
-      .insert([
-        {
-          comercio_id: comercioId,
-          pregunta: preguntaAcertijo.trim(),
-          respuesta_correcta: respuestaAcertijo.trim(),
-          activo: true,
-        },
-      ])
-      .select()
-      .single();
-
-    if (error) {
-      setErrorMsg(`Error al crear acertijo: ${error.message}`);
-    } else if (data) {
-      setAcertijos([data, ...acertijos]);
+    if (!resultado.ok) {
+      setErrorMsg(resultado.error.mensaje);
+    } else if (resultado.acertijo) {
+      setAcertijos((prev) => [resultado.acertijo, ...prev]);
       setPreguntaAcertijo("");
       setRespuestaAcertijo("");
-      setAcertijoSeleccionadoId(data.id);
+      setAcertijoSeleccionadoId(resultado.acertijo.id);
     }
     setGuardandoAcertijo(false);
   }
 
   async function alternarAcertijo(id, estadoActual) {
+    if (!comercioActual || !userId) return;
+    setErrorMsg("");
     const supabase = getSupabase();
-    const nuevoEstado = !estadoActual;
-    const { error } = await supabase
-      .from("acertijos")
-      .update({ activo: nuevoEstado })
-      .eq("id", id);
+    const resultado = await alternarEstadoAcertijoComercio(supabase, {
+      comercio: comercioActual,
+      userId,
+      acertijoId: id,
+      estadoActual,
+    });
 
-    if (!error) {
-      setAcertijos(acertijos.map((a) => (a.id === id ? { ...a, activo: nuevoEstado } : a)));
-      if (!nuevoEstado && acertijoSeleccionadoId === id) {
-        setAcertijoSeleccionadoId("");
-      }
-    } else {
-      setErrorMsg(`Error al actualizar acertijo: ${error.message}`);
+    if (!resultado.ok) {
+      setErrorMsg(resultado.error.mensaje);
+      return;
+    }
+
+    const actualizado = resultado.acertijo;
+    setAcertijos((prev) => prev.map((a) => (a.id === id ? actualizado : a)));
+    if (!actualizado.activo && acertijoSeleccionadoId === id) {
+      setAcertijoSeleccionadoId("");
     }
   }
 
   async function crear(e) {
     e.preventDefault();
-    if (!titulo.trim() || !comercioId) {
+    if (guardando) return;
+    if (!titulo.trim() || !comercioActual || !userId) {
       setErrorMsg("Por favor, ingresa el título del cupón y selecciona un comercio.");
       return;
     }
@@ -215,37 +218,21 @@ export default function Cupones() {
     setErrorMsg("");
 
     const supabase = getSupabase();
-    const { data: { session } } = await supabase.auth.getSession();
-    const userIdActual = session?.user?.id;
+    const resultado = await crearCuponComercio(supabase, {
+      comercio: comercioActual,
+      userId,
+      titulo,
+      requiereAcertijo,
+      acertijoId: acertijoSeleccionadoId,
+    });
 
-    if (!userIdActual) {
-      setErrorMsg("Error: No pudimos detectar tu sesión activa.");
-      setGuardando(false);
-      return;
-    }
-
-    const nuevoCupon = {
-      comercio_id: comercioId,
-      usuario_id: userIdActual,
-      titulo: titulo.trim(),
-      codigo_qr: `VIEX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 1000)}`,
-      acertijo_id: requiereAcertijo ? acertijoSeleccionadoId : null,
-      activo: true,
-    };
-
-    const { data, error } = await supabase
-      .from("cupones")
-      .insert([nuevoCupon])
-      .select()
-      .single();
-
-    if (error) {
-      setErrorMsg(`Error de base de datos: ${error.message}`);
-    } else if (data) {
-      setCupones([data, ...cupones]);
+    if (!resultado.ok) {
+      setErrorMsg(resultado.error.mensaje);
+    } else if (resultado.cupon) {
+      setCupones((prev) => [resultado.cupon, ...prev]);
       setEstadisticas((prev) => ({
         ...prev,
-        [data.id]: { obtenidos: 0, canjeados: 0 },
+        [resultado.cupon.id]: { obtenidos: 0, canjeados: 0 },
       }));
       setTitulo("");
       setRequiereAcertijo(false);
@@ -255,68 +242,121 @@ export default function Cupones() {
   }
 
   async function alternar(id, estadoActual) {
+    if (!comercioActual || !userId) return;
+    setErrorMsg("");
     const supabase = getSupabase();
-    const nuevoEstado = !estadoActual;
-    const { error } = await supabase.from("cupones").update({ activo: nuevoEstado }).eq("id", id);
-    if (!error) {
-      setCupones(cupones.map((c) => (c.id === id ? { ...c, activo: nuevoEstado } : c)));
+    const resultado = await alternarEstadoCuponComercio(supabase, {
+      comercio: comercioActual,
+      userId,
+      cuponId: id,
+      estadoActual,
+    });
+
+    if (!resultado.ok) {
+      setErrorMsg(resultado.error.mensaje);
+      return;
     }
+
+    setCupones((prev) => prev.map((c) => (c.id === id ? resultado.cupon : c)));
   }
 
   async function borrar(id) {
+    if (!comercioActual || !userId) return;
     const confirmar = window.confirm(
       "¿Deseas eliminar este cupón? (Si ya fue obtenido por usuarios, te recomendamos desactivarlo en lugar de borrarlo)."
     );
     if (!confirmar) return;
+
+    setErrorMsg("");
     const supabase = getSupabase();
-    const { error } = await supabase.from("cupones").delete().eq("id", id);
-    if (!error) {
-      setCupones(cupones.filter((c) => c.id !== id));
-    } else {
-      setErrorMsg(
-        `No se puede borrar (probablemente ya fue obtenido por usuarios; usa el botón Activo/Inactivo para desactivarlo): ${error.message}`
-      );
-    }
-  }
+    const resultado = await borrarCuponComercio(supabase, {
+      comercio: comercioActual,
+      userId,
+      cuponId: id,
+    });
 
-  async function validarQR(e) {
-    e.preventDefault();
-    const limpio = codigoValidar.trim();
-    if (!limpio || !comercioId) return;
-
-    const esUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(limpio);
-    if (!esUUID) {
-      setResultadoValidacion({
-        valido: false,
-        texto: "Formato inválido. Escanea o pega el token UUID individual del cupón obtenido por el cliente.",
-      });
+    if (!resultado.ok) {
+      setErrorMsg(resultado.error.mensaje);
       return;
     }
 
-    setCanjeando(true);
-    setResultadoValidacion(null);
-    const supabase = getSupabase();
-
-    const { data: canjeId, error } = await supabase.rpc("canjear_cupon", {
-      p_token_canje: limpio,
-      p_comercio_id: comercioId,
-    });
-
-    if (error) {
-      const mensajeLegible =
-        ERRORES_CANJE[error.message] || `No se pudo canjear: ${error.message}`;
-      setResultadoValidacion({ valido: false, texto: mensajeLegible });
-    } else {
-      setResultadoValidacion({
-        valido: true,
-        texto: `Cupón canjeado con éxito (ID de canje: ${canjeId}).`,
-      });
-      setCodigoValidar("");
-      // Refresca el contador de canjes al instante
-      await cargarEstadisticas(comercioId);
-    }
-    setCanjeando(false);
+    setCupones((prev) => prev.filter((c) => c.id !== id));
   }
+
+  const procesarCanje = useCallback(
+    async (tokenEntrada) => {
+      if (!comercioActual || !userId) {
+        setResultadoValidacion({
+          valido: false,
+          texto: "Selecciona un comercio autorizado para realizar el canje.",
+        });
+        return;
+      }
+
+      return coordinadorCanjeRef.current.ejecutar(async () => {
+        const validacion = validarTokenCanje(tokenEntrada);
+        if (!validacion.valido) {
+          setResultadoValidacion({
+            valido: false,
+            texto: validacion.mensaje,
+          });
+          return;
+        }
+
+        setCanjeando(true);
+        setResultadoValidacion(null);
+
+        try {
+          const supabase = getSupabase();
+          const resultado = await canjearCuponIndividual(supabase, {
+            comercio: comercioActual,
+            userId,
+            tokenEntrada: validacion.token,
+            recargarEstadisticas: true,
+          });
+
+          if (!resultado.ok) {
+            setResultadoValidacion({
+              valido: false,
+              texto: resultado.error.mensaje,
+            });
+            return;
+          }
+
+          const avisoEstadisticas = resultado.estadisticasActualizadas
+            ? ""
+            : " (No se pudieron refrescar las estadísticas al instante).";
+
+          setResultadoValidacion({
+            valido: true,
+            texto: `Cupón canjeado con éxito (ID de canje: ${resultado.canjeId}).${avisoEstadisticas}`,
+          });
+          setCodigoValidar("");
+
+          if (resultado.estadisticasActualizadas && resultado.estadisticas) {
+            setEstadisticas(resultado.estadisticas);
+          }
+        } finally {
+          setCanjeando(false);
+        }
+      });
+    },
+    [comercioActual, userId]
+  );
+
+  async function validarQR(e) {
+    e.preventDefault();
+    await procesarCanje(codigoValidar);
+  }
+
+  const manejarQrDetectado = useCallback(
+    async (valorDetectado) => {
+      setCodigoValidar(valorDetectado);
+      setMostrarLectorQr(false);
+      await procesarCanje(valorDetectado);
+    },
+    [procesarCanje]
+  );
 
   const acertijosActivos = acertijos.filter((a) => a.activo);
   const mapaAcertijos = Object.fromEntries(acertijos.map((a) => [a.id, a]));
@@ -328,12 +368,11 @@ export default function Cupones() {
 
         {comercios.length > 0 ? (
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">
-              {esAdmin ? "Administrar comercio:" : "Comercio:"}
-            </span>
+            <span className="text-xs font-medium text-slate-500">Comercio:</span>
             <select
+              aria-label="Seleccionar comercio"
               value={comercioId}
-              onChange={(e) => setComercioId(e.target.value)}
+              onChange={(e) => manejarCambioComercio(e.target.value)}
               className="text-xs text-slate-700 bg-slate-100 px-3 py-1.5 rounded border font-medium"
             >
               {comercios.map((com) => (
@@ -350,28 +389,55 @@ export default function Cupones() {
         )}
       </div>
 
+      {comerciosOmitidos > 0 && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3 mb-6 text-xs">
+          Se omitieron {comerciosOmitidos} comercio(s) con identificadores de propiedad contradictorios.
+        </div>
+      )}
+
       {/* Canje de QR individual del usuario */}
       <div className="bg-slate-50 border rounded-lg p-4 mb-6">
         <h2 className="text-sm font-semibold text-slate-700 mb-2">
           Canjear cupón individual del cliente (Token QR)
         </h2>
-        <form onSubmit={validarQR} className="flex gap-2">
+        <form onSubmit={validarQR} className="flex flex-col sm:flex-row gap-2">
           <input
-            className="border rounded p-2 flex-1 bg-white text-sm font-mono"
+            aria-label="Token UUID individual del cliente"
+            className="border rounded p-2 flex-1 bg-white text-sm font-mono disabled:bg-slate-100"
             placeholder="Escanea o pega el token UUID del cliente..."
             value={codigoValidar}
             onChange={(e) => setCodigoValidar(e.target.value)}
+            disabled={canjeando || !comercioActual}
           />
-          <button
-            type="submit"
-            disabled={canjeando || !comercioId}
-            className="bg-slate-800 text-white text-sm rounded px-4 py-2 hover:bg-slate-700 disabled:bg-gray-400"
-          >
-            {canjeando ? "Canjeando..." : "Confirmar canje"}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setMostrarLectorQr((prev) => !prev)}
+              disabled={canjeando || !comercioActual}
+              className="border border-slate-300 bg-white text-slate-700 text-sm rounded px-3 py-2 hover:bg-slate-100 disabled:bg-slate-100 disabled:text-slate-400"
+            >
+              {mostrarLectorQr ? "Cerrar cámara" : "Escanear QR"}
+            </button>
+            <button
+              type="submit"
+              disabled={canjeando || !comercioActual}
+              className="bg-slate-800 text-white text-sm rounded px-4 py-2 hover:bg-slate-700 disabled:bg-gray-400"
+            >
+              {canjeando ? "Canjeando..." : "Confirmar canje"}
+            </button>
+          </div>
         </form>
+
+        <LectorQrCanje
+          activo={mostrarLectorQr}
+          deshabilitado={canjeando || !comercioActual}
+          onDetectarCodigo={manejarQrDetectado}
+          onCerrar={() => setMostrarLectorQr(false)}
+        />
+
         {resultadoValidacion && (
           <p
+            role={resultadoValidacion.valido ? "status" : "alert"}
             className={`text-sm font-medium mt-2 ${
               resultadoValidacion.valido ? "text-green-600" : "text-red-500"
             }`}
@@ -419,7 +485,7 @@ export default function Cupones() {
                 />
                 <button
                   type="submit"
-                  disabled={guardandoAcertijo || !comercioId}
+                  disabled={guardandoAcertijo || !comercioActual}
                   className="bg-viex-blue text-white rounded px-4 text-sm font-medium disabled:bg-gray-400"
                 >
                   {guardandoAcertijo ? "..." : "Agregar"}
@@ -441,7 +507,10 @@ export default function Cupones() {
                     <div>
                       <p className="font-medium text-slate-800">{a.pregunta}</p>
                       <p className="text-xs text-slate-500">
-                        Respuesta: <span className="font-semibold text-slate-700">{a.respuesta_correcta}</span>
+                        Respuesta:{" "}
+                        <span className="font-semibold text-slate-700">
+                          {a.respuesta_correcta}
+                        </span>
                       </p>
                     </div>
                     <button
@@ -474,7 +543,7 @@ export default function Cupones() {
           />
           <button
             type="submit"
-            disabled={guardando || !comercioId}
+            disabled={guardando || !comercioActual}
             className="bg-viex-blue text-white rounded px-6 py-2 font-medium disabled:bg-gray-400"
           >
             {guardando ? "Creando..." : "Crear cupón"}
@@ -533,7 +602,9 @@ export default function Cupones() {
       {cargando ? (
         <p className="text-slate-500">Cargando cupones...</p>
       ) : cupones.length === 0 ? (
-        <p className="text-slate-500 bg-slate-50 p-4 rounded border">No hay cupones registrados aún.</p>
+        <p className="text-slate-500 bg-slate-50 p-4 rounded border">
+          No hay cupones registrados aún.
+        </p>
       ) : (
         <ul className="space-y-3 mt-4">
           {cupones.map((c) => {
@@ -570,6 +641,9 @@ export default function Cupones() {
                       )}
                       <span className="text-xs bg-blue-50 text-blue-700 border border-blue-200 font-semibold px-2.5 py-1 rounded">
                         Canjeado: {stats.canjeados} {stats.canjeados === 1 ? "vez" : "veces"}
+                      </span>
+                      <span className="text-xs bg-slate-50 text-slate-600 border border-slate-200 font-medium px-2.5 py-1 rounded">
+                        Obtenidos: {stats.obtenidos}
                       </span>
                     </div>
                   </div>
