@@ -360,4 +360,27 @@ void main() {
     await request;
     expect(calls, 0);
   });
+
+  test('gestiona alternativas comerciales y marca warning si el costo ajustado discrepa', () async {
+    final controller = create(
+      handler: (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['permitir_sustituciones'], isTrue);
+        return http.Response(
+          jsonEncode(
+            simulationWithSubstitutionsFixture(budget: 200, suggestedCost: 20)
+              ..['costo_ajustado'] = 150,
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      },
+    );
+    prepare(controller, budget: '200');
+    await controller.requestSimulation();
+    expect(controller.simulationStatus, BudgetSimulationStatus.warning);
+    expect(controller.simulation!.suggestedActivities, hasLength(1));
+    expect(controller.simulation!.hasAdjustedCostDiscrepancy, isTrue);
+    expect(controller.totalEstimatedCents, 5500);
+  });
 }

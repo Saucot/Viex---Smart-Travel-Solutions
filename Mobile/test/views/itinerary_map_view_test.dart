@@ -376,4 +376,107 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'mapa simulado muestra actividad sugerida con sustitución, navega al comercio y soporta texto al 150%',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final r = MapTestRig(
+        json: mapItineraryFixture(count: 2, explicitIds: true),
+        catalogService: FakeCommercialCatalog([c68CommercialPlace()]),
+        experienceService: FakeCommercialExperienceService([
+          c68CommercialExperience(),
+        ]),
+      );
+      r.respond = () async => mapSimulationWithSubstitutions(r.source);
+      addTearDown(r.dispose);
+      await r.prepare();
+      await r.budget.requestSimulation();
+
+      final router = buildViexRouter(
+        budgetController: r.budget,
+        authController: r.auth,
+        itineraryController: r.itineraries,
+        mapController: r.map,
+        catalog: r.catalog,
+        experiences: r.experiences,
+        itineraryMapBuilder: (_, _) => const ColoredBox(
+          color: Colors.blueGrey,
+          child: Text('Mapa simulado'),
+        ),
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp.router(
+          routerConfig: router,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.5)),
+            child: child!,
+          ),
+        ),
+      );
+      router.go('/mapa?viaje=${r.source.id}');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          '2 actividades en simulación (1 conservadas, 1 sugeridas · 1 retiradas) · 1 ubicaciones disponibles',
+        ),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.textContaining('Sustituida por: Galería creativa'),
+        120,
+        scrollable: find.byType(Scrollable),
+      );
+      expect(
+        find.textContaining('Sustituida por: Galería creativa'),
+        findsOneWidget,
+      );
+
+      await tester.scrollUntilVisible(
+        find.text('Galería creativa'),
+        120,
+        scrollable: find.byType(Scrollable),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Sustituye a: Actividad sintética 2'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Galería creativa').first);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('map-open-commercial-$c68CommerceId')),
+        -120,
+        scrollable: find.byType(Scrollable),
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('map-open-commercial-$c68CommerceId')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('map-selected-marker')), findsOneWidget);
+      expect(
+        find.byKey(const Key('map-open-commercial-$c68CommerceId')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const Key('map-open-commercial-$c68CommerceId')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        '/comercio/$c68CommerceId',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

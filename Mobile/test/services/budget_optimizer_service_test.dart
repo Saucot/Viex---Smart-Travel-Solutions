@@ -132,6 +132,7 @@ void main() {
         expect(jsonDecode(request.body), {
           'itinerario_id': testItineraryId,
           'presupuesto_maximo': 100.0,
+          'permitir_sustituciones': true,
         });
         return _jsonResponse(simulationFixture(), 200);
       });
@@ -140,6 +141,27 @@ void main() {
       expect(result.keptActivities.single.protected, isTrue);
       expect(result.removedActivities.single.reason, contains('retirada'));
       expect(result.message, startsWith('Simulación'));
+    },
+  );
+
+  test(
+    'deserializa alternativas comerciales enviando permitir_sustituciones: true',
+    () async {
+      final service = serviceWith((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['permitir_sustituciones'], isTrue);
+        return _jsonResponse(
+          simulationWithSubstitutionsFixture(suggestedCost: 0),
+          200,
+        );
+      });
+      final result = await simulate(service);
+      expect(result.suggestedActivities, hasLength(1));
+      expect(result.suggestedActivities.single.isFree, isTrue);
+      expect(
+        result.suggestedActivities.single.replacesActivityId,
+        'dia-1-actividad-2',
+      );
     },
   );
 

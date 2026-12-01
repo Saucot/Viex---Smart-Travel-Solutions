@@ -16,6 +16,7 @@ import 'package:viex/services/commercial_catalog_service.dart';
 import 'package:viex/services/commercial_experience_service.dart';
 
 import 'auth_fixture.dart';
+import 'budget_simulation_fixture.dart';
 import 'device_location_fixture.dart';
 import 'itinerary_fixture.dart';
 
@@ -203,6 +204,48 @@ Map<String, dynamic> mapSimulation(UserItinerary source) {
     'actividades_sugeridas': <Object?>[],
     'advertencias': <String>[],
     'mensaje': 'Simulación sintética no guardada',
+  };
+}
+
+Map<String, dynamic> mapSimulationWithSubstitutions(
+  UserItinerary source, {
+  num suggestedCost = 0,
+  String commerceId = c68CommerceId,
+  String experienceId = c68ExperienceId,
+  String suggestedName = 'Galería creativa',
+  String? placeName = 'Taller Luz del Desierto',
+  String? address =
+      'Referencia: Boulevard Forjadores, S/N, Brittingham, 35030, Gómez Palacio, Durango, México',
+  String? municipality = 'Gómez Palacio',
+  double? latitude = c68Latitude,
+  double? longitude = c68Longitude,
+}) {
+  final base = mapSimulation(source);
+  final removed = (base['actividades_retiradas'] as List).cast<Map<String, dynamic>>();
+  if (removed.isEmpty) return base;
+  final target = removed.last;
+  final original = (base['costo_original'] as num).toDouble();
+  final adjusted = (base['costo_ajustado'] as num).toDouble() + suggestedCost;
+  return {
+    ...base,
+    'costo_ajustado': adjusted,
+    'ahorro': original - adjusted,
+    'actividades_sugeridas': [
+      suggestedActivityFixture(
+        activityId: 'sugerencia-${target['actividad_id']}',
+        replacesActivityId: target['actividad_id'] as String,
+        experienceId: experienceId,
+        commerceId: commerceId,
+        name: suggestedName,
+        estimatedCost: suggestedCost,
+        day: 1,
+        latitude: latitude,
+        longitude: longitude,
+        municipality: municipality,
+        address: address,
+        placeName: placeName,
+      ),
+    ],
   };
 }
 

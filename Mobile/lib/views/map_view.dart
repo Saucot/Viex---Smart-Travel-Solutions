@@ -193,8 +193,33 @@ class _MapViewState extends State<MapView> {
                       itinerary.name,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    Text(
-                      '${activities.length} actividades originales · ${markers.length} ubicaciones disponibles',
+                    Builder(
+                      builder: (_) {
+                        final suggestedCount = activities
+                            .where(
+                              (item) => item.state == MapActivityState.suggested,
+                            )
+                            .length;
+                        if (widget.originalOnly || suggestedCount == 0) {
+                          return Text(
+                            '${activities.length} actividades originales · ${markers.length} ubicaciones disponibles',
+                          );
+                        }
+                        final keptCount = activities
+                            .where((item) => item.state == MapActivityState.kept)
+                            .length;
+                        final removedCount = activities
+                            .where(
+                              (item) => item.state == MapActivityState.removed,
+                            )
+                            .length;
+                        final activeCount = keptCount + suggestedCount;
+                        return Text(
+                          '$activeCount actividades en simulación ($keptCount conservadas, '
+                          '$suggestedCount sugeridas · $removedCount retiradas) · '
+                          '${markers.length} ubicaciones disponibles',
+                        );
+                      },
                     ),
                     const SizedBox(height: 8),
                     if (!widget.originalOnly && controller!.hasInconsistency)
@@ -206,7 +231,8 @@ class _MapViewState extends State<MapView> {
                     if (activities.any(
                       (item) =>
                           item.state == MapActivityState.kept ||
-                          item.state == MapActivityState.removed,
+                          item.state == MapActivityState.removed ||
+                          item.state == MapActivityState.suggested,
                     ))
                       const Text(
                         'Comparación con la versión consultada. Simulación no guardada; el itinerario original no cambió.',
@@ -323,11 +349,18 @@ class _SelectedMarkerCard extends StatelessWidget {
                   child: Text(
                     originalOnly
                         ? item.activity.name
-                        : '${item.activity.name} (${item.stateLabel})',
+                        : [
+                            '${item.activity.name} (${item.stateLabel})',
+                            if (item.replacesActivityName != null)
+                              'Sustituye a: ${item.replacesActivityName!}',
+                          ].join(' · '),
                   ),
                 )
-            else if (first.activity.name != heading)
-              Text(first.activity.name),
+            else ...[
+              if (first.activity.name != heading) Text(first.activity.name),
+              if (!originalOnly && first.replacesActivityName != null)
+                Text('Sustituye a: ${first.replacesActivityName!}'),
+            ],
             if (address != null) ...[
               const SizedBox(height: 2),
               Text(address, style: Theme.of(context).textTheme.bodySmall),
@@ -398,6 +431,10 @@ class _ActivityMapCard extends StatelessWidget {
                 if (item.activity.placeName != null) item.activity.placeName!,
                 if (item.activity.address != null) item.activity.address!,
                 originalOnly ? 'Actividad original' : item.stateLabel,
+                if (!originalOnly && item.replacesActivityName != null)
+                  'Sustituye a: ${item.replacesActivityName!}',
+                if (!originalOnly && item.replacedByName != null)
+                  'Sustituida por: ${item.replacedByName!}',
                 item.locationLabel,
               ].join('\n'),
             ),
@@ -424,6 +461,7 @@ class _ActivityMapCard extends StatelessWidget {
 Color markerColor(MapActivityState state) => switch (state) {
   MapActivityState.kept => ViexPalette.success,
   MapActivityState.removed => ViexPalette.warning,
+  MapActivityState.suggested => ViexPalette.blueDeep,
   MapActivityState.original => ViexPalette.blue,
   MapActivityState.inconsistent => ViexPalette.muted,
 };
@@ -431,6 +469,7 @@ Color markerColor(MapActivityState state) => switch (state) {
 IconData markerIcon(MapActivityState state) => switch (state) {
   MapActivityState.kept => Icons.check_circle_outline,
   MapActivityState.removed => Icons.remove_circle_outline,
+  MapActivityState.suggested => Icons.swap_horizontal_circle_outlined,
   MapActivityState.original => Icons.place_outlined,
   MapActivityState.inconsistent => Icons.help_outline,
 };

@@ -215,6 +215,7 @@ void main() {
       expect(jsonDecode(request.body), {
         'itinerario_id': ownItineraryId,
         'presupuesto_maximo': 90.25,
+        'permitir_sustituciones': true,
       });
       expect(find.byKey(const Key('simulation-result')), findsOneWidget);
       expect(flow.budget.simulationStatus, BudgetSimulationStatus.success);
@@ -281,6 +282,7 @@ void main() {
       expect(jsonDecode(flow.requests.single.body), {
         'itinerario_id': ownItineraryId,
         'presupuesto_maximo': 100,
+        'permitir_sustituciones': true,
       });
       expect(flow.requests.single.url, BudgetOptimizerService.endpoint);
       final result = flow.budget.simulation!;
@@ -647,6 +649,89 @@ void main() {
       expect(find.text('Demostración local'), findsOneWidget);
       expect(find.textContaining('Cambios guardados'), findsNothing);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'flujo autenticado con alternativas comerciales conserva intacto el itinerario original',
+    (tester) async {
+      final reply = simulationWithSubstitutionsFixture(
+        budget: 100,
+        suggestedCost: 0,
+        itineraryId: ownItineraryId,
+      )
+        ..['costo_original'] = 150
+        ..['costo_ajustado'] = 90
+        ..['ahorro'] = 60;
+      final kept = (reply['actividades_conservadas'] as List).single as Map;
+      final removed = (reply['actividades_retiradas'] as List).single as Map;
+      kept['costo_estimado'] = 90;
+      removed['costo_estimado'] = 60;
+
+      final flow = await mount(
+        tester,
+        itinerary: itineraryFixture()
+          ..['presupuesto'] = 1000
+          ..['itinerario_generado'] = {
+            'costo_total_estimado': 150,
+            'dias': [
+              {
+                'dia': 1,
+                'actividades': [kept, removed],
+              },
+            ],
+          },
+        handler: (_) async => _json(reply),
+      );
+      await prepare(tester, flow, amount: '500');
+      final original = flow.itineraries.selected!;
+      flow.router.go('/presupuesto?viaje=$ownItineraryId');
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), '100');
+      await tester.pumpAndSettle();
+      await submit(tester);
+
+      expect(jsonDecode(flow.requests.single.body), {
+        'itinerario_id': ownItineraryId,
+        'presupuesto_maximo': 100,
+        'permitir_sustituciones': true,
+      });
+      expect(
+        tester.widget<Text>(find.byKey(const Key('simulation-original'))).data,
+        r'$150.00',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('simulation-adjusted'))).data,
+        r'$90.00',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('simulation-savings'))).data,
+        r'$60.00',
+      );
+      expect(find.byKey(const Key('simulation-composition')), findsOneWidget);
+      expect(find.text('Galería creativa'), findsOneWidget);
+      expect(
+        find.byKey(const Key('suggested-replaces-sugerencia-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('removed-replaced-by-dia-1-actividad-2')),
+        findsOneWidget,
+      );
+
+      flow.router.go('/itinerarios');
+      await tester.pumpAndSettle();
+      final selected = flow.itineraries.selected!;
+      expect(selected.id, ownItineraryId);
+      expect(selected.contentRevision, same(original.contentRevision));
+      expect(selected.budget, 1000);
+      expect(selected.estimatedCost, 150);
+      expect(selected.originalActivities, same(original.originalActivities));
+      expect(selected.originalActivities.map((a) => a.name), [
+        'Actividad protegida de ejemplo',
+        'Actividad opcional de ejemplo',
+      ]);
+      expect(selected.originalActivities.map((a) => a.cost), [90, 60]);
     },
   );
 }
