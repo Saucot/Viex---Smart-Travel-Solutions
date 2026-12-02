@@ -33,6 +33,7 @@ class CommercialExperienceController extends ChangeNotifier {
   int _placeVersion = 0;
   int _syncedCatalogRevision = 0;
   bool _awaitingInitialCatalogSync = false;
+  bool _suppressCatalogCascade = false;
   bool _disposed = false;
 
   bool loading = false;
@@ -68,7 +69,7 @@ class CommercialExperienceController extends ChangeNotifier {
     placeLoaded = false;
     placeError = null;
     if (available) {
-      unawaited(refresh());
+      unawaited(_refreshInternal(force: false, allowCatalogRevalidate: false));
     } else {
       notifyListeners();
     }
@@ -107,6 +108,11 @@ class CommercialExperienceController extends ChangeNotifier {
       _awaitingInitialCatalogSync = false;
       _syncedCatalogRevision = catalog.syncRevision;
 
+      if (_suppressCatalogCascade) {
+        if (changed) notifyListeners();
+        return;
+      }
+
       if (catalog.loaded && catalog.places.isEmpty) {
         ++_catalogVersion;
         ++_placeVersion;
@@ -124,7 +130,7 @@ class CommercialExperienceController extends ChangeNotifier {
 
       if (!wasInitialSync) {
         if (changed) notifyListeners();
-        unawaited(refresh(force: true));
+        unawaited(_refreshInternal(force: true, allowCatalogRevalidate: false));
         final currentPlaceId = activeComercioId;
         if (currentPlaceId != null && catalog.find(currentPlaceId) != null) {
           unawaited(loadForPlace(currentPlaceId, force: true));
@@ -134,7 +140,7 @@ class CommercialExperienceController extends ChangeNotifier {
 
       if (!loaded && !loading && error != null) {
         if (changed) notifyListeners();
-        unawaited(refresh(force: true));
+        unawaited(_refreshInternal(force: true, allowCatalogRevalidate: false));
         return;
       }
     }
@@ -180,12 +186,61 @@ class CommercialExperienceController extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh({bool force = false}) async {
+  Future<void> refreshWithCatalog() async {
+    if (_disposed || !available) return;
+    final catalog = this.catalog;
+    if (catalog != null && catalog.available) {
+      final beforeSync = catalog.syncRevision;
+      await catalog.revalidate(force: true);
+      if (_disposed || !available) return;
+      if (catalog.syncRevision == beforeSync) {
+        await _refreshInternal(force: true, allowCatalogRevalidate: false);
+      }
+      return;
+    }
+    await _refreshInternal(force: true, allowCatalogRevalidate: false);
+  }
+
+  Future<void> refresh({bool force = false}) =>
+      _refreshInternal(force: force, allowCatalogRevalidate: true);
+
+  Future<void> _revalidateCatalogSuppressed() async {
+    final catalog = this.catalog;
+    if (_disposed || catalog == null || !catalog.available) return;
+    _suppressCatalogCascade = true;
+    try {
+      await catalog.revalidate(force: true);
+    } finally {
+      _suppressCatalogCascade = false;
+    }
+  }
+
+  Future<void> _refreshInternal({
+    required bool force,
+    required bool allowCatalogRevalidate,
+  }) async {
     if (_disposed || !available) return;
     if (loading && !force) return;
+    final session = _session;
+    final version = ++_catalogVersion;
+    bool current() =>
+        !_disposed && available && _session == session && version == _catalogVersion;
+
     final catalog = this.catalog;
+    if (allowCatalogRevalidate &&
+        force &&
+        catalog != null &&
+        catalog.available &&
+        catalog.loaded &&
+        catalog.places.isEmpty) {
+      loading = true;
+      error = null;
+      notifyListeners();
+      await _revalidateCatalogSuppressed();
+      if (!current()) return;
+    }
+
     if (catalog != null && catalog.loaded && catalog.places.isEmpty) {
-      ++_catalogVersion;
       experiences = const [];
       loading = false;
       loaded = true;
@@ -193,10 +248,6 @@ class CommercialExperienceController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final session = _session;
-    final version = ++_catalogVersion;
-    bool current() =>
-        !_disposed && available && _session == session && version == _catalogVersion;
 
     loading = true;
     error = null;
@@ -207,8 +258,27 @@ class CommercialExperienceController extends ChangeNotifier {
         current,
       );
       if (items == null || !current()) return;
+      if (allowCatalogRevalidate &&
+          catalog != null &&
+          catalog.available &&
+          catalog.loaded) {
+        final knownIds = {for (final place in catalog.places) place.id};
+        final hasUnknownCommerce = items.any(
+          (item) => !knownIds.contains(item.comercioId),
+        );
+        if (hasUnknownCommerce) {
+          await _revalidateCatalogSuppressed();
+          if (!current()) return;
+        }
+      }
       experiences = _filterEligible(items);
       loaded = true;
+      final currentPlaceId = activeComercioId;
+      if (currentPlaceId != null && placeLoaded && !placeLoading) {
+        placeExperiences = List.unmodifiable(
+          experiences.where((item) => item.comercioId == currentPlaceId),
+        );
+      }
     } on PostgrestException catch (exception) {
       if (current()) {
         if (_permissionErrors.contains(exception.code)) {
@@ -294,10 +364,25 @@ class CommercialExperienceController extends ChangeNotifier {
         current,
       );
       if (items == null || !current()) return;
-      placeExperiences = List.unmodifiable(
+      final placeItems = List<CommercialExperience>.unmodifiable(
         items.where((item) => item.comercioId == comercioId),
       );
+      placeExperiences = placeItems;
       placeLoaded = true;
+      if (loaded) {
+        final insertAt = experiences.indexWhere(
+          (item) => item.comercioId == comercioId,
+        );
+        final merged = <CommercialExperience>[
+          for (final item in experiences)
+            if (item.comercioId != comercioId) item,
+        ];
+        final targetIndex = insertAt == -1
+            ? merged.length
+            : insertAt.clamp(0, merged.length);
+        merged.insertAll(targetIndex, placeItems);
+        experiences = _filterEligible(merged);
+      }
     } on PostgrestException catch (exception) {
       if (current()) {
         if (_permissionErrors.contains(exception.code)) {

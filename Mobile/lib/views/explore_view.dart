@@ -69,12 +69,15 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
   Timer? _expiry;
   int _limit = 8;
   int _experienceLimit = 6;
+  bool _catalogRevalidateScheduled = false;
   bool get _live => widget.catalog?.available ?? false;
   late final TextEditingController _search;
   ExploreSearchState get _state => widget.search;
   AuthController get _auth => widget.authController;
   bool get _demo =>
-      _auth.status == AuthStatus.unauthenticated && !_auth.isLoading;
+      _auth.status == AuthStatus.unauthenticated &&
+      !_auth.isLoading &&
+      _auth.user == null;
 
   @override
   void initState() {
@@ -87,6 +90,23 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
       _gps,
       isCurrent: () => _route?.isCurrent ?? true,
     );
+    _scheduleCatalogRevalidate();
+  }
+
+  void _scheduleCatalogRevalidate() {
+    final catalog = widget.catalog;
+    if (_catalogRevalidateScheduled || catalog == null || !catalog.available) {
+      return;
+    }
+    _catalogRevalidateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _catalogRevalidateScheduled = false;
+      if (!mounted || !(_route?.isCurrent ?? true)) return;
+      final currentCatalog = widget.catalog;
+      if (currentCatalog != null && currentCatalog.available) {
+        unawaited(currentCatalog.revalidate());
+      }
+    });
   }
 
   @override
@@ -105,7 +125,10 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
   }
 
   @override
-  void didPopNext() => _gps.activate();
+  void didPopNext() {
+    _gps.activate();
+    _scheduleCatalogRevalidate();
+  }
 
   DateTime _nowUtc() => (widget.now ?? DateTime.now)().toUtc();
 
@@ -555,9 +578,9 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
       title: 'Experiencias',
       action: IconButton(
         tooltip: 'Actualizar experiencias',
-        onPressed: experiences.loading
+        onPressed: (experiences.loading || catalog.loading)
             ? null
-            : () => experiences.refresh(force: true),
+            : () => unawaited(experiences.refreshWithCatalog()),
         icon: const Icon(Icons.refresh),
       ),
       child: Column(
@@ -585,7 +608,9 @@ class _ExploreViewState extends State<ExploreView> with RouteAware {
                           'Se conserva la última consulta disponible.',
                         ),
                       TextButton(
-                        onPressed: () => experiences.refresh(force: true),
+                        onPressed: (experiences.loading || catalog.loading)
+                            ? null
+                            : () => unawaited(experiences.refreshWithCatalog()),
                         child: const Text('Reintentar'),
                       ),
                     ],

@@ -33,17 +33,23 @@ class _ExperienceRig {
     required List<CommercialPlace> places,
     List<CommercialExperience> experiences = const [],
     bool authenticated = true,
+    this.clock,
   }) : catalogBackend = FakeCommercialCatalog(places),
        experienceBackend = FakeCommercialExperienceService(experiences),
        authBackend = FakeAuthService()
          ..user = authenticated ? testAuthUser : null;
 
+  final DateTime Function()? clock;
   final FakeAuthService authBackend;
   final FakeCommercialCatalog catalogBackend;
   final FakeCommercialExperienceService experienceBackend;
 
   late final auth = AuthController(authBackend);
-  late final catalog = CommercialCatalogController(auth, catalogBackend);
+  late final catalog = CommercialCatalogController(
+    auth,
+    catalogBackend,
+    clock: clock,
+  );
   late final experiences = CommercialExperienceController(
     auth,
     experienceBackend,
@@ -468,6 +474,114 @@ void main() {
       );
       expect(find.text('Costo estimado: Gratuito'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'H-02 y H-04: volver a CommercialDetailView recarga precio/título sin cambiar activeComercioId y Explorar incorpora comercio nuevo',
+    (tester) async {
+      var now = DateTime.utc(2026, 12, 1, 12);
+      final place1 = _place(1, 'Café Laguna');
+      final place2New = _place(2, 'Galería Lagunera', category: 'Museo');
+      final expInitial = experienceFixture(
+        1,
+        comercio: 1,
+        title: 'Cata clásica',
+        cost: 150,
+      );
+      final expUpdated = experienceFixture(
+        1,
+        comercio: 1,
+        title: 'Cata reserva especial',
+        cost: 290,
+      );
+      final expPlace2 = experienceFixture(
+        2,
+        comercio: 2,
+        title: 'Noche de museo nuevo',
+        cost: 120,
+      );
+
+      final rig = _ExperienceRig(
+        places: [place1],
+        experiences: [expInitial],
+        clock: () => now,
+      );
+
+      await rig.mount(tester, '/explorar');
+      await tester.scrollUntilVisible(
+        find.text('Cata clásica'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Cata clásica'), findsOneWidget);
+      expect(find.text('Costo estimado: \$150.00 MXN'), findsOneWidget);
+
+      await _scrollAndTap(tester, find.text('Cata clásica'));
+      expect(rig.experiences.activeComercioId, place1.id);
+      expect(find.text('Costo estimado: \$150.00 MXN'), findsOneWidget);
+
+      // Push a una pantalla secundaria y regreso (didPopNext) con el mismo activeComercioId:
+      // B2B actualizó título y costo estimado.
+      rig.experienceBackend.experiences = [expUpdated];
+      rig.router.push('/perfil');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(rig.experiences.activeComercioId, place1.id);
+      await tester.scrollUntilVisible(
+        find.text('Cata reserva especial'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Cata reserva especial'), findsOneWidget);
+      expect(find.text('Costo estimado: \$290.00 MXN'), findsOneWidget);
+
+      // Al volver a Explorar también se refleja el precio actualizado en la lista global.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Cata reserva especial'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Cata reserva especial'), findsOneWidget);
+      expect(find.text('Costo estimado: \$290.00 MXN'), findsOneWidget);
+
+      // B2B incorpora comercio 2 con experiencia nueva; Actualizar experiencias refresca catálogo antes de filtrar.
+      rig.catalogBackend.places = [place1, place2New];
+      rig.experienceBackend.experiences = [expUpdated, expPlace2];
+      await _scrollAndTap(tester, find.byTooltip('Actualizar experiencias'));
+      await tester.scrollUntilVisible(
+        find.text('Noche de museo nuevo'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Noche de museo nuevo'), findsOneWidget);
+
+      // Tras >= 30s, volver a Explorar desde otra pantalla revalida catálogo automáticamente.
+      final place3New = _place(3, 'Bazar Regional', category: 'Artesanías');
+      final expPlace3 = experienceFixture(
+        3,
+        comercio: 3,
+        title: 'Recorrido artesanal nuevo',
+        cost: 0,
+      );
+      rig.catalogBackend.places = [place1, place2New, place3New];
+      rig.experienceBackend.experiences = [expUpdated, expPlace2, expPlace3];
+      rig.router.push('/comercio/${place1.id}');
+      await tester.pumpAndSettle();
+      now = now.add(const Duration(seconds: 35));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Recorrido artesanal nuevo'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Recorrido artesanal nuevo'), findsOneWidget);
     },
   );
 }

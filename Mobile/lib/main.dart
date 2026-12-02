@@ -116,11 +116,13 @@ GoRouter buildViexRouter({
 }) => GoRouter(
   refreshListenable: missionController,
   observers: [
+    homeRouteObserver,
     gpsRouteObserver,
     missionRouteObserver,
     couponQrRouteObserver,
     commercialDetailRouteObserver,
     rewardClaimRouteObserver,
+    myCouponsRouteObserver,
   ],
   initialLocation: '/bienvenida',
   routes: [
@@ -144,6 +146,7 @@ GoRouter buildViexRouter({
         itineraries: itineraryController,
         missions: missionController,
         catalog: catalog,
+        rewards: rewards,
       ),
     ),
     GoRoute(
@@ -169,14 +172,19 @@ GoRouter buildViexRouter({
     GoRoute(
       path: '/misiones',
       redirect: (_, _) => missionController == null ? '/inicio' : null,
-      builder: (_, _) =>
-          MissionListView(controller: missionController!, auth: authController),
+      builder: (_, _) => MissionListView(
+        controller: missionController!,
+        auth: authController,
+        catalog: catalog,
+        rewards: rewards,
+      ),
     ),
     GoRoute(
       path: '/misiones/progreso',
       builder: (_, _) => MissionProgressView(
         controller: missionController,
         auth: authController,
+        rewards: rewards,
       ),
     ),
     GoRoute(
@@ -187,7 +195,8 @@ GoRouter buildViexRouter({
           key: ValueKey((authController.status, authController.user?.id)),
           isDemo:
               authController.status == AuthStatus.unauthenticated &&
-              !authController.isLoading,
+              !authController.isLoading &&
+              authController.user == null,
         ),
       ),
     ),
@@ -305,7 +314,8 @@ GoRouter buildViexRouter({
           controller: itineraryController,
           isDemo:
               authController.status == AuthStatus.unauthenticated &&
-              !authController.isLoading,
+              !authController.isLoading &&
+              authController.user == null,
         ),
       ),
     ),
@@ -564,7 +574,10 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     final catalog = _catalog;
     if (catalog != null) {
-      _catalogLifecycle = CommercialCatalogLifecycleBinding(catalog);
+      _catalogLifecycle = CommercialCatalogLifecycleBinding(
+        catalog,
+        rewards: _rewards,
+      );
     }
   }
 

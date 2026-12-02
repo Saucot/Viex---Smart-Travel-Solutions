@@ -64,6 +64,7 @@ Future<_Flow> _mount(
   WidgetTester tester, {
   bool configured = true,
   bool authenticated = true,
+  List<TouristMission>? catalogOverride,
 }) async {
   tester.view.physicalSize = const Size(430, 932);
   tester.view.devicePixelRatio = 1;
@@ -82,7 +83,9 @@ Future<_Flow> _mount(
       authService: authService,
       missionLocationService: gps,
       // Configuración sintética exclusiva de este ensayo, no de producción.
-      missionCatalog: configured ? [syntheticMission()] : null,
+      missionCatalog:
+          catalogOverride ??
+          (configured ? [syntheticMission(isDemo: false)] : null),
     ),
   );
   final router = GoRouter.of(tester.element(find.byType(WelcomeView)));
@@ -132,9 +135,19 @@ Future<void> _unlock(_Flow flow) async {
 
 void main() {
   testWidgets('M01 regresión: B no hereda la selección de A', (tester) async {
-    final f = await _mount(tester, configured: false);
-    await _openMission(tester, f, 'demo-mission-01');
-    expect(f.missions.selectedMission?.id, 'demo-mission-01');
+    final f = await _mount(
+      tester,
+      configured: false,
+      catalogOverride: [
+        syntheticMission(
+          id: 'session-mission-01',
+          isDemo: false,
+          includeLocation: false,
+        ),
+      ],
+    );
+    await _openMission(tester, f, 'session-mission-01');
+    expect(f.missions.selectedMission?.id, 'session-mission-01');
     final previousTitle = f.missions.selectedMission!.title;
     await f.switchToB();
     await tester.pumpAndSettle();

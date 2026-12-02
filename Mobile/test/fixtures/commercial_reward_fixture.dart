@@ -9,6 +9,9 @@ String couponId(int n) =>
 String tokenId(int n) =>
     '33333333-3333-4333-8333-${n.toString().padLeft(12, '0')}';
 
+String acquisitionId(int n) =>
+    '44444444-4444-4444-8444-${n.toString().padLeft(12, '0')}';
+
 Map<String, Object?> couponRow(
   int n, {
   required int comercio,
@@ -61,6 +64,7 @@ CommercialCoupon couponFixture(
 Map<String, Object?> userCouponRow(
   int n, {
   int? coupon,
+  int? acquisition,
   int? comercio = 1,
   String? comercioName = 'Café Laguna',
   String title = '2x1 en café artesanal',
@@ -75,6 +79,7 @@ Map<String, Object?> userCouponRow(
 }) => {
   'token_canje': tokenId(n),
   if (coupon != null) 'cupon_id': couponId(coupon),
+  if (acquisition != null) 'adquisicion_id': acquisitionId(acquisition),
   if (comercio != null) 'comercio_id': commercialId(comercio),
   'comercio_nombre': ?comercioName,
   'titulo': title,
@@ -94,6 +99,7 @@ Map<String, Object?> userCouponRow(
 UserCoupon userCouponFixture(
   int n, {
   int? coupon,
+  int? acquisition,
   int? comercio = 1,
   String? comercioName = 'Café Laguna',
   String title = '2x1 en café artesanal',
@@ -109,6 +115,7 @@ UserCoupon userCouponFixture(
   userCouponRow(
     n,
     coupon: coupon,
+    acquisition: acquisition,
     comercio: comercio,
     comercioName: comercioName,
     title: title,
