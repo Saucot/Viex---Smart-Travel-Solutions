@@ -4,8 +4,8 @@ import { tokenActual } from "../../../lib/auth-client";
 
 const dinero = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
-// Consulta con el servidor si Stripe registro el pago de una Checkout Session.
-// Nunca marca la afiliacion como acreditada antes de que el webhook la persista en Supabase.
+// Muestra el resultado del pago SOLO despues de confirmarlo con el servidor y Stripe.
+// Que aparezca session_id en la URL no basta para mostrar "pagado".
 export default function EstadoPago({ sessionId, cancelado }) {
   const [estado, setEstado] = useState(sessionId ? "verificando" : null);
   const [monto, setMonto] = useState(null);
@@ -16,17 +16,14 @@ export default function EstadoPago({ sessionId, cancelado }) {
     (async () => {
       try {
         const token = await tokenActual();
-        const res = await fetch(
-          `/api/checkout/verify?session_id=${encodeURIComponent(sessionId)}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          }
-        );
+        const res = await fetch(`/api/checkout/verify?session_id=${encodeURIComponent(sessionId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
         const data = await res.json();
         if (!activo) return;
         if (res.ok && data.pagado) {
           setMonto(data.monto);
-          setEstado("pendiente_acreditacion");
+          setEstado("pagado");
         } else {
           setEstado("no_confirmado");
         }
@@ -34,9 +31,7 @@ export default function EstadoPago({ sessionId, cancelado }) {
         if (activo) setEstado("no_confirmado");
       }
     })();
-    return () => {
-      activo = false;
-    };
+    return () => { activo = false; };
   }, [sessionId]);
 
   if (cancelado) {
@@ -45,10 +40,10 @@ export default function EstadoPago({ sessionId, cancelado }) {
   if (estado === "verificando") {
     return <p className="bg-slate-100 text-slate-600 rounded p-3 mb-4 max-w-lg">Confirmando el pago con Stripe...</p>;
   }
-  if (estado === "pendiente_acreditacion") {
+  if (estado === "pagado") {
     return (
-      <p className="bg-blue-50 text-blue-700 rounded p-3 mb-4 max-w-lg">
-        Pago de prueba recibido por Stripe{monto != null ? `: ${dinero.format(monto / 100)}` : ""}. Confirmación pendiente mientras el servidor acredita la afiliación.
+      <p className="bg-green-50 text-green-700 rounded p-3 mb-4 max-w-lg">
+        Pago de prueba confirmado por Stripe{monto != null ? `: ${dinero.format(monto / 100)}` : ""}.
       </p>
     );
   }

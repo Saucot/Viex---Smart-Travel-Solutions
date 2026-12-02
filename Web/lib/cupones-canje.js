@@ -22,6 +22,14 @@ export const ERRORES_CANJE = Object.freeze({
 });
 
 const CODIGO_PROMOCIONAL_REGEX = /^VIEX-/i;
+const ADMIN_EMAIL = "viexcomercio@gmail.com";
+
+function esCandidatoAdminSesion(user) {
+  if (!user || typeof user !== "object") return false;
+  if (user.app_metadata?.role === "admin") return true;
+  const email = typeof user.email === "string" ? user.email.trim().toLowerCase() : "";
+  return email === ADMIN_EMAIL;
+}
 
 function normalizarTextoError(error) {
   if (!error) return "";
@@ -107,7 +115,7 @@ function errorPropiedadComercio(motivo) {
   };
 }
 
-function verificarAccesoComercio(comercio, userId) {
+function verificarAccesoComercio(comercio, userId, { esAdmin = false } = {}) {
   if (!comercio || !esUuidValido(comercio.id)) {
     return {
       ok: false,
@@ -117,6 +125,14 @@ function verificarAccesoComercio(comercio, userId) {
         mensaje: "Selecciona un comercio válido para continuar.",
       },
     };
+  }
+
+  if (typeof userId !== "string" || !userId.trim()) {
+    return errorPropiedadComercio("sin_usuario");
+  }
+
+  if (esAdmin === true) {
+    return { ok: true };
   }
 
   const propiedad = evaluarPropiedadComercioCupones(comercio, userId);
@@ -428,11 +444,17 @@ export async function cargarComerciosUsuarioCupones(supabase) {
     }
 
     const user = authData.user;
-    const { data, error } = await supabase
+    const candidatoAdmin = esCandidatoAdminSesion(user);
+
+    let query = supabase
       .from("comercios")
-      .select(COMERCIOS_CUPONES_COLUMNAS)
-      .or(`usuario_id.eq.${user.id},auth_id.eq.${user.id}`)
-      .order("nombre", { ascending: true });
+      .select(COMERCIOS_CUPONES_COLUMNAS);
+
+    if (!candidatoAdmin) {
+      query = query.or(`usuario_id.eq.${user.id},auth_id.eq.${user.id}`);
+    }
+
+    const { data, error } = await query.order("nombre", { ascending: true });
 
     if (error) {
       return {
@@ -442,14 +464,24 @@ export async function cargarComerciosUsuarioCupones(supabase) {
     }
 
     const filas = Array.isArray(data) ? data : [];
-    const comercios = filtrarComerciosPropiosCupones(filas, user.id);
-    const comerciosOmitidosPorConflicto = filas.filter(
-      (c) => evaluarPropiedadComercioCupones(c, user.id).motivo === "conflicto_propiedad"
-    ).length;
+    const hayComerciosTerceros =
+      candidatoAdmin &&
+      filas.some(
+        (c) => esUuidValido(c?.id) && !evaluarPropiedadComercioCupones(c, user.id).autorizado
+      );
+    const comercios = hayComerciosTerceros
+      ? filas.filter((c) => esUuidValido(c?.id))
+      : filtrarComerciosPropiosCupones(filas, user.id);
+    const comerciosOmitidosPorConflicto = hayComerciosTerceros
+      ? 0
+      : filas.filter(
+          (c) => evaluarPropiedadComercioCupones(c, user.id).motivo === "conflicto_propiedad"
+        ).length;
 
     return {
       ok: true,
       user,
+      esAdmin: candidatoAdmin,
       comercios,
       comerciosOmitidosPorConflicto,
     };
@@ -461,10 +493,13 @@ export async function cargarComerciosUsuarioCupones(supabase) {
   }
 }
 
-export async function cargarEstadisticasComercio(supabase, { comercio, userId }) {
+export async function cargarEstadisticasComercio(
+  supabase,
+  { comercio, userId, esAdmin = false }
+) {
   if (!supabase) return errorClienteNoDisponible();
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   try {
@@ -491,10 +526,13 @@ export async function cargarEstadisticasComercio(supabase, { comercio, userId })
   }
 }
 
-export async function cargarDatosCuponesComercio(supabase, { comercio, userId }) {
+export async function cargarDatosCuponesComercio(
+  supabase,
+  { comercio, userId, esAdmin = false }
+) {
   if (!supabase) return errorClienteNoDisponible();
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   try {
@@ -509,7 +547,7 @@ export async function cargarDatosCuponesComercio(supabase, { comercio, userId })
         .select(ACERTIJOS_COLUMNAS)
         .eq("comercio_id", comercio.id)
         .order("created_at", { ascending: false }),
-      cargarEstadisticasComercio(supabase, { comercio, userId }),
+      cargarEstadisticasComercio(supabase, { comercio, userId, esAdmin }),
     ]);
 
     const errores = [];
@@ -558,7 +596,7 @@ export async function cargarDatosCuponesComercio(supabase, { comercio, userId })
  */
 export async function canjearCuponIndividual(
   supabase,
-  { comercio, userId, tokenEntrada, recargarEstadisticas = true }
+  { comercio, userId, esAdmin = false, tokenEntrada, recargarEstadisticas = true }
 ) {
   if (!supabase) return errorClienteNoDisponible();
 
@@ -574,7 +612,7 @@ export async function canjearCuponIndividual(
     };
   }
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   let canjeId;
@@ -616,7 +654,7 @@ export async function canjearCuponIndividual(
   let errorEstadisticas = null;
 
   if (recargarEstadisticas) {
-    const resStats = await cargarEstadisticasComercio(supabase, { comercio, userId });
+    const resStats = await cargarEstadisticasComercio(supabase, { comercio, userId, esAdmin });
     if (resStats.ok) {
       estadisticas = resStats.estadisticas;
       estadisticasActualizadas = true;
@@ -636,11 +674,11 @@ export async function canjearCuponIndividual(
 
 export async function crearAcertijoComercio(
   supabase,
-  { comercio, userId, pregunta, respuestaCorrecta }
+  { comercio, userId, esAdmin = false, pregunta, respuestaCorrecta }
 ) {
   if (!supabase) return errorClienteNoDisponible();
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   const preguntaLimpia = typeof pregunta === "string" ? pregunta.trim() : "";
@@ -690,11 +728,11 @@ export async function crearAcertijoComercio(
 
 export async function alternarEstadoAcertijoComercio(
   supabase,
-  { comercio, userId, acertijoId, estadoActual }
+  { comercio, userId, esAdmin = false, acertijoId, estadoActual }
 ) {
   if (!supabase) return errorClienteNoDisponible();
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   if (!esUuidValido(acertijoId) || typeof estadoActual !== "boolean") {
@@ -747,11 +785,11 @@ export async function alternarEstadoAcertijoComercio(
 
 export async function crearCuponComercio(
   supabase,
-  { comercio, userId, titulo, requiereAcertijo = false, acertijoId = null, codigoQr }
+  { comercio, userId, esAdmin = false, titulo, requiereAcertijo = false, acertijoId = null, codigoQr }
 ) {
   if (!supabase) return errorClienteNoDisponible();
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   const tituloLimpio = typeof titulo === "string" ? titulo.trim() : "";
@@ -816,11 +854,11 @@ export async function crearCuponComercio(
 
 export async function alternarEstadoCuponComercio(
   supabase,
-  { comercio, userId, cuponId, estadoActual }
+  { comercio, userId, esAdmin = false, cuponId, estadoActual }
 ) {
   if (!supabase) return errorClienteNoDisponible();
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   if (!esUuidValido(cuponId) || typeof estadoActual !== "boolean") {
@@ -871,10 +909,13 @@ export async function alternarEstadoCuponComercio(
   }
 }
 
-export async function borrarCuponComercio(supabase, { comercio, userId, cuponId }) {
+export async function borrarCuponComercio(
+  supabase,
+  { comercio, userId, esAdmin = false, cuponId }
+) {
   if (!supabase) return errorClienteNoDisponible();
 
-  const acceso = verificarAccesoComercio(comercio, userId);
+  const acceso = verificarAccesoComercio(comercio, userId, { esAdmin });
   if (!acceso.ok) return acceso;
 
   if (!esUuidValido(cuponId)) {
