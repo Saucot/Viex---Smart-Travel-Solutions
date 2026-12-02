@@ -140,6 +140,7 @@ class ItineraryDraft {
     required int budgetCents,
     required Iterable<String> interests,
     int radiusKm = defaultExplorationRadiusKm,
+    DateTime? minStartDate,
   }) {
     final labels = interests.map((value) => value.trim()).toSet();
     final first = DateTime(start.year, start.month, start.day);
@@ -147,9 +148,7 @@ class ItineraryDraft {
     if (!validTitle(name) ||
         destination.trim() != fixedDestination ||
         !validRadiusKm(radiusKm) ||
-        start.year < 1 ||
-        end.year > 9999 ||
-        last.isBefore(first) ||
+        !validDateRange(start, end, minStartDate: minStartDate) ||
         !validBudget(budgetCents) ||
         labels.isEmpty ||
         labels.contains('')) {
@@ -189,6 +188,31 @@ class ItineraryDraft {
 
   num get budget => budgetCents / 100;
   Map<String, Object> get preferences => {'intereses': interests};
+
+  /// Día civil local del dispositivo para validar fechas de nuevos viajes.
+  static DateTime localToday([DateTime? now]) {
+    final local = (now ?? DateTime.now()).toLocal();
+    return DateTime(local.year, local.month, local.day);
+  }
+
+  static bool validDateRange(
+    DateTime start,
+    DateTime end, {
+    DateTime? minStartDate,
+  }) {
+    if (start.year < 1 || end.year > 9999) return false;
+    final first = DateTime(start.year, start.month, start.day);
+    final last = DateTime(end.year, end.month, end.day);
+    if (minStartDate != null) {
+      final minDay = DateTime(
+        minStartDate.year,
+        minStartDate.month,
+        minStartDate.day,
+      );
+      if (first.isBefore(minDay)) return false;
+    }
+    return !last.isBefore(first);
+  }
 
   static bool validTitle(String? value) {
     final title = value?.trim() ?? '';

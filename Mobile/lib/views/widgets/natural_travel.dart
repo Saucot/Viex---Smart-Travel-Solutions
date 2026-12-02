@@ -50,10 +50,12 @@ class TravelPicker extends StatelessWidget {
     super.key,
     required this.controller,
     required this.profileId,
+    this.trailingAction,
   });
 
   final ItineraryController controller;
   final String profileId;
+  final Widget? trailingAction;
 
   @override
   Widget build(BuildContext context) {
@@ -62,84 +64,290 @@ class TravelPicker extends StatelessWidget {
     final preview = rows.length <= 2
         ? rows
         : [controller.selected ?? rows.first];
+    final allTripsButton = TextButton(
+      key: const Key('open-all-trips'),
+      onPressed: () => _showTrips(context),
+      child: Text(
+        'Ver todos los viajes (${rows.length})',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final trip in preview)
-          _row(trip, () => controller.selectItinerary(trip.id)),
-        if (rows.length > 2)
-          TextButton(
-            onPressed: () => _showTrips(context),
-            child: Text('Ver todos los viajes (${rows.length})'),
+          _buildTripCard(
+            trip: trip,
+            active: controller.selected?.id == trip.id,
+            onTap: () => controller.selectItinerary(trip.id),
           ),
+        if (trailingAction != null)
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: allTripsButton,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: trailingAction!,
+                ),
+              ),
+            ],
+          )
+        else
+          allTripsButton,
       ],
     );
   }
 
-  Widget _row(UserItinerary trip, VoidCallback select) {
-    final selected = controller.selected?.id == trip.id;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 6),
-      color: selected ? ViexPalette.sand : Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: selected ? ViexPalette.blue : ViexPalette.lightGrey,
-        ),
-      ),
-      child: ListTile(
-        key: ValueKey('select-itinerary-${trip.id}'),
-        minTileHeight: 52,
-        selected: selected,
-        selectedColor: ViexPalette.blueDeep,
-        onTap: select,
-        title: Text(
-          tripName(trip),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          [
-            if (trip.destination.trim().isNotEmpty) trip.destination.trim(),
-            ?tripDates(trip),
-            tripStatus(trip),
-          ].join(' · '),
-        ),
-        trailing: Icon(
-          selected ? Icons.check_circle_outline : Icons.chevron_right,
-        ),
-      ),
-    );
-  }
-
   void _showTrips(BuildContext context) {
+    controller.clearDeleteError();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetContext) => FractionallySizedBox(
+      builder: (_) => FractionallySizedBox(
         heightFactor: .8,
         child: SafeArea(
           top: false,
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (_, _) {
-              final rows = controller.itineraries;
-              final currentProfile = controller.profileId;
-              if (currentProfile != profileId) {
-                return const Center(child: Text('La sesión cambió.'));
-              }
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-                    child: Row(
+          child: _AllTripsSheet(controller: controller, profileId: profileId),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _buildTripCard({
+  required UserItinerary trip,
+  required bool active,
+  required VoidCallback? onTap,
+  VoidCallback? onLongPress,
+  bool selectionMode = false,
+  bool picked = false,
+}) {
+  final card = Card(
+    margin: const EdgeInsets.only(bottom: 6),
+    color: selectionMode
+        ? (picked ? ViexPalette.sky : Colors.white)
+        : (active ? ViexPalette.sand : Colors.white),
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(
+        color: selectionMode
+            ? (picked ? ViexPalette.blueDeep : ViexPalette.lightGrey)
+            : (active ? ViexPalette.blue : ViexPalette.lightGrey),
+        width: selectionMode && picked ? 2 : 1,
+      ),
+    ),
+    child: ListTile(
+      key: ValueKey('select-itinerary-${trip.id}'),
+      minTileHeight: 52,
+      selected: selectionMode ? picked : active,
+      selectedColor: ViexPalette.blueDeep,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      title: Text(
+        tripName(trip),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        [
+          if (trip.destination.trim().isNotEmpty) trip.destination.trim(),
+          ?tripDates(trip),
+          tripStatus(trip),
+        ].join(' · '),
+      ),
+      trailing: selectionMode
+          ? Icon(
+              picked ? Icons.check_box : Icons.check_box_outline_blank,
+              color: picked ? ViexPalette.blueDeep : ViexPalette.muted,
+            )
+          : Icon(
+              active ? Icons.check_circle_outline : Icons.chevron_right,
+            ),
+    ),
+  );
+  if (!selectionMode) return card;
+  return Semantics(selected: picked, child: card);
+}
+
+class _AllTripsSheet extends StatefulWidget {
+  const _AllTripsSheet({
+    required this.controller,
+    required this.profileId,
+  });
+
+  final ItineraryController controller;
+  final String profileId;
+
+  @override
+  State<_AllTripsSheet> createState() => _AllTripsSheetState();
+}
+
+class _AllTripsSheetState extends State<_AllTripsSheet> {
+  bool _selectionMode = false;
+  final Set<String> _selectedIds = <String>{};
+  bool _confirming = false;
+
+  void _enterSelectionMode(String tripId) {
+    if (widget.controller.isDeleting) return;
+    widget.controller.clearDeleteError();
+    setState(() {
+      _selectionMode = true;
+      _selectedIds
+        ..clear()
+        ..add(tripId);
+    });
+  }
+
+  void _toggleSelection(String tripId) {
+    if (widget.controller.isDeleting) return;
+    widget.controller.clearDeleteError();
+    setState(() {
+      if (!_selectedIds.remove(tripId)) {
+        _selectedIds.add(tripId);
+      }
+    });
+  }
+
+  void _cancelSelection() {
+    if (widget.controller.isDeleting) return;
+    widget.controller.clearDeleteError();
+    setState(() {
+      _selectionMode = false;
+      _selectedIds.clear();
+    });
+  }
+
+  Future<void> _confirmAndDelete(List<String> ids) async {
+    if (ids.isEmpty ||
+        _confirming ||
+        !widget.controller.canDelete ||
+        widget.controller.profileId != widget.profileId) {
+      return;
+    }
+    setState(() => _confirming = true);
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(
+            ids.length == 1
+                ? '¿Eliminar 1 itinerario?'
+                : '¿Eliminar ${ids.length} itinerarios?',
+          ),
+          content: Text(
+            ids.length == 1
+                ? 'Se eliminará este itinerario de tu cuenta en Supabase. '
+                    'Esta acción no se puede deshacer.'
+                : 'Se eliminarán ${ids.length} itinerarios de tu cuenta en '
+                    'Supabase. Esta acción no se puede deshacer.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              key: const Key('confirm-delete-itineraries'),
+              style: FilledButton.styleFrom(
+                backgroundColor: ViexPalette.error,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Eliminar'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _confirming = false);
+      }
+    }
+    if (confirmed != true ||
+        !mounted ||
+        widget.controller.profileId != widget.profileId) {
+      return;
+    }
+    final result = await widget.controller.deleteItineraries(ids);
+    if (!mounted) return;
+    setState(() {
+      if (result.allDeleted) {
+        _selectedIds.clear();
+        _selectionMode = false;
+      } else {
+        _selectedIds.removeAll(result.deletedIds);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (sheetContext, _) {
+        if (widget.controller.profileId != widget.profileId) {
+          return const Center(child: Text('La sesión cambió.'));
+        }
+        final rows = widget.controller.itineraries;
+        final rowIds = rows.map((row) => row.id).toSet();
+        final selectedIds = _selectedIds.intersection(rowIds);
+        final selectedCount = selectedIds.length;
+        final deleting = widget.controller.isDeleting;
+        final deleteError = widget.controller.deleteError;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+              child: _selectionMode
+                  ? Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            'Todos los viajes',
-                            style: Theme.of(sheetContext).textTheme.titleLarge,
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              selectedCount == 1
+                                  ? '1 seleccionado'
+                                  : '$selectedCount seleccionados',
+                              key: const Key('selected-itineraries-count'),
+                              style: theme.titleMedium,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          key: const Key('cancel-itinerary-selection'),
+                          onPressed: deleting ? null : _cancelSelection,
+                          child: const Text('Cancelar'),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Todos los viajes', style: theme.titleLarge),
+                              if (rows.isNotEmpty)
+                                Text(
+                                  '${rows.length == 1 ? '1 viaje' : '${rows.length} viajes'} · Mantén presionado para seleccionar',
+                                  style: theme.bodySmall?.copyWith(
+                                    color: ViexPalette.muted,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                         IconButton(
@@ -149,33 +357,94 @@ class TravelPicker extends StatelessWidget {
                         ),
                       ],
                     ),
+            ),
+            if (deleting)
+              const LinearProgressIndicator(
+                semanticsLabel: 'Eliminando itinerarios',
+              ),
+            if (deleteError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    deleteError,
+                    key: const Key('itinerary-delete-error'),
+                    style: TextStyle(color: ViexPalette.error),
                   ),
-                  if (rows.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('No tienes itinerarios disponibles.'),
-                    )
-                  else
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: rows.length,
-                        itemBuilder: (_, index) {
-                          final trip = rows[index];
-                          return _row(trip, () {
-                            if (controller.selectItinerary(trip.id)) {
-                              Navigator.pop(sheetContext);
-                            }
-                          });
-                        },
-                      ),
+                ),
+              ),
+            if (rows.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No tienes itinerarios disponibles.'),
+              )
+            else
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: rows.length,
+                  itemBuilder: (_, index) {
+                    final trip = rows[index];
+                    final active = widget.controller.selected?.id == trip.id;
+                    if (_selectionMode) {
+                      return _buildTripCard(
+                        trip: trip,
+                        active: active,
+                        selectionMode: true,
+                        picked: selectedIds.contains(trip.id),
+                        onTap: deleting
+                            ? null
+                            : () => _toggleSelection(trip.id),
+                        onLongPress: deleting
+                            ? null
+                            : () => _toggleSelection(trip.id),
+                      );
+                    }
+                    return _buildTripCard(
+                      trip: trip,
+                      active: active,
+                      onTap: deleting
+                          ? null
+                          : () {
+                              if (widget.controller.selectItinerary(trip.id)) {
+                                Navigator.pop(sheetContext);
+                              }
+                            },
+                      onLongPress: deleting
+                          ? null
+                          : () => _enterSelectionMode(trip.id),
+                    );
+                  },
+                ),
+              ),
+            if (_selectionMode && rows.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const Key('delete-selected-itineraries'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ViexPalette.error,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 48),
                     ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+                    onPressed: selectedCount > 0 &&
+                            widget.controller.canDelete &&
+                            !_confirming
+                        ? () => _confirmAndDelete(
+                            selectedIds.toList(growable: false),
+                          )
+                        : null,
+                    icon: const Icon(Icons.delete_outline),
+                    label: Text(deleting ? 'Eliminando…' : 'Eliminar'),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

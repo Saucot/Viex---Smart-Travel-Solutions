@@ -82,38 +82,63 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> with RouteAware
   }
 
   Future<void> _pickDate(bool start, FormFieldState<DateTime> field) async {
-    final now = DateTime.now();
+    final today = widget.controller.localToday;
+    final lastDate = DateTime(today.year + 6, today.month, today.day);
+    final minDate = start
+        ? today
+        : (_start != null && !_start!.isBefore(today) ? _start! : today);
+    final candidate = (start ? _start : _end) ?? minDate;
+    final initialDate = candidate.isBefore(minDate)
+        ? minDate
+        : candidate.isAfter(lastDate)
+        ? lastDate
+        : candidate;
     final result = await showDatePicker(
       context: context,
-      initialDate: (start ? _start : _end) ?? _start ?? now,
-      firstDate: DateTime(now.year - 5),
-      lastDate: DateTime(now.year + 6),
+      currentDate: today,
+      initialDate: initialDate,
+      firstDate: minDate,
+      lastDate: lastDate,
       helpText: start ? 'Fecha de inicio' : 'Fecha de finalización',
       cancelText: 'Cancelar',
       confirmText: 'Aceptar',
     );
     if (!mounted || !field.mounted || result == null) return;
+    final picked = DateTime(result.year, result.month, result.day);
     setState(() {
       if (start) {
-        _start = result;
+        _start = picked;
       } else {
-        _end = result;
+        _end = picked;
       }
-      field.didChange(result);
+      field.didChange(picked);
     });
   }
 
   Widget _dateField(bool start) => FormField<DateTime>(
     initialValue: start ? _start : _end,
-    validator: (_) => start
-        ? _start == null
-              ? 'Elige la fecha de inicio'
-              : null
-        : _end == null
-        ? 'Elige la fecha de finalización'
-        : _start != null && _end!.isBefore(_start!)
-        ? 'La fecha final debe ser igual o posterior al inicio'
-        : null,
+    validator: (_) {
+      final today = widget.controller.localToday;
+      if (start) {
+        if (_start == null) return 'Elige la fecha de inicio';
+        final first = DateTime(_start!.year, _start!.month, _start!.day);
+        if (first.isBefore(today)) {
+          return 'La fecha de inicio debe ser hoy o posterior';
+        }
+        return null;
+      }
+      if (_end == null) return 'Elige la fecha de finalización';
+      final last = DateTime(_end!.year, _end!.month, _end!.day);
+      if (_start != null) {
+        final first = DateTime(_start!.year, _start!.month, _start!.day);
+        if (last.isBefore(first)) {
+          return 'La fecha final debe ser igual o posterior al inicio';
+        }
+      } else if (last.isBefore(today)) {
+        return 'La fecha final debe ser hoy o posterior';
+      }
+      return null;
+    },
     builder: (field) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -157,6 +182,16 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> with RouteAware
   }
 
   void _submit() {
+    final today = widget.controller.localToday;
+    if (_start == null ||
+        _end == null ||
+        !ItineraryDraft.validDateRange(_start!, _end!, minStartDate: today)) {
+      setState(() => _review = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _form.currentState?.validate();
+      });
+      return;
+    }
     final draft = ItineraryDraft(
       name: _name.text,
       start: _start!,
@@ -164,6 +199,7 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> with RouteAware
       budgetCents: BudgetController.parseBudgetCents(_budget.text)!,
       interests: _interests,
       radiusKm: _radiusKm,
+      minStartDate: today,
     );
     _retryRadiusKm = _radiusKm;
     widget.controller.submitDraft(draft);
@@ -173,7 +209,11 @@ class _ItineraryDraftViewState extends State<ItineraryDraftView> with RouteAware
       ItineraryDraft.validTitle(_name.text) &&
       _start != null &&
       _end != null &&
-      !_end!.isBefore(_start!) &&
+      ItineraryDraft.validDateRange(
+        _start!,
+        _end!,
+        minStartDate: widget.controller.localToday,
+      ) &&
       _interests.isNotEmpty &&
       ItineraryDraft.validBudget(
         BudgetController.parseBudgetCents(_budget.text),

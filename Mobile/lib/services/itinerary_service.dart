@@ -16,6 +16,7 @@ enum ItineraryFailure {
   invalidResponse,
   query,
   requestRejected,
+  invalidDates,
   emptyCatalog,
   insufficientBudget,
   forbidden,
@@ -43,6 +44,8 @@ class ItineraryServiceException implements Exception {
       'No se pudieron consultar tus itinerarios. Inténtalo de nuevo.',
     ItineraryFailure.requestRejected =>
       'El servicio rechazó la solicitud. Revisa los datos del viaje.',
+    ItineraryFailure.invalidDates =>
+      'La fecha de inicio debe ser hoy o posterior y la fecha final igual o posterior al inicio.',
     ItineraryFailure.emptyCatalog =>
       'No se encontraron experiencias afiliadas dentro del radio de exploración seleccionado.',
     ItineraryFailure.insufficientBudget =>
@@ -73,6 +76,10 @@ abstract interface class ItineraryService {
     String id, {
     required ItineraryGenerationOrigin origin,
   });
+  Future<List<String>> deleteOwnItineraries(
+    UserProfile profile,
+    Iterable<String> ids,
+  );
 }
 
 class UnavailableItineraryService implements ItineraryService {
@@ -101,6 +108,13 @@ class UnavailableItineraryService implements ItineraryService {
       throw const ItineraryServiceException(ItineraryFailure.unavailable);
 
   @override
+  Future<List<String>> deleteOwnItineraries(
+    UserProfile profile,
+    Iterable<String> ids,
+  ) async =>
+      throw const ItineraryServiceException(ItineraryFailure.unavailable);
+
+  @override
   Future<List<UserItinerary>> listOwnItineraries() async {
     throw const ItineraryServiceException(ItineraryFailure.unavailable);
   }
@@ -113,19 +127,26 @@ class SupabaseItineraryService implements ItineraryService {
     required AuthService authService,
     this.dataTimeout = const Duration(seconds: 20),
     this.generationTimeout = const Duration(seconds: 120),
+    DateTime Function()? clock,
   }) : _client = supabaseClient,
-       _auth = authService;
+       _auth = authService,
+       _clock = clock ?? DateTime.now;
 
   final SupabaseClient _client;
   final AuthService _auth;
   final Duration dataTimeout;
   final Duration generationTimeout;
+  final DateTime Function() _clock;
 
   @override
   bool get supportsGeneration => true;
 
   static final _uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+  static final _anyUuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
     caseSensitive: false,
   );
 
@@ -153,6 +174,14 @@ class SupabaseItineraryService implements ItineraryService {
 
   @override
   Future<String> createDraft(UserProfile profile, ItineraryDraft draft) async {
+    _checkAccount(profile.authId);
+    if (!ItineraryDraft.validDateRange(
+      draft.start,
+      draft.end,
+      minStartDate: ItineraryDraft.localToday(_clock()),
+    )) {
+      throw const ItineraryServiceException(ItineraryFailure.invalidDates);
+    }
     final token = await _accountToken(profile.authId).timeout(dataTimeout);
     try {
       final row = await _client
@@ -414,6 +443,75 @@ class SupabaseItineraryService implements ItineraryService {
       return List.unmodifiable(result);
     } catch (error) {
       throw safeItineraryException(error);
+    }
+  }
+
+  @override
+  Future<List<String>> deleteOwnItineraries(
+    UserProfile profile,
+    Iterable<String> ids,
+  ) async {
+    _checkAccount(profile.authId);
+    final normalizedIds = ids
+        .map((id) => id.trim())
+        .toSet()
+        .toList(growable: false);
+    if (normalizedIds.isEmpty ||
+        normalizedIds.any((id) => !_anyUuid.hasMatch(id))) {
+      throw const ItineraryServiceException(ItineraryFailure.requestRejected);
+    }
+    final expectedIds = normalizedIds.toSet();
+    final token = await _accountToken(profile.authId).timeout(dataTimeout);
+    try {
+      final rows = await _client
+          .from('itinerarios')
+          .delete()
+          .eq('usuario_id', profile.id)
+          .inFilter('id', normalizedIds)
+          .select('id')
+          .setHeader('Authorization', 'Bearer $token')
+          .retry(enabled: false, requestTimeout: dataTimeout)
+          .timeout(dataTimeout);
+      _checkAccount(profile.authId);
+      final deletedIds = <String>{};
+      for (final row in rows) {
+        final id = row['id'];
+        if (id is! String ||
+            !expectedIds.contains(id) ||
+            !deletedIds.add(id)) {
+          throw const ItineraryServiceException(
+            ItineraryFailure.invalidResponse,
+          );
+        }
+      }
+      if (deletedIds.isEmpty) {
+        throw const ItineraryServiceException(ItineraryFailure.notFound);
+      }
+      return List.unmodifiable(deletedIds);
+    } on ItineraryServiceException {
+      rethrow;
+    } on PostgrestException catch (error) {
+      final code = error.code ?? '';
+      if (code == '42501') {
+        throw const ItineraryServiceException(ItineraryFailure.forbidden);
+      }
+      if (code == 'PGRST301' || code == 'PGRST303') {
+        throw const ItineraryServiceException(ItineraryFailure.session);
+      }
+      if (code.startsWith('22') || code.startsWith('23')) {
+        throw const ItineraryServiceException(ItineraryFailure.requestRejected);
+      }
+      throw const ItineraryServiceException(ItineraryFailure.query);
+    } on TimeoutException {
+      throw const ItineraryServiceException(ItineraryFailure.network);
+    } on http.ClientException {
+      throw const ItineraryServiceException(ItineraryFailure.network);
+    } on FormatException {
+      throw const ItineraryServiceException(ItineraryFailure.invalidResponse);
+    } on TypeError {
+      throw const ItineraryServiceException(ItineraryFailure.invalidResponse);
+    } catch (_) {
+      throw const ItineraryServiceException(ItineraryFailure.query);
     }
   }
 }

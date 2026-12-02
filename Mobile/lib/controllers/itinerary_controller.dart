@@ -36,6 +36,32 @@ enum ItineraryCreationStatus {
   sessionInvalid,
 }
 
+class ItineraryDeletionResult {
+  const ItineraryDeletionResult({
+    required this.deletedIds,
+    required this.requestedCount,
+    this.errorMessage,
+    this.blocked = false,
+  });
+
+  const ItineraryDeletionResult.blocked()
+    : deletedIds = const [],
+      requestedCount = 0,
+      errorMessage = null,
+      blocked = true;
+
+  final List<String> deletedIds;
+  final int requestedCount;
+  final String? errorMessage;
+  final bool blocked;
+
+  bool get allDeleted =>
+      !blocked &&
+      errorMessage == null &&
+      requestedCount > 0 &&
+      deletedIds.length == requestedCount;
+}
+
 /// Comparte los itinerarios propios entre creación, agenda, presupuesto y mapa.
 class ItineraryController extends ChangeNotifier {
   ItineraryController({
@@ -69,6 +95,9 @@ class ItineraryController extends ChangeNotifier {
   int _locationVersion = 0;
   int _selectionVersion = 0;
   int _creationSelectionVersion = 0;
+  int _deleteVersion = 0;
+  bool _isDeleting = false;
+  String? _deleteError;
   bool _disposed = false;
   ItineraryStatus _status = ItineraryStatus.signedOut;
   List<UserItinerary> _itineraries = const [];
@@ -124,8 +153,19 @@ class ItineraryController extends ChangeNotifier {
   };
   bool get hasFlow => _creation != ItineraryCreationStatus.initial;
   bool get requiresCreationRecovery => flowBusy || _unconfirmedDraft != null;
+  DateTime get localToday => ItineraryDraft.localToday(_clock());
+  bool get isDeleting => _isDeleting;
+  String? get deleteError => _deleteError;
+  bool get canDelete =>
+      !_disposed &&
+      _auth.confirmedProfile != null &&
+      _profileId != null &&
+      _auth.confirmedProfile!.id == _profileId &&
+      !_isDeleting &&
+      _status != ItineraryStatus.loading &&
+      !flowBusy;
   bool get canSubmit =>
-      canCreate && !hasFlow && _status != ItineraryStatus.loading;
+      canCreate && !hasFlow && _status != ItineraryStatus.loading && !_isDeleting;
   bool get canConsult =>
       canCreate && !flowBusy && (_draftId != null || _unconfirmedDraft != null);
   bool get canStartAnother =>
@@ -138,6 +178,7 @@ class ItineraryController extends ChangeNotifier {
       canCreate &&
       !flowBusy &&
       _status != ItineraryStatus.loading &&
+      !_isDeleting &&
       _unconfirmedDraft == null &&
       itinerary.ownerProfileId == _profileId &&
       (itinerary.state == 'planeado' || itinerary.state == 'generando');
@@ -161,7 +202,14 @@ class ItineraryController extends ChangeNotifier {
       _authUserId != null &&
       _profileId != null &&
       _status != ItineraryStatus.loading &&
+      !_isDeleting &&
       !flowBusy;
+
+  void clearDeleteError() {
+    if (_disposed || _deleteError == null) return;
+    _deleteError = null;
+    notifyListeners();
+  }
 
   void _clearSelection() {
     _selected = null;
@@ -182,6 +230,9 @@ class ItineraryController extends ChangeNotifier {
     if (ready && _authUserId == nextUser && _profileId == nextProfile) return;
     ++_version;
     ++_locationVersion;
+    ++_deleteVersion;
+    _isDeleting = false;
+    _deleteError = null;
     _gps?.cancelReading();
     _authUserId = nextUser;
     _profileId = nextProfile;
@@ -368,6 +419,17 @@ class ItineraryController extends ChangeNotifier {
     if (!canSubmit) return;
     final profile = _auth.confirmedProfile!;
     final revision = _auth.sessionRevision;
+    if (!ItineraryDraft.validDateRange(
+      draft.start,
+      draft.end,
+      minStartDate: localToday,
+    )) {
+      _stage(
+        ItineraryCreationStatus.failed,
+        const ItineraryServiceException(ItineraryFailure.invalidDates).message,
+      );
+      return;
+    }
     _creationSelectionVersion = _selectionVersion;
     _knownIds = _itineraries.map((row) => row.id).toSet();
     _explorationRadiusKm = draft.radiusKm;
@@ -738,6 +800,121 @@ class ItineraryController extends ChangeNotifier {
     return true;
   }
 
+  Future<ItineraryDeletionResult> deleteItineraries(
+    Iterable<String> ids,
+  ) async {
+    if (_disposed || !canDelete) {
+      return const ItineraryDeletionResult.blocked();
+    }
+    final profile = _auth.confirmedProfile!;
+    final revision = _auth.sessionRevision;
+    final targetIds = ids
+        .map((id) => id.trim())
+        .toSet()
+        .toList(growable: false);
+    final ownedIds = {
+      for (final row in _itineraries)
+        if (row.ownerProfileId == profile.id) row.id,
+    };
+    if (targetIds.isEmpty || targetIds.any((id) => !ownedIds.contains(id))) {
+      return const ItineraryDeletionResult.blocked();
+    }
+    final targetSet = targetIds.toSet();
+    final deleteVersion = ++_deleteVersion;
+    _isDeleting = true;
+    _deleteError = null;
+    notifyListeners();
+    try {
+      if (await _auth.validAccessToken() == null) {
+        throw const ItineraryServiceException(ItineraryFailure.session);
+      }
+      if (!_isActiveSession(revision) || deleteVersion != _deleteVersion) {
+        return const ItineraryDeletionResult.blocked();
+      }
+      final confirmedList = await _service.deleteOwnItineraries(
+        profile,
+        targetIds,
+      );
+      if (!_isActiveSession(revision) || deleteVersion != _deleteVersion) {
+        return const ItineraryDeletionResult.blocked();
+      }
+      final confirmed = confirmedList.where(targetSet.contains).toSet();
+      if (confirmed.isEmpty) {
+        throw const ItineraryServiceException(ItineraryFailure.notFound);
+      }
+      ++_version;
+      final remaining = _itineraries
+          .where((row) => !confirmed.contains(row.id))
+          .toList(growable: false);
+      for (final id in confirmed) {
+        _unsettled.remove(id);
+      }
+      if (_candidates != null) {
+        _candidates = List.unmodifiable(
+          _candidates!.where((row) => !confirmed.contains(row.id)),
+        );
+      }
+      if (_draftId != null && confirmed.contains(_draftId)) {
+        _clearCreation();
+      } else if (_generated != null && confirmed.contains(_generated!.id)) {
+        if (_creation == ItineraryCreationStatus.ready) {
+          _clearCreation();
+        } else {
+          _generated = null;
+        }
+      }
+      final previousSelectedId = _selected?.id;
+      final selectedDeleted =
+          previousSelectedId != null && confirmed.contains(previousSelectedId);
+      final nextSelectionId = selectedDeleted
+          ? (remaining.isEmpty ? null : remaining.first.id)
+          : previousSelectedId;
+      if (selectedDeleted) {
+        ++_selectionVersion;
+      }
+      _replaceList(remaining, nextSelectionId);
+      if (confirmed.length < targetSet.length) {
+        _deleteError =
+            'Solo se eliminaron ${confirmed.length} de ${targetSet.length} itinerarios. Actualiza tus viajes e inténtalo de nuevo.';
+      }
+      _isDeleting = false;
+      notifyListeners();
+      return ItineraryDeletionResult(
+        deletedIds: List.unmodifiable(confirmed),
+        requestedCount: targetSet.length,
+        errorMessage: _deleteError,
+      );
+    } catch (error) {
+      if (!_isActiveSession(revision) || deleteVersion != _deleteVersion) {
+        return const ItineraryDeletionResult.blocked();
+      }
+      final failure = safeItineraryException(error);
+      _isDeleting = false;
+      _deleteError = _deleteErrorMessage(failure.kind);
+      notifyListeners();
+      return ItineraryDeletionResult(
+        deletedIds: const [],
+        requestedCount: targetSet.length,
+        errorMessage: _deleteError,
+      );
+    }
+  }
+
+  static String _deleteErrorMessage(ItineraryFailure kind) => switch (kind) {
+    ItineraryFailure.forbidden =>
+      'Tu sesión no tiene autorización para eliminar itinerarios.',
+    ItineraryFailure.session =>
+      'Tu sesión expiró o cambió. Inicia sesión de nuevo para eliminar itinerarios.',
+    ItineraryFailure.network =>
+      'No se pudieron eliminar los itinerarios por un error de conexión. Inténtalo de nuevo.',
+    ItineraryFailure.notFound =>
+      'No se encontraron los itinerarios seleccionados para esta cuenta.',
+    ItineraryFailure.unavailable =>
+      'La eliminación de itinerarios no está disponible en este momento.',
+    _ =>
+      'No se pudieron eliminar los itinerarios seleccionados. Inténtalo de nuevo.',
+  };
+
   bool _isCurrent(int version) => !_disposed && version == _version;
 
   @override
@@ -745,6 +922,9 @@ class ItineraryController extends ChangeNotifier {
     _disposed = true;
     ++_version;
     ++_locationVersion;
+    ++_deleteVersion;
+    _isDeleting = false;
+    _deleteError = null;
     _auth.removeListener(_onAuthChanged);
     if (_ownsGps) {
       _gps?.dispose();

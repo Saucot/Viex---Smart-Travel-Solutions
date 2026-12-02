@@ -325,25 +325,32 @@ void main() {
         );
         await _tap(tester, find.text('Cultura'));
         await tester.enterText(find.byType(TextFormField).at(1), '350,50');
-        final today = DateTime.now();
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
         final tomorrow = DateTime(today.year, today.month, today.day + 1);
-        Future<void> pick(String label, DateTime date) async {
+        Future<void> pick(
+          String label,
+          DateTime date, {
+          required DateTime expectedFirstDate,
+        }) async {
           await _tap(tester, find.textContaining(label).first);
-          tester
-              .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
-              .onDateChanged(date);
+          final picker = tester.widget<CalendarDatePicker>(
+            find.byType(CalendarDatePicker),
+          );
+          expect(picker.firstDate, expectedFirstDate);
+          picker.onDateChanged(date);
           await tester.pumpAndSettle();
           await _tap(tester, find.text('Aceptar'));
         }
 
-        await pick('Inicio', tomorrow);
-        await pick('Finalización', today);
+        await pick('Finalización', today, expectedFirstDate: today);
+        await pick('Inicio', tomorrow, expectedFirstDate: today);
         await _tap(tester, find.text('Revisar preferencias'));
         expect(
           find.textContaining('La fecha final debe ser igual'),
           findsOneWidget,
         );
-        await pick('Finalización', tomorrow);
+        await pick('Finalización', tomorrow, expectedFirstDate: tomorrow);
         await _tap(tester, find.text('Revisar preferencias'));
         expect(find.text('Salida cultural'), findsOneWidget);
         expect(find.text('Comarca Lagunera'), findsOneWidget);

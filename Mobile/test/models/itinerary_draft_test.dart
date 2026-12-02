@@ -74,6 +74,63 @@ void main() {
     expect(() => build(end: DateTime(10000)), throwsFormatException);
   });
 
+  test('localToday usa la fecha civil local y validDateRange exige inicio >= hoy local', () {
+    // 2026-12-01 23:30 en un huso local puede equivaler a 2026-12-02 en UTC,
+    // pero localToday(local) debe conservar el día civil local.
+    final localNight = DateTime(2026, 12, 1, 23, 30);
+    final today = ItineraryDraft.localToday(localNight);
+    expect(today, DateTime(2026, 12, 1));
+    expect(today.isUtc, isFalse);
+
+    // Si llega un DateTime UTC, toLocal() lo convierte a la zona del dispositivo.
+    final fromUtc = ItineraryDraft.localToday(localNight.toUtc());
+    expect(fromUtc, DateTime(localNight.year, localNight.month, localNight.day));
+
+    expect(
+      ItineraryDraft.validDateRange(
+        DateTime(2026, 11, 30),
+        DateTime(2026, 12, 2),
+        minStartDate: today,
+      ),
+      isFalse,
+    );
+    expect(
+      ItineraryDraft.validDateRange(
+        DateTime(2026, 12, 1),
+        DateTime(2026, 12, 1),
+        minStartDate: today,
+      ),
+      isTrue,
+    );
+    expect(
+      ItineraryDraft.validDateRange(
+        DateTime(2026, 12, 2),
+        DateTime(2026, 12, 1),
+        minStartDate: today,
+      ),
+      isFalse,
+    );
+    expect(
+      ItineraryDraft.validDateRange(
+        DateTime(2026, 12, 1),
+        DateTime(2026, 12, 4),
+        minStartDate: today,
+      ),
+      isTrue,
+    );
+    expect(
+      () => ItineraryDraft(
+        name: 'Viaje pasado',
+        start: DateTime(2026, 11, 30),
+        end: DateTime(2026, 12, 1),
+        budgetCents: 1000,
+        interests: const ['Cultura'],
+        minStartDate: today,
+      ),
+      throwsFormatException,
+    );
+  });
+
   test('valida presupuesto decimal y respeta el tamaño de numeric(10,2)', () {
     expect(
       BudgetController.parseBudgetCents(
