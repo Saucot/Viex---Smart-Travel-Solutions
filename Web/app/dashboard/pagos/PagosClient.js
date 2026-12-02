@@ -134,7 +134,8 @@ function FormularioTarjetaEmbebido({ miComercio, montoVisual, onPagoExitoso }) {
 
 export default function PagosClient({ searchParams }) {
   const [comercios, setComercios] = useState([]);
-  const [miComercio, setMiComercio] = useState(null);
+  const [misComercios, setMisComercios] = useState([]);
+  const [comercioId, setComercioId] = useState("");
   const [historial, setHistorial] = useState([]);
   const [esAdmin, setEsAdmin] = useState(false);
   const [cargando, setCargando] = useState(true);
@@ -183,18 +184,19 @@ export default function PagosClient({ searchParams }) {
       } else {
         const { data, error } = await supabase
           .from("comercios")
-          .select("id, nombre, estado_pago, monto_adeudo, ultimo_pago")
-          .eq("usuario_id", user.id)
-          .limit(1)
-          .single();
+          .select("id, nombre, activo, estado_pago, monto_adeudo, ultimo_pago")
+          .or(`usuario_id.eq.${user.id},auth_id.eq.${user.id}`)
+          .order("nombre", { ascending: true });
 
-        if (!error && data) {
-          setMiComercio(data);
+        if (!error && data && data.length > 0) {
+          setMisComercios(data);
+          setComercioId(String(data[0].id));
 
+          const idsComercios = data.map((c) => c.id);
           const { data: histData } = await supabase
             .from("historial_pagos")
-            .select("id, monto, estado, fecha")
-            .eq("comercio_id", data.id)
+            .select("id, comercio_id, monto, estado, fecha")
+            .in("comercio_id", idsComercios)
             .order("fecha", { ascending: false });
 
           if (histData) setHistorial(histData);
@@ -466,11 +468,42 @@ export default function PagosClient({ searchParams }) {
   // ==========================================
   // VISTA 2: NEGOCIOS REGISTRADOS (TARJETA EMBEBIDA)
   // ==========================================
+  const miComercio =
+    misComercios.find((c) => String(c.id) === String(comercioId)) ||
+    misComercios[0] ||
+    null;
+
+  const historialDelNegocio = miComercio
+    ? historial.filter((h) => String(h.comercio_id) === String(miComercio.id))
+    : [];
+
   const montoVisual = Number(miComercio?.monto_adeudo) >= 10 ? Number(miComercio.monto_adeudo) : 499;
 
   return (
     <div className="max-w-xl">
-      <h1 className="text-2xl font-bold mb-6 text-slate-800">Mi Suscripción y Pagos</h1>
+      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-6">
+        <h1 className="text-2xl font-bold text-slate-800">Mi Suscripción y Pagos</h1>
+
+        {misComercios.length > 1 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-slate-500">Comercio:</span>
+            <select
+              value={comercioId}
+              onChange={(e) => {
+                setComercioId(e.target.value);
+                setPagoCompletadoMsg("");
+              }}
+              className="text-xs text-slate-700 bg-slate-100 px-3 py-1.5 rounded border font-medium"
+            >
+              {misComercios.map((com) => (
+                <option key={com.id} value={com.id}>
+                  {com.nombre} {!com.activo ? "(Inactivo)" : ""} — {com.estado_pago || "Pendiente"}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
 
       {!miComercio ? (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl text-sm">
@@ -519,15 +552,31 @@ export default function PagosClient({ searchParams }) {
             )}
 
             {stripePromise ? (
-              <Elements stripe={stripePromise}>
+              <Elements stripe={stripePromise} key={miComercio.id}>
                 <FormularioTarjetaEmbebido
                   miComercio={miComercio}
                   montoVisual={montoVisual}
                   onPagoExitoso={(montoPagado) => {
                     const hoy = new Date().toISOString().split("T")[0];
-                    setMiComercio({ ...miComercio, estado_pago: "Pagado", monto_adeudo: 0, ultimo_pago: hoy });
-                    setHistorial([{ id: Date.now(), monto: montoPagado, fecha: new Date().toISOString() }, ...historial]);
-                    setPagoCompletadoMsg("¡Pago aprobado! Puedes ingresar otra tarjeta si deseas realizar un nuevo pago.");
+                    setMisComercios((prev) =>
+                      prev.map((c) =>
+                        c.id === miComercio.id
+                          ? { ...c, estado_pago: "Pagado", monto_adeudo: 0, ultimo_pago: hoy }
+                          : c
+                      )
+                    );
+                    setHistorial([
+                      {
+                        id: Date.now(),
+                        comercio_id: miComercio.id,
+                        monto: montoPagado,
+                        fecha: new Date().toISOString(),
+                      },
+                      ...historial,
+                    ]);
+                    setPagoCompletadoMsg(
+                      `¡Pago aprobado para ${miComercio.nombre}! Puedes seleccionar otro negocio arriba o ingresar otra tarjeta.`
+                    );
                   }}
                 />
               </Elements>
@@ -542,11 +591,13 @@ export default function PagosClient({ searchParams }) {
             </p>
           </div>
 
-          {historial.length > 0 && (
+          {historialDelNegocio.length > 0 && (
             <div className="bg-white rounded-xl shadow p-6">
-              <h3 className="text-lg font-bold text-slate-800 mb-3">Mis pagos realizados</h3>
+              <h3 className="text-lg font-bold text-slate-800 mb-3">
+                Mis pagos realizados ({miComercio.nombre})
+              </h3>
               <div className="divide-y text-sm">
-                {historial.map((h) => (
+                {historialDelNegocio.map((h) => (
                   <div key={h.id} className="py-2.5 flex justify-between items-center">
                     <span className="text-slate-600">
                       {new Date(h.fecha).toLocaleDateString("es-MX")}
