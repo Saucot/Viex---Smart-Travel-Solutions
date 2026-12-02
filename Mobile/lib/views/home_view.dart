@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
 import '../controllers/commercial_catalog_controller.dart';
+import '../controllers/commercial_rewards_controller.dart';
 import '../controllers/itinerary_controller.dart';
 import '../controllers/mission_controller.dart';
 import '../models/commercial_place.dart';
@@ -17,6 +18,8 @@ import 'widgets/natural_experiences.dart';
 import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
 
+final homeRouteObserver = RouteObserver<ModalRoute<dynamic>>();
+
 class HomeView extends StatefulWidget {
   const HomeView({
     super.key,
@@ -24,24 +27,44 @@ class HomeView extends StatefulWidget {
     this.itineraries,
     this.missions,
     this.catalog,
+    this.rewards,
   });
   final AuthController authController;
   final ItineraryController? itineraries;
   final MissionController? missions;
   final CommercialCatalogController? catalog;
+  final CommercialRewardsController? rewards;
 
   @override
   State<HomeView> createState() => _HomeViewState();
 }
 
-class _HomeViewState extends State<HomeView> {
+class _HomeViewState extends State<HomeView> with RouteAware {
   bool _loadScheduled = false;
+  bool _catalogRevalidateScheduled = false;
+  ModalRoute<dynamic>? _route;
 
   @override
   void initState() {
     super.initState();
     widget.itineraries?.addListener(_scheduleItineraryLoad);
     _scheduleItineraryLoad();
+    _scheduleCatalogRevalidate();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route == _route) return;
+    homeRouteObserver.unsubscribe(this);
+    _route = route;
+    if (route != null) homeRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPopNext() {
+    _scheduleCatalogRevalidate();
   }
 
   @override
@@ -52,6 +75,25 @@ class _HomeViewState extends State<HomeView> {
       widget.itineraries?.addListener(_scheduleItineraryLoad);
       _scheduleItineraryLoad();
     }
+    if (oldWidget.catalog != widget.catalog) {
+      _scheduleCatalogRevalidate();
+    }
+  }
+
+  void _scheduleCatalogRevalidate() {
+    final catalog = widget.catalog;
+    if (_catalogRevalidateScheduled || catalog == null || !catalog.available) {
+      return;
+    }
+    _catalogRevalidateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _catalogRevalidateScheduled = false;
+      if (!mounted || !(_route?.isCurrent ?? true)) return;
+      final currentCatalog = widget.catalog;
+      if (currentCatalog != null && currentCatalog.available) {
+        unawaited(currentCatalog.revalidate());
+      }
+    });
   }
 
   bool get _canAutoLoadItineraries {
@@ -77,6 +119,7 @@ class _HomeViewState extends State<HomeView> {
 
   @override
   void dispose() {
+    homeRouteObserver.unsubscribe(this);
     widget.itineraries?.removeListener(_scheduleItineraryLoad);
     super.dispose();
   }
@@ -111,7 +154,9 @@ class _HomeViewState extends State<HomeView> {
         final theme = Theme.of(context).textTheme;
         final name = auth.confirmedProfile?.firstName ?? '';
         final demo =
-            !auth.isLoading && auth.status == AuthStatus.unauthenticated;
+            !auth.isLoading &&
+            auth.status == AuthStatus.unauthenticated &&
+            auth.user == null;
         final owner = auth.confirmedProfile?.id;
         final selectedTrip = itineraries?.selected;
         final trip = owner != null && selectedTrip?.ownerProfileId == owner
@@ -407,8 +452,12 @@ class _HomeViewState extends State<HomeView> {
                       children: [
                         Text('Progreso de misiones', style: theme.titleMedium),
                         const SizedBox(height: 4),
-                        const Text(
-                          'Aún no hay misiones reales para esta cuenta. Las misiones disponibles son de demostración local.',
+                        Text(
+                          commercial != null && commercial.available
+                              ? 'Aún no hay misiones reales para esta cuenta. Descubre acertijos y cupones reales en establecimientos afiliados.'
+                              : demo
+                              ? 'Aún no hay misiones reales para esta cuenta. Las misiones disponibles son de demostración local.'
+                              : 'Aún no hay misiones reales para esta cuenta.',
                         ),
                         const SizedBox(height: 4),
                         Wrap(
@@ -419,10 +468,21 @@ class _HomeViewState extends State<HomeView> {
                                   context.push('/misiones/progreso'),
                               child: const Text('Ver progreso'),
                             ),
-                            TextButton(
-                              onPressed: () => context.go('/misiones'),
-                              child: const Text('Explorar demostración'),
-                            ),
+                            if (commercial != null && commercial.available) ...[
+                              TextButton(
+                                onPressed: () => context.go('/explorar'),
+                                child: const Text('Explorar recompensas'),
+                              ),
+                              if (widget.rewards != null)
+                                TextButton(
+                                  onPressed: () => context.push('/mis-cupones'),
+                                  child: const Text('Mis cupones'),
+                                ),
+                            ] else if (demo)
+                              TextButton(
+                                onPressed: () => context.go('/misiones'),
+                                child: const Text('Explorar demostración'),
+                              ),
                           ],
                         ),
                       ],

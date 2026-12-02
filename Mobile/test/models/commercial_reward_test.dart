@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:viex/models/commercial_place.dart';
 import 'package:viex/models/commercial_reward.dart';
 import 'package:viex/views/widgets/reward_qr_code.dart';
 
@@ -115,6 +116,110 @@ void main() {
         expired.statusAt(DateTime.utc(2026, 12, 5)),
         UserCouponStatus.expired,
       );
+    });
+
+    test(
+      'separa adquisicion_id de cupon_id y rechaza títulos o campos malformados (H-10)',
+      () {
+        final separated = UserCoupon.fromRow(
+          userCouponRow(5, coupon: 1, acquisition: 99),
+        )!;
+        expect(separated.couponId, couponId(1));
+        expect(separated.acquisitionId, acquisitionId(99));
+        expect(separated.recordId, acquisitionId(99));
+        expect(separated.couponId, isNot(separated.acquisitionId));
+
+        final acquisitionOnly = UserCoupon.fromRow(
+          userCouponRow(6, coupon: null, acquisition: 77),
+        )!;
+        expect(acquisitionOnly.acquisitionId, acquisitionId(77));
+        expect(acquisitionOnly.couponId, isNull);
+
+        expect(
+          UserCoupon.fromRow(userCouponRow(7, title: '   ')),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(userCouponRow(7)..['titulo'] = null),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(userCouponRow(7)..['cupon_id'] = 'bad-uuid'),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(userCouponRow(7)..['adquisicion_id'] = 'bad-uuid'),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(userCouponRow(7)..['comercio_id'] = 'bad-uuid'),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(userCouponRow(7)..['obtenido_at'] = 'no-fecha'),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(
+            userCouponRow(7)..['fecha_expiracion'] = 'no-fecha',
+          ),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(userCouponRow(7)..['canjeado_at'] = 'no-fecha'),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(
+            userCouponRow(7, coupon: 1)..['adquisicion_id'] = couponId(1),
+          ),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(
+            userCouponRow(7)..['cupon_id'] = tokenId(7),
+          ),
+          isNull,
+        );
+        expect(
+          UserCoupon.fromRow(
+            userCouponRow(7)..['adquisicion_id'] = tokenId(7),
+          ),
+          isNull,
+        );
+      },
+    );
+  });
+
+  group('CommercialPlace.confirmedPoint (H-08)', () {
+    test('solo expone coordenadas confirmadas de domicilio y excluye legacy o ambiguo', () {
+      final registered = CommercialPlace.fromRows(
+        commercialRow(1, latitude: 25.54, longitude: -103.40),
+        [commercialAddress(1, latitude: 25.541, longitude: -103.401)],
+      )!;
+      expect(registered.source, CommercialLocationSource.registered);
+      expect(registered.hasConfirmedLocation, isTrue);
+      expect(registered.confirmedPoint?.latitude, 25.541);
+
+      final legacyOnly = CommercialPlace.fromRows(
+        commercialRow(2, latitude: 25.54, longitude: -103.40),
+        const [],
+      )!;
+      expect(legacyOnly.source, CommercialLocationSource.legacy);
+      expect(legacyOnly.point, isNotNull);
+      expect(legacyOnly.confirmedPoint, isNull);
+      expect(legacyOnly.hasConfirmedLocation, isFalse);
+
+      final ambiguous = CommercialPlace.fromRows(
+        commercialRow(3, latitude: 25.54, longitude: -103.40),
+        [
+          commercialAddress(3, id: 1, latitude: 25.54, longitude: -103.40),
+          commercialAddress(3, id: 2, latitude: 25.55, longitude: -103.41),
+        ],
+      )!;
+      expect(ambiguous.source, CommercialLocationSource.ambiguous);
+      expect(ambiguous.confirmedPoint, isNull);
+      expect(ambiguous.hasConfirmedLocation, isFalse);
     });
   });
 

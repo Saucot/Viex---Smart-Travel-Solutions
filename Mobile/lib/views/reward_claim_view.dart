@@ -38,6 +38,7 @@ class _RewardClaimViewState extends State<RewardClaimView> with RouteAware {
   final _answerController = TextEditingController();
   ModalRoute<dynamic>? _route;
   bool _syncScheduled = false;
+  bool _pendingForceCoupons = false;
   bool _copied = false;
   late int _lastSessionRevision = widget.rewards.sessionRevision;
   late String _lastCouponId = widget.couponId;
@@ -90,19 +91,28 @@ class _RewardClaimViewState extends State<RewardClaimView> with RouteAware {
     }
   }
 
-  void _scheduleSync() {
+  void _scheduleSync({bool forceCoupons = false}) {
+    if (forceCoupons) _pendingForceCoupons = true;
     if (_syncScheduled) return;
     _syncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncScheduled = false;
+      final force = _pendingForceCoupons;
+      _pendingForceCoupons = false;
       if (!mounted || !(_route?.isCurrent ?? true)) return;
+      if (widget.catalog.available) {
+        unawaited(widget.catalog.revalidate());
+      }
       final place = widget.catalog.available
           ? widget.catalog.find(widget.comercioId)
           : null;
       if (place == null) return;
-      if (widget.rewards.activeComercioId != widget.comercioId &&
+      if ((force || widget.rewards.activeComercioId != widget.comercioId) &&
           !widget.rewards.placeLoading) {
-        unawaited(widget.rewards.loadForPlace(widget.comercioId));
+        unawaited(widget.rewards.loadForPlace(widget.comercioId, force: force));
+      }
+      if (widget.rewards.available) {
+        unawaited(widget.rewards.revalidateMyCoupons(force: force));
       }
       final coupon = widget.rewards.placeCoupons
           .where((item) => item.id == widget.couponId)
@@ -120,7 +130,7 @@ class _RewardClaimViewState extends State<RewardClaimView> with RouteAware {
 
   @override
   void didPopNext() {
-    _scheduleSync();
+    _scheduleSync(forceCoupons: true);
   }
 
   @override
@@ -229,8 +239,14 @@ class _RewardClaimViewState extends State<RewardClaimView> with RouteAware {
                   ],
                 );
               }
+              final specificError =
+                  rewards.claimComercioId == place.id &&
+                      rewards.claimCouponId == widget.couponId
+                  ? rewards.claimError
+                  : null;
               return _messageView(
-                'El cupón solicitado no está disponible en este momento.',
+                specificError ??
+                    'El cupón solicitado no está disponible en este momento.',
               );
             }
 
@@ -272,7 +288,12 @@ class _RewardClaimViewState extends State<RewardClaimView> with RouteAware {
         rewards.claimComercioId == place.id &&
         rewards.claimCouponId == coupon.id;
     final step = isThisClaim ? rewards.claimStep : RewardClaimStep.idle;
-    final token = ownedStatus == UserCouponStatus.redeemed || isExpired
+    final unconfirmedOwned =
+        rewards.myCouponsError != null &&
+        !rewards.claimRefreshMyCouponsWarning &&
+        ownedStatus == UserCouponStatus.available;
+    final token =
+        ownedStatus == UserCouponStatus.redeemed || isExpired || unconfirmedOwned
         ? null
         : (isThisClaim && step == RewardClaimStep.claimed
                   ? rewards.claimedToken
@@ -342,6 +363,29 @@ class _RewardClaimViewState extends State<RewardClaimView> with RouteAware {
         ] else if (isExpired) ...[
           const NaturalCard(
             child: Text('Este cupón ya venció y no puede obtenerse.'),
+          ),
+        ] else if (unconfirmedOwned) ...[
+          Semantics(
+            liveRegion: true,
+            child: NaturalCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Estado sin confirmar', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'No se pudo confirmar con el servidor si este cupón sigue disponible para canje.',
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: rewards.myCouponsLoading
+                        ? null
+                        : () => rewards.refreshMyCoupons(force: true),
+                    child: const Text('Reintentar actualización'),
+                  ),
+                ],
+              ),
+            ),
           ),
         ] else if (token != null) ...[
           _buildClaimedSection(context, token, rewards),
@@ -508,7 +552,7 @@ class _RewardClaimViewState extends State<RewardClaimView> with RouteAware {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  place.point == null
+                  !place.hasConfirmedLocation
                       ? 'Este establecimiento no cuenta con una ubicación confirmada para validar recompensas.'
                       : 'Debes encontrarte a menos de 100 m del establecimiento con ubicación precisa (máximo 50 m de incertidumbre).',
                 ),

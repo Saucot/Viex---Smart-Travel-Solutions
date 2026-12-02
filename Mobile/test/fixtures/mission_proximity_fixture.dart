@@ -7,6 +7,8 @@ final proximityTestNow = DateTime.utc(2026, 10, 29, 12);
 /// Puntos y políticas sintéticos; no representan el Museo Arocena ni otro sitio.
 TouristMission syntheticMission({
   String id = 'synthetic-mission',
+  bool isDemo = true,
+  bool includeLocation = true,
   double latitude = 0,
   double longitude = 0,
   double radius = 20,
@@ -17,20 +19,22 @@ TouristMission syntheticMission({
   id: id,
   title: 'Misión sintética de prueba',
   description: 'Sin correspondencia con una visita real.',
-  isDemo: true,
+  isDemo: isDemo,
   riddle: MissionRiddle(
     question: 'Respuesta de prueba',
     expectedAnswer: 'mapa',
   ),
-  locationRequirement: MissionLocationRequirement(
-    latitude: latitude,
-    longitude: longitude,
-    radiusMeters: radius,
-    maxHorizontalAccuracyMeters: maxAccuracy,
-    maxAge: maxAge,
-    requirePreciseLocation: requirePrecise,
-    isSynthetic: true,
-  ),
+  locationRequirement: includeLocation
+      ? MissionLocationRequirement(
+          latitude: latitude,
+          longitude: longitude,
+          radiusMeters: radius,
+          maxHorizontalAccuracyMeters: maxAccuracy,
+          maxAge: maxAge,
+          requirePreciseLocation: requirePrecise,
+          isSynthetic: isDemo,
+        )
+      : null,
 );
 
 DeviceLocation syntheticReading({

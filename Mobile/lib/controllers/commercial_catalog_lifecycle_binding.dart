@@ -3,17 +3,21 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'commercial_catalog_controller.dart';
+import 'commercial_rewards_controller.dart';
 
-/// Coordina la revalidación del catálogo comercial al regresar a primer plano
-/// y mediante actualizaciones periódicas moderadas mientras la app esté abierta.
+/// Coordina la revalidación del catálogo comercial y de Mis cupones al regresar
+/// a primer plano y mediante actualizaciones periódicas moderadas mientras la
+/// app esté abierta.
 class CommercialCatalogLifecycleBinding with WidgetsBindingObserver {
   CommercialCatalogLifecycleBinding(
     this.controller, {
+    this.rewards,
     this.periodicInterval = defaultPeriodicInterval,
     WidgetsBinding? binding,
   }) : _binding = binding ?? WidgetsBinding.instance {
     _binding.addObserver(this);
     controller.addListener(_syncTimer);
+    rewards?.addListener(_syncTimer);
     final state = _binding.lifecycleState;
     _inForeground = state == null || state == AppLifecycleState.resumed;
     _wasBackgrounded =
@@ -24,6 +28,7 @@ class CommercialCatalogLifecycleBinding with WidgetsBindingObserver {
   static const defaultPeriodicInterval = Duration(minutes: 3);
 
   final CommercialCatalogController controller;
+  final CommercialRewardsController? rewards;
   final Duration periodicInterval;
   final WidgetsBinding _binding;
   Timer? _periodicTimer;
@@ -33,12 +38,16 @@ class CommercialCatalogLifecycleBinding with WidgetsBindingObserver {
 
   void _syncTimer() {
     if (_disposed) return;
+    final hasActiveSession =
+        controller.available || (rewards?.available ?? false);
     final shouldRun =
-        _inForeground && controller.available && periodicInterval > Duration.zero;
+        _inForeground && hasActiveSession && periodicInterval > Duration.zero;
     if (shouldRun) {
       _periodicTimer ??= Timer.periodic(periodicInterval, (_) {
-        if (_disposed || !_inForeground || !controller.available) return;
-        unawaited(controller.revalidate());
+        if (_disposed || !_inForeground) return;
+        if (controller.available) unawaited(controller.revalidate());
+        final r = rewards;
+        if (r != null && r.available) unawaited(r.revalidateMyCoupons());
       });
     } else {
       _periodicTimer?.cancel();
@@ -54,8 +63,10 @@ class CommercialCatalogLifecycleBinding with WidgetsBindingObserver {
       final returningFromBackground = _wasBackgrounded;
       _wasBackgrounded = false;
       _syncTimer();
-      if (returningFromBackground && controller.available) {
-        unawaited(controller.revalidate());
+      if (returningFromBackground) {
+        if (controller.available) unawaited(controller.revalidate());
+        final r = rewards;
+        if (r != null && r.available) unawaited(r.revalidateMyCoupons());
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
@@ -76,6 +87,7 @@ class CommercialCatalogLifecycleBinding with WidgetsBindingObserver {
     _disposed = true;
     _periodicTimer?.cancel();
     _periodicTimer = null;
+    rewards?.removeListener(_syncTimer);
     controller.removeListener(_syncTimer);
     _binding.removeObserver(this);
   }

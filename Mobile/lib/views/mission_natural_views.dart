@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
+import '../controllers/commercial_rewards_controller.dart';
 import '../controllers/mission_controller.dart';
 import '../models/tourist_mission.dart';
 import 'widgets/mission_ui.dart';
@@ -87,16 +89,22 @@ class MissionDetailView extends StatelessWidget {
 }
 
 class MissionProgressView extends StatelessWidget {
-  const MissionProgressView({super.key, this.controller, this.auth});
+  const MissionProgressView({
+    super.key,
+    this.controller,
+    this.auth,
+    this.rewards,
+  });
   final MissionController? controller;
   final AuthController? auth;
+  final CommercialRewardsController? rewards;
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Progreso detallado')),
     body: SafeArea(
       child: ListenableBuilder(
-        listenable: Listenable.merge([controller, auth]),
+        listenable: Listenable.merge([controller, auth, rewards]),
         builder: (context, _) {
           final isDemo =
               auth == null ||
@@ -119,6 +127,10 @@ class MissionProgressView extends StatelessWidget {
               .where((stage) => stage == MissionStage.completed)
               .length;
           final fraction = stages.isEmpty ? 0.0 : completed / stages.length;
+          final hasRewards = rewards != null && rewards!.available;
+          final coupons = hasRewards
+              ? rewards!.effectiveMyCoupons
+              : const [];
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
@@ -180,18 +192,35 @@ class MissionProgressView extends StatelessWidget {
                           'Racha',
                           'No disponible',
                         ),
-                        (
-                          Icons.redeem_outlined,
-                          ViexPalette.terracotta,
-                          'Recompensas',
-                          'Aún no disponibles',
-                        ),
                       ])
                         ListTile(
                           leading: Icon(icon, color: color),
                           title: Text(title),
                           subtitle: Text(message),
                         ),
+                      Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.redeem_outlined,
+                            color: ViexPalette.terracotta,
+                          ),
+                          title: const Text('Recompensas'),
+                          subtitle: Text(
+                            hasRewards
+                                ? coupons.isEmpty
+                                      ? 'Aún no has obtenido cupones comerciales'
+                                      : '${coupons.length} ${coupons.length == 1 ? 'cupón' : 'cupones'} en Mis cupones'
+                                : 'Aún no disponibles',
+                          ),
+                          trailing: hasRewards
+                              ? const Icon(Icons.chevron_right)
+                              : null,
+                          onTap: hasRewards
+                              ? () => context.push('/mis-cupones')
+                              : null,
+                        ),
+                      ),
                     ],
                   ),
                 ),

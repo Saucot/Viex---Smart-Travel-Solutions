@@ -32,7 +32,9 @@ class ExperienceDetailView extends StatelessWidget {
         builder: (context, _) {
           final item = demoExperienceById(experienceId);
           final demo =
-              !auth.isLoading && auth.status == AuthStatus.unauthenticated;
+              !auth.isLoading &&
+              auth.status == AuthStatus.unauthenticated &&
+              auth.user == null;
           if (!demo || item == null) {
             return const Center(child: Text('Experiencia no disponible.'));
           }

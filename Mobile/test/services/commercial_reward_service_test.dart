@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 import 'package:viex/controllers/auth_controller.dart';
 import 'package:viex/controllers/commercial_catalog_controller.dart';
+import 'package:viex/controllers/commercial_catalog_lifecycle_binding.dart';
 import 'package:viex/controllers/commercial_rewards_controller.dart';
 import 'package:viex/controllers/gps_controller.dart';
 import 'package:viex/models/commercial_place.dart';
@@ -571,5 +572,400 @@ void main() {
       expect(controller.claimStep, RewardClaimStep.idle);
       expect(controller.effectiveMyCoupons.single.statusAt(clock), UserCouponStatus.expired);
     });
+
+    testWidgets(
+      'H-01: CommercialCatalogLifecycleBinding revalida mis_cupones al reanudar y por temporizador con intervalo mínimo de 30s',
+      (tester) async {
+        var clock = nowUtc;
+        final catalogBackend = FakeCommercialCatalog([place1]);
+        final coupon = couponFixture(1, comercio: 1, requiresRiddle: false);
+        final owned = userCouponFixture(
+          101,
+          coupon: 1,
+          acquisition: 10,
+          comercio: 1,
+        );
+        final rewardService = FakeCommercialRewardService(
+          coupons: [coupon],
+          myCoupons: [owned],
+        );
+        final authSource = FakeAuthService()..user = testAuthUser;
+        final auth = AuthController(authSource);
+        final catalog = CommercialCatalogController(
+          auth,
+          catalogBackend,
+          clock: () => clock,
+        );
+        final gps = GpsController(FakeDeviceLocationService());
+        final verifier = RewardLocationVerifier(
+          gpsController: gps,
+          now: () => clock,
+        );
+        final controller = CommercialRewardsController(
+          auth,
+          rewardService,
+          verifier,
+          catalog: catalog,
+          clock: () => clock,
+        );
+        final binding = CommercialCatalogLifecycleBinding(
+          catalog,
+          rewards: controller,
+          periodicInterval: const Duration(minutes: 3),
+        );
+        addTearDown(() async {
+          binding.dispose();
+          controller.dispose();
+          verifier.dispose();
+          gps.dispose();
+          catalog.dispose();
+          auth.dispose();
+          await authSource.close();
+        });
+
+        await tester.pump();
+        final callsInitial = rewardService.myCouponsCalls;
+        expect(controller.myCoupons.single.isRedeemed, isFalse);
+
+        // Antes de 30s no dispara revalidación duplicada.
+        clock = clock.add(const Duration(seconds: 15));
+        binding.didChangeAppLifecycleState(AppLifecycleState.paused);
+        binding.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(rewardService.myCouponsCalls, callsInitial);
+
+        // Tras >= 30s al reanudar, refleja canje externo hecho desde B2B.
+        rewardService.myCoupons = [
+          userCouponFixture(
+            101,
+            coupon: 1,
+            acquisition: 10,
+            comercio: 1,
+            canjeado: true,
+            redeemedAt: clock,
+            estado: 'canjeado',
+          ),
+        ];
+        clock = clock.add(const Duration(seconds: 20));
+        binding.didChangeAppLifecycleState(AppLifecycleState.paused);
+        binding.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(rewardService.myCouponsCalls, callsInitial + 1);
+        expect(controller.myCoupons.single.isRedeemed, isTrue);
+
+        // Tick periódico también revalida mis_cupones.
+        clock = clock.add(const Duration(minutes: 3));
+        await tester.pump(const Duration(minutes: 3));
+        expect(rewardService.myCouponsCalls, callsInitial + 2);
+        binding.dispose();
+      },
+    );
+
+    test(
+      'H-03 y H-08: pre-revalidación usa nueva ubicación confirmada, rechaza legacy y recarga una sola vez ante errores remotos',
+      () async {
+        var clock = nowUtc;
+        final legacyPlace = CommercialPlace.fromRows(
+          commercialRow(1, name: 'Solo Legacy', latitude: 25.54389, longitude: -103.41898),
+          const [],
+        )!;
+        final confirmedUpdated = CommercialPlace.fromRows(
+          commercialRow(1, name: 'Confirmado Nuevo'),
+          [commercialAddress(1, latitude: 25.56000, longitude: -103.43000)],
+        )!;
+        final coupon = couponFixture(1, comercio: 1, requiresRiddle: false);
+
+        final catalogBackend = FakeCommercialCatalog([legacyPlace]);
+        final rewardService = FakeCommercialRewardService(coupons: [coupon]);
+        final authSource = FakeAuthService()..user = testAuthUser;
+        final auth = AuthController(authSource);
+        final catalog = CommercialCatalogController(auth, catalogBackend);
+        final gpsService = FakeDeviceLocationService()
+          ..result = DeviceLocation(
+            latitude: 25.54390,
+            longitude: -103.41899,
+            horizontalAccuracy: 12,
+            timestamp: clock,
+            accuracyStatus: DeviceLocationAccuracy.precise,
+          );
+        final gps = GpsController(gpsService);
+        final verifier = RewardLocationVerifier(
+          gpsController: gps,
+          now: () => clock,
+        );
+        final controller = CommercialRewardsController(
+          auth,
+          rewardService,
+          verifier,
+          catalog: catalog,
+          clock: () => clock,
+        );
+        addTearDown(() async {
+          controller.dispose();
+          verifier.dispose();
+          gps.dispose();
+          catalog.dispose();
+          auth.dispose();
+          await authSource.close();
+        });
+
+        await _flush();
+        await controller.loadForPlace(legacyPlace.id);
+
+        // Si en catálogo solo existe ubicación legacy, rechaza antes de enviar GPS al RPC.
+        await controller.claimCoupon(place: legacyPlace, coupon: coupon);
+        expect(rewardService.claimCalls, 0);
+        expect(controller.claimError, contains('ubicación confirmada'));
+
+        // Si B2B confirma un domicilio nuevo y revalidación previa lo trae, valida contra la nueva ubicación.
+        catalogBackend.places = [confirmedUpdated];
+        await controller.claimCoupon(place: legacyPlace, coupon: coupon);
+        expect(rewardService.claimCalls, 0);
+        expect(controller.claimError, contains('100 m'));
+
+        // Con GPS en la nueva ubicación confirmada, FUERA_DEL_RADIO / UBICACION_COMERCIAL_NO_DISPONIBLE / RESPUESTA_REQUERIDA
+        // recargan una sola vez sin reintentos infinitos.
+        gpsService.result = DeviceLocation(
+          latitude: 25.56001,
+          longitude: -103.43001,
+          horizontalAccuracy: 12,
+          timestamp: clock,
+          accuracyStatus: DeviceLocationAccuracy.precise,
+        );
+        for (final errorCode in const [
+          'FUERA_DEL_RADIO',
+          'UBICACION_COMERCIAL_NO_DISPONIBLE',
+          'RESPUESTA_REQUERIDA',
+          'ACERTIJO_NO_DISPONIBLE',
+        ]) {
+          rewardService.claimHandler = (_) async =>
+              throw PostgrestException(message: errorCode, code: 'P0001');
+          final claimBefore = rewardService.claimCalls;
+          final catalogBefore = catalogBackend.requests;
+          final couponsBefore = rewardService.couponsCalls;
+          await controller.claimCoupon(place: confirmedUpdated, coupon: coupon);
+          for (var i = 0; i < 5; i++) {
+            await _flush();
+          }
+          final reloadsCatalog =
+              errorCode == 'FUERA_DEL_RADIO' ||
+              errorCode == 'UBICACION_COMERCIAL_NO_DISPONIBLE';
+          expect(rewardService.claimCalls, claimBefore + 1);
+          expect(rewardService.couponsCalls, couponsBefore + 2);
+          expect(
+            catalogBackend.requests,
+            catalogBefore + (reloadsCatalog ? 2 : 1),
+          );
+        }
+      },
+    );
+
+    test(
+      'H-05 y D-012: refreshMyCoupons previo no borra adquisición nueva y cambio de cuenta descarta respuestas tardías',
+      () async {
+        var clock = nowUtc;
+        final coupon = couponFixture(1, comercio: 1, requiresRiddle: false);
+        final catalogBackend = FakeCommercialCatalog([place1, place2]);
+        final rewardService = FakeCommercialRewardService(
+          coupons: [coupon],
+          claimToken: tokenId(701),
+        );
+        final authSource = FakeAuthService()..user = testAuthUser;
+        final auth = AuthController(authSource);
+        final catalog = CommercialCatalogController(auth, catalogBackend);
+        final gps = GpsController(
+          FakeDeviceLocationService()..result = validReading(timestamp: clock),
+        );
+        final verifier = RewardLocationVerifier(
+          gpsController: gps,
+          now: () => clock,
+        );
+        final controller = CommercialRewardsController(
+          auth,
+          rewardService,
+          verifier,
+          catalog: catalog,
+          clock: () => clock,
+        );
+        addTearDown(() async {
+          controller.dispose();
+          verifier.dispose();
+          gps.dispose();
+          catalog.dispose();
+          auth.dispose();
+          await authSource.close();
+        });
+
+        await _flush();
+        await controller.loadForPlace(place1.id);
+
+        // H-05: una consulta mis_cupones iniciada ANTES de claimCoupon y resuelta DESPUÉS
+        // con la lista vieja vacía no debe borrar el cupón sintético recién adquirido.
+        final staleRefreshCompleter = Completer<List<UserCoupon>>();
+        rewardService.myCouponsHandler = (_) => staleRefreshCompleter.future;
+        final staleRefreshFuture = controller.refreshMyCoupons(force: true);
+        await _flush();
+
+        // La adquisición completa mientras el refresco posterior del propio claim falla transitoriamente,
+        // dejando el respaldo temporal activo.
+        rewardService.myCouponsHandler = (_) async =>
+            throw StateError('red lenta tras adquirir');
+        await controller.claimCoupon(place: place1, coupon: coupon);
+        expect(controller.claimStep, RewardClaimStep.claimed);
+        expect(controller.effectiveMyCoupons.single.tokenCanje, tokenId(701));
+
+        // Al completarse tardíamente la consulta previa a la adquisición, se descarta y conserva el cupón.
+        staleRefreshCompleter.complete(const []);
+        await staleRefreshFuture;
+        await _flush();
+        expect(
+          controller.effectiveMyCoupons.map((c) => c.tokenCanje),
+          [tokenId(701)],
+        );
+
+        // Una consulta autoritativa iniciada DESPUÉS purga sintéticos obsoletos que no están en servidor.
+        final serverReplacement = userCouponFixture(
+          801,
+          coupon: 99,
+          acquisition: 81,
+          comercio: 2,
+          title: 'Autoritativo del servidor',
+        );
+        rewardService.myCouponsHandler = (_) async => [serverReplacement];
+        expect(await controller.refreshMyCoupons(force: true), isTrue);
+        expect(
+          controller.effectiveMyCoupons.map((c) => c.tokenCanje),
+          [tokenId(801)],
+        );
+
+        // D-012: respuestas tardías de myCoupons y placeCoupons tras cambio de cuenta se descartan.
+        final slowAccountAMyCoupons = Completer<List<UserCoupon>>();
+        final slowAccountACoupons = Completer<List<CommercialCoupon>>();
+        rewardService.myCouponsHandler = (_) => slowAccountAMyCoupons.future;
+        rewardService.couponsHandler = (_, _) => slowAccountACoupons.future;
+        final pendingA1 = controller.refreshMyCoupons(force: true);
+        final pendingA2 = controller.loadForPlace(place1.id, force: true);
+        await _flush();
+
+        final accountBCoupon = userCouponFixture(
+          808,
+          coupon: 2,
+          acquisition: 80,
+          comercio: 2,
+          title: 'Cupón Cuenta B',
+        );
+        final place2Coupon = couponFixture(
+          9,
+          comercio: 2,
+          title: 'Oferta Cuenta B',
+        );
+        rewardService.myCouponsHandler = (_) async => [accountBCoupon];
+        rewardService.couponsHandler = (_, _) async => [place2Coupon];
+        authSource.emit(
+          const AuthUser(id: otherAuthId, email: 'other@example.invalid'),
+        );
+        await _flush();
+        await controller.loadForPlace(place2.id, force: true);
+
+        slowAccountAMyCoupons.complete([
+          userCouponFixture(999, coupon: 1, title: 'Tardío Cuenta A'),
+        ]);
+        slowAccountACoupons.complete([coupon]);
+        await pendingA1;
+        await pendingA2;
+        await _flush();
+
+        expect(
+          controller.myCoupons.map((c) => c.title),
+          ['Cupón Cuenta B'],
+        );
+        expect(
+          controller.placeCoupons.map((c) => c.title),
+          ['Oferta Cuenta B'],
+        );
+      },
+    );
+
+    test(
+      'Punto 1: _knownTokenByCouponId rechaza tokens inválidos, no confunde cupon_id explícito y se depura al refrescar',
+      () async {
+        var clock = nowUtc;
+        final couponA = couponFixture(1, comercio: 1, requiresRiddle: false);
+        final couponB = couponFixture(2, comercio: 1, requiresRiddle: false);
+        final catalogBackend = FakeCommercialCatalog([place1]);
+        final rewardService = FakeCommercialRewardService(
+          coupons: [couponA, couponB],
+          myCoupons: [
+            userCouponFixture(101, coupon: 1, acquisition: 11, comercio: 1),
+          ],
+        );
+        final authSource = FakeAuthService()..user = testAuthUser;
+        final auth = AuthController(authSource);
+        final catalog = CommercialCatalogController(auth, catalogBackend);
+        final gps = GpsController(
+          FakeDeviceLocationService()..result = validReading(timestamp: clock),
+        );
+        final verifier = RewardLocationVerifier(
+          gpsController: gps,
+          now: () => clock,
+        );
+        final controller = CommercialRewardsController(
+          auth,
+          rewardService,
+          verifier,
+          catalog: catalog,
+          clock: () => clock,
+        );
+        addTearDown(() async {
+          controller.dispose();
+          verifier.dispose();
+          gps.dispose();
+          catalog.dispose();
+          auth.dispose();
+          await authSource.close();
+        });
+
+        await _flush();
+        expect(controller.ownedCouponFor(couponA.id)?.tokenCanje, tokenId(101));
+
+        // Si el servidor devuelve una fila con cupon_id explícito distinto al consultado (aunque
+        // coincidiera en token_canje), ownedCouponFor no debe atribuirla al cupón A.
+        rewardService.myCouponsHandler = (_) async => [
+          userCouponFixture(101, coupon: 2, acquisition: 12, comercio: 1),
+        ];
+        expect(await controller.refreshMyCoupons(force: true), isTrue);
+        expect(controller.ownedCouponFor(couponA.id), isNull);
+        expect(controller.ownedCouponFor(couponB.id)?.tokenCanje, tokenId(101));
+
+        // Una fila sin cupon_id sigue enlazándose con couponB vía _knownTokenByCouponId.
+        rewardService.myCouponsHandler = (_) async => [
+          userCouponFixture(101, coupon: null, acquisition: 12, comercio: 1),
+        ];
+        expect(await controller.refreshMyCoupons(force: true), isTrue);
+        expect(controller.ownedCouponFor(couponB.id)?.tokenCanje, tokenId(101));
+
+        // Respuesta autoritativa vacía depura _knownTokenByCouponId obsoleto: una fila futura
+        // sin cupon_id ya no se asocia falsamente a couponB.
+        rewardService.myCouponsHandler = (_) async => const [];
+        expect(await controller.refreshMyCoupons(force: true), isTrue);
+        rewardService.myCouponsHandler = (_) async => [
+          userCouponFixture(101, coupon: null, acquisition: 12, comercio: 1),
+        ];
+        expect(await controller.refreshMyCoupons(force: true), isTrue);
+        expect(controller.ownedCouponFor(couponB.id), isNull);
+
+        // claimNearbyCoupon que devuelve un token no-UUID (o igual al cupon_id) falla sin contaminar estado.
+        await controller.loadForPlace(place1.id);
+        rewardService.claimHandler = (_) async => 'no-es-uuid';
+        await controller.claimCoupon(place: place1, coupon: couponA);
+        expect(controller.claimedToken, isNull);
+        expect(controller.ownedCouponFor(couponA.id), isNull);
+
+        rewardService.claimHandler = (_) async => couponA.id;
+        await controller.claimCoupon(place: place1, coupon: couponA);
+        expect(controller.claimedToken, isNull);
+        expect(controller.ownedCouponFor(couponA.id), isNull);
+      },
+    );
   });
 }

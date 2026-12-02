@@ -13,6 +13,8 @@ import 'widgets/viex_ui.dart';
 
 enum _CouponFilter { all, available, redeemed, expired }
 
+final myCouponsRouteObserver = RouteObserver<ModalRoute<dynamic>>();
+
 class MyCouponsView extends StatefulWidget {
   const MyCouponsView({
     super.key,
@@ -31,15 +33,31 @@ class MyCouponsView extends StatefulWidget {
   State<MyCouponsView> createState() => _MyCouponsViewState();
 }
 
-class _MyCouponsViewState extends State<MyCouponsView> {
+class _MyCouponsViewState extends State<MyCouponsView> with RouteAware {
   _CouponFilter _filter = _CouponFilter.all;
   bool _loadScheduled = false;
+  ModalRoute<dynamic>? _route;
 
   DateTime _nowUtc() => (widget.now ?? DateTime.now)().toUtc();
 
   @override
   void initState() {
     super.initState();
+    _scheduleLoad();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route == _route) return;
+    myCouponsRouteObserver.unsubscribe(this);
+    _route = route;
+    if (route != null) myCouponsRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPopNext() {
     _scheduleLoad();
   }
 
@@ -56,22 +74,26 @@ class _MyCouponsViewState extends State<MyCouponsView> {
     if (_loadScheduled ||
         rewards == null ||
         !rewards.available ||
-        rewards.myCouponsLoaded ||
         rewards.myCouponsLoading) {
       return;
     }
     _loadScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadScheduled = false;
-      if (!mounted) return;
+      if (!mounted || !(_route?.isCurrent ?? true)) return;
       final current = widget.rewards;
       if (current != null &&
           current.available &&
-          !current.myCouponsLoaded &&
           !current.myCouponsLoading) {
-        unawaited(current.refreshMyCoupons());
+        unawaited(current.refreshMyCoupons(force: true));
       }
     });
+  }
+
+  @override
+  void dispose() {
+    myCouponsRouteObserver.unsubscribe(this);
+    super.dispose();
   }
 
   String? _commerceName(UserCoupon coupon) {
@@ -185,7 +207,7 @@ class _MyCouponsViewState extends State<MyCouponsView> {
                             Text(error),
                             if (allCoupons.isNotEmpty)
                               const Text(
-                                'Se muestra la última consulta disponible.',
+                                'No se pudo confirmar el estado actual con el servidor. La información mostrada puede estar desactualizada.',
                               ),
                             TextButton(
                               onPressed: () =>
@@ -259,6 +281,8 @@ class _MyCouponsViewState extends State<MyCouponsView> {
                       coupon: filtered[i],
                       commerceName: _commerceName(filtered[i]),
                       status: filtered[i].statusAt(nowUtc),
+                      unconfirmed: rewards.myCouponsError != null,
+                      onQrSheetClosed: _scheduleLoad,
                     ),
                   ],
               ],
@@ -275,11 +299,15 @@ class _UserCouponCard extends StatelessWidget {
     required this.coupon,
     required this.commerceName,
     required this.status,
+    this.unconfirmed = false,
+    this.onQrSheetClosed,
   });
 
   final UserCoupon coupon;
   final String? commerceName;
   final UserCouponStatus status;
+  final bool unconfirmed;
+  final VoidCallback? onQrSheetClosed;
 
   @override
   Widget build(BuildContext context) {
@@ -288,11 +316,26 @@ class _UserCouponCard extends StatelessWidget {
     final mutedStyle = theme.textTheme.bodySmall?.copyWith(
       color: ViexPalette.muted,
     );
-    final (badgeColor, badgeTextColor) = switch (status) {
-      UserCouponStatus.available => (ViexPalette.sky, ViexPalette.success),
-      UserCouponStatus.redeemed => (ViexPalette.sand, ViexPalette.blueDeep),
-      UserCouponStatus.expired => (ViexPalette.lightGrey, ViexPalette.muted),
-    };
+    final showUnconfirmed = unconfirmed && status == UserCouponStatus.available;
+    final (badgeColor, badgeTextColor) = showUnconfirmed
+        ? (ViexPalette.lightGrey, ViexPalette.warning)
+        : switch (status) {
+            UserCouponStatus.available => (
+              ViexPalette.sky,
+              ViexPalette.success,
+            ),
+            UserCouponStatus.redeemed => (
+              ViexPalette.sand,
+              ViexPalette.blueDeep,
+            ),
+            UserCouponStatus.expired => (
+              ViexPalette.lightGrey,
+              ViexPalette.muted,
+            ),
+          };
+    final badgeText = showUnconfirmed
+        ? 'Estado sin confirmar'
+        : userCouponStatusLabel(status);
 
     return NaturalCard(
       color: ViexPalette.ivory,
@@ -307,7 +350,7 @@ class _UserCouponCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               child: Text(
-                userCouponStatusLabel(status),
+                badgeText,
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: badgeTextColor,
                   fontWeight: FontWeight.w600,
@@ -347,18 +390,29 @@ class _UserCouponCard extends StatelessWidget {
               style: mutedStyle,
             ),
           ],
-          if (status == UserCouponStatus.available) ...[
+          if (status == UserCouponStatus.available && !unconfirmed) ...[
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: () => showRewardQrSheet(
-                context,
-                tokenCanje: coupon.tokenCanje,
-                title: coupon.title,
-                commerceName: commerceName,
-                expiresAt: coupon.expiresAt,
-              ),
+              onPressed: () async {
+                await showRewardQrSheet(
+                  context,
+                  tokenCanje: coupon.tokenCanje,
+                  title: coupon.title,
+                  commerceName: commerceName,
+                  expiresAt: coupon.expiresAt,
+                );
+                if (context.mounted) {
+                  onQrSheetClosed?.call();
+                }
+              },
               icon: const Icon(Icons.qr_code_2),
               label: const Text('Mostrar QR de canje'),
+            ),
+          ] else if (showUnconfirmed) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Actualiza tus cupones para confirmar su disponibilidad antes de mostrar el QR.',
+              style: mutedStyle,
             ),
           ],
         ],

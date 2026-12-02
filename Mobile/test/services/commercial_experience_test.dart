@@ -568,5 +568,74 @@ void main() {
         lifecycle.dispose();
       },
     );
+
+    testWidgets(
+      'comercio recientemente incorporado: refreshWithCatalog y refresh(force: true) actualizan catálogo antes de filtrar (H-04)',
+      (tester) async {
+        final place1 = CommercialPlace.fromRows(
+          commercialRow(1, name: 'Café Uno'),
+          [commercialAddress(1)],
+        )!;
+        final place2New = CommercialPlace.fromRows(
+          commercialRow(2, name: 'Galería Nueva', category: 'Arte'),
+          [commercialAddress(2)],
+        )!;
+        final exp1 = experienceFixture(1, comercio: 1, title: 'Cata inicial');
+        final exp2New = experienceFixture(
+          2,
+          comercio: 2,
+          title: 'Recorrido inaugural',
+          cost: 240,
+        );
+
+        final catalogBackend = FakeCommercialCatalog([place1]);
+        final experienceBackend = FakeCommercialExperienceService([exp1]);
+        final authSource = FakeAuthService()..user = testAuthUser;
+        final auth = AuthController(authSource);
+        final catalog = CommercialCatalogController(auth, catalogBackend);
+        final experiences = CommercialExperienceController(
+          auth,
+          experienceBackend,
+          catalog: catalog,
+        );
+        addTearDown(() async {
+          experiences.dispose();
+          catalog.dispose();
+          auth.dispose();
+          await authSource.close();
+        });
+
+        await tester.pump();
+        expect(experiences.experiences, [exp1]);
+
+        // B2B incorpora comercio 2 con una experiencia mientras el catálogo local solo tiene place1.
+        catalogBackend.places = [place1, place2New];
+        experienceBackend.experiences = [exp1, exp2New];
+
+        // refresh(force: true) detecta comercio desconocido en catálogo y lo revalida antes de filtrar.
+        await experiences.refresh(force: true);
+        expect(catalog.find(place2New.id), isNotNull);
+        expect(experiences.experiences, [exp1, exp2New]);
+
+        // Un tercer comercio incorporado tras la última consulta también se integra vía refreshWithCatalog().
+        final place3New = CommercialPlace.fromRows(
+          commercialRow(3, name: 'Taller Tres', category: 'Artesanías'),
+          [commercialAddress(3)],
+        )!;
+        final exp3New = experienceFixture(
+          3,
+          comercio: 3,
+          title: 'Taller abierto',
+          cost: 0,
+        );
+        catalogBackend.places = [place1, place2New, place3New];
+        experienceBackend.experiences = [exp1, exp2New, exp3New];
+        final requestsBefore = catalogBackend.requests;
+        await experiences.refreshWithCatalog();
+        await tester.pump();
+        expect(catalogBackend.requests, greaterThan(requestsBefore));
+        expect(experiences.experiences, [exp1, exp2New, exp3New]);
+      },
+    );
   });
 }

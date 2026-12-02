@@ -31,6 +31,7 @@ class CommercialRewardsController extends ChangeNotifier {
     this._locationVerifier, {
     this.catalog,
     DateTime Function()? clock,
+    this.minMyCouponsRevalidateInterval = const Duration(seconds: 30),
   }) : _clock = clock ?? DateTime.now {
     _auth.addListener(_sessionChanged);
     catalog?.addListener(_catalogChanged);
@@ -42,6 +43,7 @@ class CommercialRewardsController extends ChangeNotifier {
   final RewardLocationVerifier _locationVerifier;
   final CommercialCatalogController? catalog;
   final DateTime Function() _clock;
+  final Duration minMyCouponsRevalidateInterval;
 
   static const _jwtErrors = {'PGRST301', 'PGRST302', 'PGRST303', '401'};
 
@@ -49,9 +51,12 @@ class CommercialRewardsController extends ChangeNotifier {
   int _placeVersion = 0;
   int _myCouponsVersion = 0;
   int _claimVersion = 0;
+  int _acquisitionSeq = 0;
   int _syncedCatalogRevision = 0;
   bool _awaitingInitialCatalogSync = false;
   bool _disposed = false;
+  DateTime? _myCouponsLastSyncedAt;
+  Future<void>? _activePlaceLoadFuture;
 
   String? activeComercioId;
   bool placeLoading = false;
@@ -63,7 +68,8 @@ class CommercialRewardsController extends ChangeNotifier {
   bool myCouponsLoaded = false;
   String? myCouponsError;
   List<UserCoupon> myCoupons = const [];
-  final Map<String, UserCoupon> _recentAcquiredByCouponId = {};
+  final Map<String, ({UserCoupon coupon, int seq})> _recentAcquiredByCouponId =
+      {};
   final Map<String, String> _knownTokenByCouponId = {};
 
   RewardClaimStep claimStep = RewardClaimStep.idle;
@@ -93,10 +99,10 @@ class CommercialRewardsController extends ChangeNotifier {
     final extra = _recentAcquiredByCouponId.entries
         .where(
           (entry) =>
-              !seenTokens.contains(entry.value.tokenCanje) &&
+              !seenTokens.contains(entry.value.coupon.tokenCanje) &&
               !seenCouponIds.contains(entry.key),
         )
-        .map((entry) => entry.value);
+        .map((entry) => entry.value.coupon);
     return List.unmodifiable([...extra, ...myCoupons]);
   }
 
@@ -110,9 +116,9 @@ class CommercialRewardsController extends ChangeNotifier {
       UserCouponStatus.available => 1,
     };
     for (final item in myCoupons) {
-      final matches =
-          item.couponId == couponId ||
-          (knownToken != null && item.tokenCanje == knownToken);
+      final matches = item.couponId != null
+          ? item.couponId == couponId
+          : (knownToken != null && item.tokenCanje == knownToken);
       if (matches) {
         if (remoteMatch == null || priority(item) > priority(remoteMatch)) {
           remoteMatch = item;
@@ -121,10 +127,11 @@ class CommercialRewardsController extends ChangeNotifier {
     }
     if (remoteMatch != null) return remoteMatch;
 
-    final local = _recentAcquiredByCouponId[couponId];
+    final local = _recentAcquiredByCouponId[couponId]?.coupon;
     if (local == null) return null;
     for (final item in myCoupons) {
-      if (item.tokenCanje == local.tokenCanje) {
+      if ((item.couponId == null || item.couponId == couponId) &&
+          item.tokenCanje == local.tokenCanje) {
         return item;
       }
     }
@@ -149,6 +156,9 @@ class CommercialRewardsController extends ChangeNotifier {
     ++_placeVersion;
     ++_myCouponsVersion;
     ++_claimVersion;
+    _acquisitionSeq = 0;
+    _myCouponsLastSyncedAt = null;
+    _activePlaceLoadFuture = null;
     _locationVerifier.cancel();
     _syncedCatalogRevision = catalog?.syncRevision ?? 0;
     _awaitingInitialCatalogSync =
@@ -219,6 +229,7 @@ class CommercialRewardsController extends ChangeNotifier {
         if (currentPlaceId != null && catalog.find(currentPlaceId) != null) {
           unawaited(loadForPlace(currentPlaceId, force: true));
         }
+        unawaited(revalidateMyCoupons());
         return;
       }
     }
@@ -292,69 +303,93 @@ class CommercialRewardsController extends ChangeNotifier {
     placeError = null;
     notifyListeners();
 
-    try {
-      final items = await _runWithJwtRetry(
-        (token) => _service.loadEligibleCoupons(
-          token,
-          comercioId: comercioId,
-          isCurrent: current,
-        ),
-        current,
-      );
-      if (items == null || !current()) return;
-      placeCoupons = List.unmodifiable(
-        items.where((item) => item.comercioId == comercioId),
-      );
-      placeLoaded = true;
-    } on PostgrestException catch (exception) {
-      if (current()) {
-        placeError = CommercialRewardException.fromPostgrest(exception).message;
-      }
-    } on AuthServiceException catch (exception) {
-      if (current()) {
-        if (exception.kind != AuthFailure.network) {
-          placeCoupons = const [];
-          placeLoaded = false;
+    Future<void> runLoad() async {
+      try {
+        final items = await _runWithJwtRetry(
+          (token) => _service.loadEligibleCoupons(
+            token,
+            comercioId: comercioId,
+            isCurrent: current,
+          ),
+          current,
+        );
+        if (items == null || !current()) return;
+        placeCoupons = List.unmodifiable(
+          items.where((item) => item.comercioId == comercioId),
+        );
+        placeLoaded = true;
+      } on PostgrestException catch (exception) {
+        if (current()) {
+          placeError = CommercialRewardException.fromPostgrest(
+            exception,
+          ).message;
         }
-        placeError = exception.kind == AuthFailure.network
-            ? 'Revisa tu conexión y vuelve a consultar los cupones.'
-            : 'La sesión no permite consultar los cupones comerciales.';
-      }
-    } on TimeoutException {
-      if (current()) {
-        placeError =
-            const CommercialRewardException(
-              CommercialRewardErrorCode.timeout,
-            ).message;
-      }
-    } on FormatException {
-      if (current()) {
-        placeError =
-            const CommercialRewardException(
-              CommercialRewardErrorCode.invalidResponse,
-            ).message;
-      }
-    } catch (_) {
-      if (current()) {
-        placeError =
-            'No se pudieron consultar los cupones del establecimiento. Inténtalo de nuevo.';
-      }
-    } finally {
-      if (current()) {
-        placeLoading = false;
-        notifyListeners();
+      } on AuthServiceException catch (exception) {
+        if (current()) {
+          if (exception.kind != AuthFailure.network) {
+            placeCoupons = const [];
+            placeLoaded = false;
+          }
+          placeError = exception.kind == AuthFailure.network
+              ? 'Revisa tu conexión y vuelve a consultar los cupones.'
+              : 'La sesión no permite consultar los cupones comerciales.';
+        }
+      } on TimeoutException {
+        if (current()) {
+          placeError =
+              const CommercialRewardException(
+                CommercialRewardErrorCode.timeout,
+              ).message;
+        }
+      } on FormatException {
+        if (current()) {
+          placeError =
+              const CommercialRewardException(
+                CommercialRewardErrorCode.invalidResponse,
+              ).message;
+        }
+      } catch (_) {
+        if (current()) {
+          placeError =
+              'No se pudieron consultar los cupones del establecimiento. Inténtalo de nuevo.';
+        }
+      } finally {
+        if (version == _placeVersion) {
+          _activePlaceLoadFuture = null;
+        }
+        if (current()) {
+          placeLoading = false;
+          notifyListeners();
+        }
       }
     }
+
+    final future = runLoad();
+    _activePlaceLoadFuture = future;
+    await future;
   }
 
   void clearPlaceSilentlyIfMatches(String comercioId) {
     if (activeComercioId != comercioId) return;
     ++_placeVersion;
+    _activePlaceLoadFuture = null;
     activeComercioId = null;
     placeCoupons = const [];
     placeLoading = false;
     placeLoaded = false;
     placeError = null;
+  }
+
+  Future<bool> revalidateMyCoupons({bool force = false}) async {
+    if (_disposed || !available || myCouponsLoading) return false;
+    final lastSyncedAt = _myCouponsLastSyncedAt;
+    if (!force && lastSyncedAt != null) {
+      final elapsed = _clock().toUtc().difference(lastSyncedAt);
+      if (!elapsed.isNegative && elapsed < minMyCouponsRevalidateInterval) {
+        return false;
+      }
+    }
+    return refreshMyCoupons(force: force);
   }
 
   Future<bool> refreshMyCoupons({bool force = false}) async {
@@ -363,6 +398,7 @@ class CommercialRewardsController extends ChangeNotifier {
 
     final session = _session;
     final version = ++_myCouponsVersion;
+    final startAcquisitionSeq = _acquisitionSeq;
     bool current() =>
         !_disposed &&
         available &&
@@ -382,24 +418,47 @@ class CommercialRewardsController extends ChangeNotifier {
       if (items == null || !current()) return false;
       myCoupons = List.unmodifiable(items);
       myCouponsLoaded = true;
-      final serverTokens = {for (final item in items) item.tokenCanje};
-      final serverCouponIds = {
-        for (final item in items)
-          if (item.couponId != null) item.couponId!,
-      };
+      _myCouponsLastSyncedAt = _clock().toUtc();
+      final serverTokens = <String>{};
+      final serverCouponIds = <String>{};
+      for (final item in items) {
+        serverTokens.add(item.tokenCanje);
+        final cid = item.couponId;
+        if (cid == null) continue;
+        serverCouponIds.add(cid);
+        if (CommercialPlace.isValidUuid(cid) &&
+            CommercialPlace.isValidUuid(item.tokenCanje) &&
+            cid != item.acquisitionId &&
+            item.tokenCanje != cid &&
+            item.tokenCanje != item.acquisitionId) {
+          _knownTokenByCouponId[cid] = item.tokenCanje;
+        }
+      }
       _recentAcquiredByCouponId.removeWhere(
         (couponId, local) =>
-            serverTokens.contains(local.tokenCanje) ||
+            local.seq <= startAcquisitionSeq ||
+            serverTokens.contains(local.coupon.tokenCanje) ||
             serverCouponIds.contains(couponId),
+      );
+      _knownTokenByCouponId.removeWhere(
+        (cid, token) =>
+            !serverTokens.contains(token) &&
+            !serverCouponIds.contains(cid) &&
+            !_recentAcquiredByCouponId.containsKey(cid),
       );
       final nowUtc = _clock().toUtc();
       final activeCouponId = claimCouponId;
       final activeToken = claimedToken;
-      final remoteActive = items.where(
-        (item) =>
-            (activeToken != null && item.tokenCanje == activeToken) ||
-            (activeCouponId != null && item.couponId == activeCouponId),
-      );
+      final activeKnownToken = activeCouponId == null
+          ? null
+          : _knownTokenByCouponId[activeCouponId];
+      final remoteActive = items.where((item) {
+        if (activeCouponId != null && item.couponId != null) {
+          return item.couponId == activeCouponId;
+        }
+        return (activeToken != null && item.tokenCanje == activeToken) ||
+            (activeKnownToken != null && item.tokenCanje == activeKnownToken);
+      });
       if (remoteActive.any((item) {
         final status = item.statusAt(nowUtc);
         return status == UserCouponStatus.redeemed ||
@@ -410,18 +469,25 @@ class CommercialRewardsController extends ChangeNotifier {
           claimStep = RewardClaimStep.idle;
         }
       }
+      claimRefreshMyCouponsWarning = false;
       succeeded = true;
     } on PostgrestException catch (exception) {
       if (current()) {
-        myCouponsError = CommercialRewardException.fromPostgrest(
-          exception,
-        ).message;
+        final mapped = CommercialRewardException.fromPostgrest(exception);
+        if (mapped.code == CommercialRewardErrorCode.permission ||
+            mapped.code == CommercialRewardErrorCode.session) {
+          myCoupons = const [];
+          myCouponsLoaded = false;
+          _myCouponsLastSyncedAt = null;
+        }
+        myCouponsError = mapped.message;
       }
     } on AuthServiceException catch (exception) {
       if (current()) {
         if (exception.kind != AuthFailure.network) {
           myCoupons = const [];
           myCouponsLoaded = false;
+          _myCouponsLastSyncedAt = null;
         }
         myCouponsError = exception.kind == AuthFailure.network
             ? 'Revisa tu conexión y vuelve a consultar tus cupones.'
@@ -488,6 +554,51 @@ class CommercialRewardsController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<({CommercialPlace? place, CommercialCoupon? coupon})>
+  _revalidateCommercialState({
+    required CommercialPlace fallbackPlace,
+    required CommercialCoupon fallbackCoupon,
+    required bool Function() currentClaim,
+  }) async {
+    final catalog = this.catalog;
+    if (catalog != null && catalog.available) {
+      final beforeSync = catalog.syncRevision;
+      await catalog.revalidate(force: true);
+      if (!currentClaim()) return (place: null, coupon: null);
+      if (catalog.syncRevision != beforeSync) {
+        if (activeComercioId == fallbackPlace.id &&
+            _activePlaceLoadFuture != null) {
+          await _activePlaceLoadFuture;
+        }
+      } else if (activeComercioId == fallbackPlace.id &&
+          _activePlaceLoadFuture != null) {
+        await _activePlaceLoadFuture;
+      } else if (!placeLoading) {
+        await loadForPlace(fallbackPlace.id, force: true);
+      }
+    } else if (activeComercioId == fallbackPlace.id &&
+        _activePlaceLoadFuture != null) {
+      await _activePlaceLoadFuture;
+    } else if (!placeLoading) {
+      await loadForPlace(fallbackPlace.id, force: true);
+    }
+
+    if (!currentClaim()) return (place: null, coupon: null);
+
+    final latestPlace = (catalog != null && catalog.loaded)
+        ? catalog.find(fallbackPlace.id)
+        : fallbackPlace;
+    if (latestPlace == null) return (place: null, coupon: null);
+
+    CommercialCoupon? latestCoupon = fallbackCoupon;
+    if (activeComercioId == latestPlace.id && placeLoaded) {
+      latestCoupon = placeCoupons
+          .where((item) => item.id == fallbackCoupon.id)
+          .firstOrNull;
+    }
+    return (place: latestPlace, coupon: latestCoupon);
+  }
+
   Future<void> unlockRiddle({
     required CommercialPlace place,
     required CommercialCoupon coupon,
@@ -530,7 +641,37 @@ class CommercialRewardsController extends ChangeNotifier {
     claimRefreshMyCouponsWarning = false;
     notifyListeners();
 
-    final locationResult = await _locationVerifier.verify(place.point);
+    final fresh = await _revalidateCommercialState(
+      fallbackPlace: place,
+      fallbackCoupon: coupon,
+      currentClaim: currentClaim,
+    );
+    if (!currentClaim()) return;
+
+    final effectivePlace = fresh.place;
+    final effectiveCoupon = fresh.coupon;
+    if (effectivePlace == null || effectiveCoupon == null) {
+      claimStep = RewardClaimStep.error;
+      claimError =
+          const CommercialRewardException(
+            CommercialRewardErrorCode.cuponNoDisponible,
+          ).message;
+      notifyListeners();
+      return;
+    }
+
+    if (!effectiveCoupon.requiresRiddle) {
+      riddleQuestion = null;
+      claimStep = RewardClaimStep.riddleReady;
+      claimError = null;
+      claimCanOpenSettings = false;
+      notifyListeners();
+      return;
+    }
+
+    final locationResult = await _locationVerifier.verify(
+      effectivePlace.confirmedPoint,
+    );
     if (!currentClaim()) return;
 
     if (!locationResult.isVerified || locationResult.reading == null) {
@@ -549,7 +690,7 @@ class CommercialRewardsController extends ChangeNotifier {
       final question = await _runWithJwtRetry(
         (token) => _service.fetchNearbyRiddle(
           token,
-          couponId: coupon.id,
+          couponId: effectiveCoupon.id,
           latitude: reading.latitude,
           longitude: reading.longitude,
           accuracyMeters: reading.horizontalAccuracy!,
@@ -568,8 +709,16 @@ class CommercialRewardsController extends ChangeNotifier {
       claimError = mapped.message;
       claimStep = RewardClaimStep.error;
       if (mapped.code == CommercialRewardErrorCode.cuponNoDisponible ||
-          mapped.code == CommercialRewardErrorCode.cuponAgotado) {
-        unawaited(loadForPlace(place.id, force: true));
+          mapped.code == CommercialRewardErrorCode.cuponAgotado ||
+          mapped.code == CommercialRewardErrorCode.acertijoNoDisponible) {
+        unawaited(loadForPlace(effectivePlace.id, force: true));
+      } else if (mapped.code ==
+              CommercialRewardErrorCode.ubicacionComercialNoDisponible ||
+          mapped.code == CommercialRewardErrorCode.fueraDelRadio) {
+        final cat = catalog;
+        if (cat != null && cat.available) {
+          unawaited(cat.revalidate(force: true));
+        }
       }
     } on AuthServiceException catch (exception) {
       if (!currentClaim()) return;
@@ -635,9 +784,9 @@ class CommercialRewardsController extends ChangeNotifier {
       claimCouponId = coupon.id;
     }
 
-    final hasRiddle = coupon.requiresRiddle && riddleQuestion != null;
+    final initialHasRiddle = coupon.requiresRiddle && riddleQuestion != null;
     final trimmedAnswer = answer?.trim();
-    if (hasRiddle && (trimmedAnswer == null || trimmedAnswer.isEmpty)) {
+    if (initialHasRiddle && (trimmedAnswer == null || trimmedAnswer.isEmpty)) {
       claimError =
           const CommercialRewardException(
             CommercialRewardErrorCode.respuestaRequerida,
@@ -665,14 +814,61 @@ class CommercialRewardsController extends ChangeNotifier {
     claimRefreshMyCouponsWarning = false;
     notifyListeners();
 
+    final fresh = await _revalidateCommercialState(
+      fallbackPlace: place,
+      fallbackCoupon: coupon,
+      currentClaim: currentClaim,
+    );
+    if (!currentClaim()) return;
+
+    final effectivePlace = fresh.place;
+    final effectiveCoupon = fresh.coupon;
+    if (effectivePlace == null || effectiveCoupon == null) {
+      claimStep = RewardClaimStep.error;
+      claimError =
+          const CommercialRewardException(
+            CommercialRewardErrorCode.cuponNoDisponible,
+          ).message;
+      notifyListeners();
+      return;
+    }
+
+    if (effectiveCoupon.requiresRiddle && riddleQuestion == null) {
+      claimStep = RewardClaimStep.error;
+      claimError =
+          const CommercialRewardException(
+            CommercialRewardErrorCode.respuestaRequerida,
+          ).message;
+      notifyListeners();
+      return;
+    }
+
+    final effectiveHasRiddle =
+        effectiveCoupon.requiresRiddle && riddleQuestion != null;
+    if (effectiveHasRiddle &&
+        (trimmedAnswer == null || trimmedAnswer.isEmpty)) {
+      claimError =
+          const CommercialRewardException(
+            CommercialRewardErrorCode.respuestaRequerida,
+          ).message;
+      claimCanOpenSettings = false;
+      claimStep = RewardClaimStep.riddleReady;
+      notifyListeners();
+      return;
+    }
+
     // Revalidación GPS obligatoria inmediatamente antes de obtener el cupón.
-    final locationResult = await _locationVerifier.verify(place.point);
+    final locationResult = await _locationVerifier.verify(
+      effectivePlace.confirmedPoint,
+    );
     if (!currentClaim()) return;
 
     if (!locationResult.isVerified || locationResult.reading == null) {
       claimError = locationResult.userMessage;
       claimCanOpenSettings = locationResult.canOpenSettings;
-      claimStep = hasRiddle ? RewardClaimStep.riddleReady : RewardClaimStep.error;
+      claimStep = effectiveHasRiddle
+          ? RewardClaimStep.riddleReady
+          : RewardClaimStep.error;
       notifyListeners();
       return;
     }
@@ -686,56 +882,67 @@ class CommercialRewardsController extends ChangeNotifier {
       acquiredToken = await _runWithJwtRetry(
         (token) => _service.claimNearbyCoupon(
           token,
-          couponId: coupon.id,
+          couponId: effectiveCoupon.id,
           latitude: reading.latitude,
           longitude: reading.longitude,
           accuracyMeters: reading.horizontalAccuracy!,
           capturedAtUtc: reading.timestamp,
-          answer: hasRiddle ? trimmedAnswer : null,
+          answer: effectiveHasRiddle ? trimmedAnswer : null,
         ),
         currentClaim,
       );
       if (acquiredToken == null || !currentClaim()) return;
 
+      final validToken = acquiredToken.trim();
+      if (!CommercialPlace.isValidUuid(validToken) ||
+          validToken == effectiveCoupon.id) {
+        throw const FormatException('Token individual de canje inválido.');
+      }
+
       final nowUtc = _clock().toUtc();
-      _knownTokenByCouponId[coupon.id] = acquiredToken;
+      _knownTokenByCouponId[effectiveCoupon.id] = validToken;
       final remoteMatch = myCoupons
           .where(
-            (item) =>
-                item.tokenCanje == acquiredToken || item.couponId == coupon.id,
+            (item) => item.couponId != null
+                ? item.couponId == effectiveCoupon.id
+                : item.tokenCanje == validToken,
           )
           .firstOrNull;
       if (remoteMatch != null) {
-        _recentAcquiredByCouponId.remove(coupon.id);
+        _recentAcquiredByCouponId.remove(effectiveCoupon.id);
         final remoteStatus = remoteMatch.statusAt(nowUtc);
         if (remoteStatus == UserCouponStatus.redeemed ||
             remoteStatus == UserCouponStatus.expired) {
           claimedToken = null;
           claimStep = RewardClaimStep.idle;
         } else {
-          claimedToken = acquiredToken;
+          claimedToken = validToken;
           claimStep = RewardClaimStep.claimed;
         }
       } else {
-        claimedToken = acquiredToken;
+        claimedToken = validToken;
         claimStep = RewardClaimStep.claimed;
-        final previous = _recentAcquiredByCouponId[coupon.id];
-        _recentAcquiredByCouponId[coupon.id] = UserCoupon(
-          tokenCanje: acquiredToken,
-          couponId: coupon.id,
-          recordId: previous?.recordId,
-          comercioId: place.id,
-          comercioName: place.name,
-          title: coupon.title,
-          description: coupon.description,
-          obtainedAt: previous?.tokenCanje == acquiredToken
-              ? previous?.obtainedAt
-              : nowUtc,
-          startsAt: coupon.startsAt,
-          expiresAt: coupon.expiresAt,
-          redeemedAt: null,
-          isRedeemed: false,
-          rawStatus: null,
+        final previous = _recentAcquiredByCouponId[effectiveCoupon.id]?.coupon;
+        final seq = ++_acquisitionSeq;
+        _recentAcquiredByCouponId[effectiveCoupon.id] = (
+          coupon: UserCoupon(
+            tokenCanje: validToken,
+            couponId: effectiveCoupon.id,
+            recordId: previous?.recordId,
+            comercioId: effectivePlace.id,
+            comercioName: effectivePlace.name,
+            title: effectiveCoupon.title,
+            description: effectiveCoupon.description,
+            obtainedAt: previous?.tokenCanje == validToken
+                ? previous?.obtainedAt
+                : nowUtc,
+            startsAt: effectiveCoupon.startsAt,
+            expiresAt: effectiveCoupon.expiresAt,
+            redeemedAt: null,
+            isRedeemed: false,
+            rawStatus: null,
+          ),
+          seq: seq,
         );
       }
       claimError = null;
@@ -747,20 +954,33 @@ class CommercialRewardsController extends ChangeNotifier {
       claimError = mapped.message;
       if ((mapped.code == CommercialRewardErrorCode.respuestaIncorrecta ||
               mapped.code == CommercialRewardErrorCode.respuestaRequerida) &&
-          hasRiddle) {
+          effectiveHasRiddle) {
         claimStep = RewardClaimStep.riddleReady;
       } else {
         claimStep = RewardClaimStep.error;
-        if (mapped.code == CommercialRewardErrorCode.cuponNoDisponible ||
-            mapped.code == CommercialRewardErrorCode.cuponAgotado) {
-          unawaited(loadForPlace(place.id, force: true));
+        if (mapped.code == CommercialRewardErrorCode.respuestaRequerida) {
+          riddleQuestion = null;
+          unawaited(loadForPlace(effectivePlace.id, force: true));
+        } else if (mapped.code == CommercialRewardErrorCode.cuponNoDisponible ||
+            mapped.code == CommercialRewardErrorCode.cuponAgotado ||
+            mapped.code == CommercialRewardErrorCode.acertijoNoDisponible) {
+          unawaited(loadForPlace(effectivePlace.id, force: true));
+        } else if (mapped.code ==
+                CommercialRewardErrorCode.ubicacionComercialNoDisponible ||
+            mapped.code == CommercialRewardErrorCode.fueraDelRadio) {
+          final cat = catalog;
+          if (cat != null && cat.available) {
+            unawaited(cat.revalidate(force: true));
+          }
         }
       }
       notifyListeners();
       return;
     } on AuthServiceException catch (exception) {
       if (!currentClaim()) return;
-      claimStep = hasRiddle ? RewardClaimStep.riddleReady : RewardClaimStep.error;
+      claimStep = effectiveHasRiddle
+          ? RewardClaimStep.riddleReady
+          : RewardClaimStep.error;
       claimError = exception.kind == AuthFailure.network
           ? const CommercialRewardException(
               CommercialRewardErrorCode.network,
@@ -772,7 +992,9 @@ class CommercialRewardsController extends ChangeNotifier {
       return;
     } on TimeoutException {
       if (!currentClaim()) return;
-      claimStep = hasRiddle ? RewardClaimStep.riddleReady : RewardClaimStep.error;
+      claimStep = effectiveHasRiddle
+          ? RewardClaimStep.riddleReady
+          : RewardClaimStep.error;
       claimError =
           const CommercialRewardException(
             CommercialRewardErrorCode.timeout,
@@ -781,7 +1003,9 @@ class CommercialRewardsController extends ChangeNotifier {
       return;
     } on FormatException {
       if (!currentClaim()) return;
-      claimStep = hasRiddle ? RewardClaimStep.riddleReady : RewardClaimStep.error;
+      claimStep = effectiveHasRiddle
+          ? RewardClaimStep.riddleReady
+          : RewardClaimStep.error;
       claimError =
           const CommercialRewardException(
             CommercialRewardErrorCode.invalidResponse,
@@ -790,7 +1014,9 @@ class CommercialRewardsController extends ChangeNotifier {
       return;
     } catch (_) {
       if (!currentClaim()) return;
-      claimStep = hasRiddle ? RewardClaimStep.riddleReady : RewardClaimStep.error;
+      claimStep = effectiveHasRiddle
+          ? RewardClaimStep.riddleReady
+          : RewardClaimStep.error;
       claimError =
           const CommercialRewardException(
             CommercialRewardErrorCode.unexpected,
@@ -822,6 +1048,9 @@ class CommercialRewardsController extends ChangeNotifier {
     ++_placeVersion;
     ++_myCouponsVersion;
     ++_claimVersion;
+    _acquisitionSeq = 0;
+    _myCouponsLastSyncedAt = null;
+    _activePlaceLoadFuture = null;
     catalog?.removeListener(_catalogChanged);
     _auth.removeListener(_sessionChanged);
     _locationVerifier.cancel();

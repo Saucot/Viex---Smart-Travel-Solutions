@@ -160,41 +160,65 @@ class UserCoupon {
   final bool isRedeemed;
   final String? rawStatus;
 
+  String? get acquisitionId => recordId;
+
   static UserCoupon? fromRow(Map row) {
     // El token individual de canje debe provenir exclusivamente de `token_canje`.
     final tokenCanje = _validUuidOrNull(row['token_canje']);
     if (tokenCanje == null) return null;
 
-    final explicitCouponId = _validUuidOrNull(row['cupon_id']);
-    final explicitRecordId = _validUuidOrNull(row['usuario_cupon_id']);
-    final fallbackId = _validUuidOrNull(row['id']);
-    final recordId = explicitRecordId ?? fallbackId;
-    final couponId =
-        explicitCouponId ?? (explicitRecordId == null ? fallbackId : null);
+    final rawCouponId = row['cupon_id'];
+    final couponId = _validUuidOrNull(rawCouponId);
+    if (rawCouponId != null && couponId == null) return null;
 
-    final comercioId = _validUuidOrNull(row['comercio_id']);
+    final rawAcquisitionId =
+        row['adquisicion_id'] ?? row['usuario_cupon_id'] ?? row['id'];
+    final recordId = _validUuidOrNull(rawAcquisitionId);
+    if (rawAcquisitionId != null && recordId == null) return null;
+
+    if (couponId != null && recordId != null && couponId == recordId) {
+      return null;
+    }
+    if (tokenCanje == couponId || tokenCanje == recordId) {
+      return null;
+    }
+
+    final rawComercioId = row['comercio_id'];
+    final comercioId = _validUuidOrNull(rawComercioId);
+    if (rawComercioId != null && comercioId == null) return null;
+
     final comercioName =
         _normalizedText(row['comercio_nombre']) ??
         _normalizedText(row['nombre_comercio']);
     final title =
         _normalizedText(row['titulo']) ??
-        _normalizedText(row['cupon_titulo']) ??
-        'Cupón obtenido';
-    final description =
-        _normalizedText(row['descripcion']) ??
-        _normalizedText(row['cupon_descripcion']);
+        _normalizedText(row['cupon_titulo']);
+    if (title == null) return null;
 
-    final obtainedAt =
-        _parseUtcTimestamp(row['obtenido_at']) ??
-        _parseUtcTimestamp(row['obtenido_en']) ??
-        _parseUtcTimestamp(row['fecha_obtencion']) ??
-        _parseUtcTimestamp(row['created_at']);
-    final startsAt = _parseUtcTimestamp(row['fecha_inicio']);
-    final expiresAt = _parseUtcTimestamp(row['fecha_expiracion']);
-    final redeemedAt =
-        _parseUtcTimestamp(row['canjeado_at']) ??
-        _parseUtcTimestamp(row['canjeado_en']) ??
-        _parseUtcTimestamp(row['fecha_canje']);
+    final rawDescription = row['descripcion'] ?? row['cupon_descripcion'];
+    if (rawDescription != null && rawDescription is! String) return null;
+    final description = _normalizedText(rawDescription);
+
+    final rawObtainedAt =
+        row['obtenido_at'] ??
+        row['obtenido_en'] ??
+        row['fecha_obtencion'] ??
+        row['created_at'];
+    final obtainedAt = _parseUtcTimestamp(rawObtainedAt);
+    if (rawObtainedAt != null && obtainedAt == null) return null;
+
+    final rawStartsAt = row['fecha_inicio'];
+    final startsAt = _parseUtcTimestamp(rawStartsAt);
+    if (rawStartsAt != null && startsAt == null) return null;
+
+    final rawExpiresAt = row['fecha_expiracion'];
+    final expiresAt = _parseUtcTimestamp(rawExpiresAt);
+    if (rawExpiresAt != null && expiresAt == null) return null;
+
+    final rawRedeemedAt =
+        row['canjeado_at'] ?? row['canjeado_en'] ?? row['fecha_canje'];
+    final redeemedAt = _parseUtcTimestamp(rawRedeemedAt);
+    if (rawRedeemedAt != null && redeemedAt == null) return null;
 
     final rawStatus = _normalizedText(row['estado']);
     final normalizedStatus = rawStatus == null

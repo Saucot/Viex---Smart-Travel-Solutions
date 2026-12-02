@@ -11,6 +11,7 @@ import 'package:viex/controllers/commercial_experience_controller.dart';
 import 'package:viex/controllers/commercial_rewards_controller.dart';
 import 'package:viex/controllers/gps_controller.dart';
 import 'package:viex/controllers/itinerary_controller.dart';
+import 'package:viex/controllers/mission_controller.dart';
 import 'package:viex/main.dart';
 import 'package:viex/models/commercial_experience.dart';
 import 'package:viex/models/commercial_place.dart';
@@ -88,11 +89,13 @@ class _RewardsRig {
     authController: auth,
     itineraryController: itineraries,
     budgetController: budget,
+    missionController: missions,
     catalog: catalog,
     experiences: experiences,
     rewards: rewards,
     clock: now,
   );
+  late final missions = MissionController(authController: auth);
 
   Future<void> mount(
     WidgetTester tester,
@@ -111,6 +114,7 @@ class _RewardsRig {
 
     addTearDown(() async {
       router.dispose();
+      missions.dispose();
       rewards.dispose();
       verifier.dispose();
       gps.dispose();
@@ -580,6 +584,372 @@ void main() {
       );
       expect(find.text('Cupón obtenido'), findsNothing);
       expect(find.byType(RewardQrCodeWidget), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'H-01: MyCouponsView actualiza al abrir, al cerrar modal QR, al volver y advierte estado sin confirmar ante error',
+    (tester) async {
+      final owned = userCouponFixture(
+        301,
+        coupon: 1,
+        acquisition: 31,
+        comercio: 1,
+        title: 'Bebida de bienvenida',
+      );
+      final rig = _RewardsRig(
+        places: [place1],
+        myCoupons: [owned],
+        now: () => now,
+      );
+
+      await rig.mount(tester, '/mis-cupones');
+      final afterOpenCalls = rig.rewardBackend.myCouponsCalls;
+      expect(afterOpenCalls, greaterThanOrEqualTo(1));
+      expect(find.text('Mostrar QR de canje'), findsOneWidget);
+
+      // Al cerrar modal QR se consulta mis_cupones; si B2B ya canjeó el cupón, oculta QR.
+      rig.rewardBackend.myCoupons = [
+        userCouponFixture(
+          301,
+          coupon: 1,
+          acquisition: 31,
+          comercio: 1,
+          title: 'Bebida de bienvenida',
+          canjeado: true,
+          redeemedAt: now,
+          estado: 'canjeado',
+        ),
+      ];
+      await _scrollAndTap(tester, find.text('Mostrar QR de canje'));
+      expect(find.byType(RewardQrCodeWidget), findsOneWidget);
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+
+      expect(rig.rewardBackend.myCouponsCalls, afterOpenCalls + 1);
+      expect(find.text('Mostrar QR de canje'), findsNothing);
+      expect(find.text('Canjeado'), findsWidgets);
+
+      // Si luego se vuelve a otro cupón disponible y ocurre error al reintentar al volver (didPopNext),
+      // no presenta el estado previo como confirmado.
+      rig.rewardBackend.myCoupons = [owned];
+      await rig.rewards.refreshMyCoupons(force: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Obtenido · Disponible'), findsOneWidget);
+
+      rig.rewardBackend.myCouponsHandler = (_) async =>
+          throw StateError('sin conexión');
+      rig.router.push('/comercio/${place1.id}');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Estado sin confirmar'), findsOneWidget);
+      expect(
+        find.text(
+          'No se pudo confirmar el estado actual con el servidor. La información mostrada puede estar desactualizada.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'H-03, H-06 y H-08: RewardClaimView exige domicilio confirmado, refleja cambio a acertijo y conserva CUPON_AGOTADO al desaparecer',
+    (tester) async {
+      final legacyOnlyPlace = CommercialPlace.fromRows(
+        commercialRow(1, name: 'Café Legacy', latitude: 25.54389, longitude: -103.41898),
+        const [],
+      )!;
+      final couponDirect = couponFixture(
+        1,
+        comercio: 1,
+        title: 'Promo dinámica',
+        requiresRiddle: false,
+      );
+      final couponRiddle = couponFixture(
+        1,
+        comercio: 1,
+        title: 'Promo dinámica',
+        requiresRiddle: true,
+      );
+      final rigLegacy = _RewardsRig(
+        places: [legacyOnlyPlace],
+        coupons: [couponDirect],
+        now: () => now,
+      );
+      rigLegacy.locationBackend.result = readingAt();
+      await rigLegacy.mount(
+        tester,
+        '/comercio/${legacyOnlyPlace.id}/recompensa/${couponDirect.id}',
+      );
+      expect(
+        find.text(
+          'Este establecimiento no cuenta con una ubicación confirmada para validar recompensas.',
+        ),
+        findsOneWidget,
+      );
+      await _scrollAndTap(tester, find.text('Obtener cupón'));
+      expect(rigLegacy.rewardBackend.claimCalls, 0);
+      expect(rigLegacy.rewards.claimError, contains('ubicación confirmada'));
+
+      // Escenario H-03 y H-06 en establecimiento con domicilio confirmado.
+      final rig = _RewardsRig(
+        places: [place1],
+        coupons: [couponDirect],
+        now: () => now,
+      );
+      rig.locationBackend.result = readingAt();
+      await rig.mount(
+        tester,
+        '/comercio/${place1.id}/recompensa/${couponDirect.id}',
+      );
+      expect(find.text('Obtener cupón'), findsOneWidget);
+
+      // B2B activa acertijo mientras el turista está en la ficha y RPC responde RESPUESTA_REQUERIDA.
+      rig.rewardBackend.coupons = [couponRiddle];
+      rig.rewardBackend.claimHandler = (_) async =>
+          throw const PostgrestException(
+            message: 'RESPUESTA_REQUERIDA',
+            code: 'P0001',
+          );
+      await _scrollAndTap(tester, find.text('Obtener cupón'));
+      expect(find.text('Verificar ubicación y ver acertijo'), findsOneWidget);
+
+      // Ahora B2B agota/retira el cupón y claimNearbyCoupon responde CUPON_AGOTADO:
+      // aunque la recarga deje placeCoupons vacío, se conserva el mensaje específico del backend.
+      await _scrollAndTap(
+        tester,
+        find.text('Verificar ubicación y ver acertijo'),
+      );
+      expect(find.text('Acertijo del comercio'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Arábica');
+      rig.rewardBackend.claimHandler = (_) async {
+        rig.rewardBackend.coupons = const [];
+        throw const PostgrestException(
+          message: 'CUPON_AGOTADO',
+          code: 'P0001',
+        );
+      };
+      await _scrollAndTap(tester, find.text('Enviar respuesta y obtener cupón'));
+      expect(
+        find.text('Este cupón alcanzó su límite de canjes y ya está agotado.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'H-09: sesión autenticada no muestra contenido comercial o misiones ficticias y modo invitado conserva demostración',
+    (tester) async {
+      final rig = _RewardsRig(
+        places: const [],
+        myCoupons: [
+          userCouponFixture(1, coupon: 1, acquisition: 1, title: 'Cupón real'),
+        ],
+        now: () => now,
+      );
+      await rig.mount(tester, '/inicio');
+      expect(find.text('Explorar demostración'), findsNothing);
+      expect(find.text('Acertijo del día'), findsNothing);
+      expect(find.text('Catálogo de demostración'), findsNothing);
+
+      rig.router.go('/misiones');
+      await tester.pumpAndSettle();
+      expect(find.text('Misiones de demostración · progreso local'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Aún no hay misiones reales disponibles para esta cuenta.'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('Aún no hay misiones reales disponibles para esta cuenta.'),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Ver Mis cupones'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Recompensas comerciales'), findsOneWidget);
+      expect(find.text('Ver Mis cupones'), findsOneWidget);
+
+      rig.router.go('/misiones/progreso');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Aún no hay misiones reales para esta cuenta.'),
+        findsOneWidget,
+      );
+
+      // Al cerrar sesión, modo invitado conserva catálogo de demostración claramente etiquetado.
+      await rig.auth.signOut();
+      await tester.pumpAndSettle();
+      rig.router.go('/inicio');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Selección de demostración'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Selección de demostración'), findsOneWidget);
+
+      rig.router.go('/misiones');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Misiones de demostración · progreso local'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Misiones de demostración · progreso local'), findsOneWidget);
+
+      rig.router.go('/explorar');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Catálogo de demostración'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Catálogo de demostración'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Punto 2: al fallar revalidación de mis_cupones se oculta QR y acciones de mostrar QR en Mis cupones, Ficha y Recompensa hasta reintentar con éxito',
+    (tester) async {
+      final coupon = couponFixture(
+        1,
+        comercio: 1,
+        title: 'Promo revalidada',
+        requiresRiddle: false,
+      );
+      final owned = userCouponFixture(
+        401,
+        coupon: 1,
+        acquisition: 41,
+        comercio: 1,
+        title: 'Promo revalidada',
+      );
+      final rig = _RewardsRig(
+        places: [place1],
+        coupons: [coupon],
+        myCoupons: [owned],
+        now: () => now,
+      );
+
+      // 1. MyCouponsView: falla al reintentar -> oculta "Mostrar QR de canje" y advierte estado sin confirmar.
+      await rig.mount(tester, '/mis-cupones');
+      expect(find.text('Mostrar QR de canje'), findsOneWidget);
+
+      var failMyCoupons = true;
+      rig.rewardBackend.myCouponsHandler = (_) async {
+        if (failMyCoupons) throw StateError('red caída');
+        return rig.rewardBackend.myCoupons;
+      };
+      await _scrollAndTap(tester, find.byTooltip('Actualizar cupones'));
+      expect(find.text('Estado sin confirmar'), findsOneWidget);
+      expect(find.text('Mostrar QR de canje'), findsNothing);
+
+      // 2. CommercialDetailView: con error vigente en mis_cupones oculta "Ver mi QR".
+      rig.router.push('/comercio/${place1.id}');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Estado sin confirmar'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Estado sin confirmar'), findsOneWidget);
+      expect(find.text('Ver mi QR'), findsNothing);
+      expect(find.text('Reintentar actualización'), findsOneWidget);
+
+      // 3. RewardClaimView: sin revalidación confirmada no muestra el QR de un cupón previamente obtenido.
+      rig.router.push('/comercio/${place1.id}/recompensa/${coupon.id}');
+      await tester.pumpAndSettle();
+      expect(find.text('Estado sin confirmar'), findsOneWidget);
+      expect(find.text('Cupón obtenido'), findsNothing);
+      expect(find.byType(RewardQrCodeWidget), findsNothing);
+
+      // Reintento exitoso recupera estado confirmado y QR válido.
+      failMyCoupons = false;
+      await _scrollAndTap(tester, find.text('Reintentar actualización'));
+      expect(find.text('Cupón obtenido'), findsOneWidget);
+      expect(find.byType(RewardQrCodeWidget), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Ver mi QR'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Ver mi QR'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Mostrar QR de canje'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Punto 3: sesión autenticada sin servicios comerciales disponibles nunca muestra contenido ni retos de demostración',
+    (tester) async {
+      final authBackend = FakeAuthService()..user = testAuthUser;
+      addTearDown(authBackend.close);
+      await tester.pumpWidget(MyApp(authService: authBackend));
+      await tester.pumpAndSettle();
+
+      final router = GoRouter.of(tester.element(find.byType(Scaffold).first));
+      router.go('/inicio');
+      await tester.pumpAndSettle();
+      expect(find.text('Selección de demostración'), findsNothing);
+      expect(find.text('Explorar demostración'), findsNothing);
+      expect(
+        find.textContaining('demostración local'),
+        findsNothing,
+      );
+
+      router.go('/explorar');
+      await tester.pumpAndSettle();
+      expect(find.text('Catálogo de demostración'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('El catálogo de experiencias aún no está disponible.'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('El catálogo de experiencias aún no está disponible.'),
+        findsOneWidget,
+      );
+
+      router.go('/misiones');
+      await tester.pumpAndSettle();
+      expect(find.text('Misiones de demostración · progreso local'), findsNothing);
+      expect(find.byKey(const ValueKey('mission-demo-mission-01')), findsNothing);
+      expect(find.text('Acertijo del día'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Los servicios comerciales no están disponibles en este momento.'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('Los servicios comerciales no están disponibles en este momento.'),
+        findsOneWidget,
+      );
+
+      router.go('/misiones/progreso');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Aún no hay misiones reales para esta cuenta.'),
+        findsOneWidget,
+      );
+
+      router.go('/experiencia/exp-1');
+      await tester.pumpAndSettle();
+      expect(find.text('Experiencia no disponible.'), findsOneWidget);
+
+      router.go('/misiones/acertijo-del-dia');
+      await tester.pumpAndSettle();
+      expect(find.text('Acertijo de demostración'), findsNothing);
+      expect(find.text('Próximamente'), findsOneWidget);
     },
   );
 }

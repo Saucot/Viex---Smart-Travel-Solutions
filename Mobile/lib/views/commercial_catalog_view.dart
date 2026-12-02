@@ -366,6 +366,8 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
   ModalRoute<dynamic>? _route;
   bool _experienceLoadScheduled = false;
   bool _rewardsLoadScheduled = false;
+  bool _catalogRevalidateScheduled = false;
+  bool _returnRefreshScheduled = false;
 
   DateTime _nowUtc() => (widget.now ?? DateTime.now)().toUtc();
 
@@ -373,6 +375,7 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
   void initState() {
     super.initState();
     _scheduleExpiry();
+    _scheduleCatalogRevalidate();
     _scheduleExperienceLoad();
     _scheduleRewardsLoad();
   }
@@ -389,8 +392,56 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
 
   @override
   void didPopNext() {
-    _scheduleExperienceLoad();
-    _scheduleRewardsLoad();
+    _scheduleReturnRefresh();
+  }
+
+  void _scheduleCatalogRevalidate() {
+    if (_catalogRevalidateScheduled || !widget.catalog.available) return;
+    _catalogRevalidateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _catalogRevalidateScheduled = false;
+      if (!mounted || !(_route?.isCurrent ?? true)) return;
+      if (widget.catalog.available) {
+        unawaited(widget.catalog.revalidate());
+      }
+    });
+  }
+
+  void _scheduleReturnRefresh() {
+    if (_returnRefreshScheduled) return;
+    _returnRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _returnRefreshScheduled = false;
+      if (!mounted || !(_route?.isCurrent ?? true)) return;
+      unawaited(_refreshOnReturn(forceCatalog: false));
+    });
+  }
+
+  Future<void> _refreshOnReturn({required bool forceCatalog}) async {
+    final catalog = widget.catalog;
+    final experiences = widget.experiences;
+    final rewards = widget.rewards;
+    final beforeSync = catalog.syncRevision;
+    if (catalog.available) {
+      await catalog.revalidate(force: forceCatalog);
+    }
+    if (!mounted || !(_route?.isCurrent ?? true)) return;
+    if (catalog.available && catalog.find(widget.id) == null) return;
+    if (catalog.syncRevision == beforeSync) {
+      if (experiences != null && !experiences.placeLoading) {
+        unawaited(experiences.loadForPlace(widget.id, force: true));
+      }
+      if (rewards != null && !rewards.placeLoading) {
+        unawaited(rewards.loadForPlace(widget.id, force: true));
+      }
+    }
+    if (rewards != null) {
+      unawaited(
+        forceCatalog
+            ? rewards.refreshMyCoupons(force: true)
+            : rewards.revalidateMyCoupons(),
+      );
+    }
   }
 
   @override
@@ -648,8 +699,14 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
               coupon: items[i],
               owned: rewards.ownedCouponFor(items[i].id),
               nowUtc: nowUtc,
+              unconfirmed: rewards.myCouponsError != null,
+              onRetryMyCoupons: rewards.myCouponsLoading
+                  ? null
+                  : () => unawaited(rewards.refreshMyCoupons(force: true)),
               onOpenClaim: () =>
                   context.push('/comercio/${place.id}/recompensa/${items[i].id}'),
+              onQrSheetClosed: () =>
+                  unawaited(rewards.refreshMyCoupons(force: true)),
             ),
           ],
         ],
@@ -659,7 +716,17 @@ class _CommercialDetailViewState extends State<CommercialDetailView>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Establecimiento')),
+    appBar: AppBar(
+      title: const Text('Establecimiento'),
+      actions: [
+        if (widget.catalog.available)
+          IconButton(
+            tooltip: 'Actualizar establecimiento',
+            onPressed: () => unawaited(_refreshOnReturn(forceCatalog: true)),
+            icon: const Icon(Icons.refresh),
+          ),
+      ],
+    ),
     body: SafeArea(
       top: false,
       child: ListenableBuilder(
@@ -782,6 +849,9 @@ class _CommercialCouponCard extends StatelessWidget {
     required this.owned,
     required this.nowUtc,
     required this.onOpenClaim,
+    this.unconfirmed = false,
+    this.onRetryMyCoupons,
+    this.onQrSheetClosed,
   });
 
   final CommercialPlace place;
@@ -789,6 +859,9 @@ class _CommercialCouponCard extends StatelessWidget {
   final UserCoupon? owned;
   final DateTime nowUtc;
   final VoidCallback onOpenClaim;
+  final bool unconfirmed;
+  final VoidCallback? onRetryMyCoupons;
+  final VoidCallback? onQrSheetClosed;
 
   @override
   Widget build(BuildContext context) {
@@ -804,27 +877,32 @@ class _CommercialCouponCard extends StatelessWidget {
     final notStarted = ownedStatus == null && coupon.isNotStartedAt(nowUtc);
     final redeemed = ownedStatus == UserCouponStatus.redeemed;
     final obtainedAvailable = ownedStatus == UserCouponStatus.available;
+    final showUnconfirmed = obtainedAvailable && unconfirmed;
 
-    final statusLabel = switch (ownedStatus) {
-      UserCouponStatus.available => 'Obtenido · Disponible',
-      UserCouponStatus.redeemed => 'Canjeado',
-      UserCouponStatus.expired => 'Vencido',
-      null =>
-        expired
-            ? 'Vencido'
-            : notStarted
-            ? 'Próximamente'
-            : 'Disponible',
-    };
-    final (badgeBg, badgeFg) = switch (ownedStatus) {
-      UserCouponStatus.available => (ViexPalette.sky, ViexPalette.success),
-      UserCouponStatus.redeemed => (ViexPalette.sand, ViexPalette.blueDeep),
-      UserCouponStatus.expired => (ViexPalette.lightGrey, ViexPalette.muted),
-      null =>
-        expired || notStarted
-            ? (ViexPalette.lightGrey, ViexPalette.muted)
-            : (ViexPalette.sand, ViexPalette.blueDeep),
-    };
+    final statusLabel = showUnconfirmed
+        ? 'Estado sin confirmar'
+        : switch (ownedStatus) {
+            UserCouponStatus.available => 'Obtenido · Disponible',
+            UserCouponStatus.redeemed => 'Canjeado',
+            UserCouponStatus.expired => 'Vencido',
+            null =>
+              expired
+                  ? 'Vencido'
+                  : notStarted
+                  ? 'Próximamente'
+                  : 'Disponible',
+          };
+    final (badgeBg, badgeFg) = showUnconfirmed
+        ? (ViexPalette.lightGrey, ViexPalette.warning)
+        : switch (ownedStatus) {
+            UserCouponStatus.available => (ViexPalette.sky, ViexPalette.success),
+            UserCouponStatus.redeemed => (ViexPalette.sand, ViexPalette.blueDeep),
+            UserCouponStatus.expired => (ViexPalette.lightGrey, ViexPalette.muted),
+            null =>
+              expired || notStarted
+                  ? (ViexPalette.lightGrey, ViexPalette.muted)
+                  : (ViexPalette.sand, ViexPalette.blueDeep),
+          };
 
     final start = loc.formatMediumDate(coupon.startsAt.toLocal());
     final exp = coupon.expiresAt;
@@ -888,18 +966,33 @@ class _CommercialCouponCard extends StatelessWidget {
           Text(validityText, style: mutedStyle),
           if (coupon.redemptionLimit case final limit?)
             Text('Límite de canjes: $limit', style: mutedStyle),
-          if (obtainedAvailable && owned != null) ...[
+          if (obtainedAvailable && owned != null && !showUnconfirmed) ...[
             const SizedBox(height: 12),
             FilledButton.tonalIcon(
-              onPressed: () => showRewardQrSheet(
-                context,
-                tokenCanje: owned!.tokenCanje,
-                title: coupon.title,
-                commerceName: place.name,
-                expiresAt: owned!.expiresAt ?? coupon.expiresAt,
-              ),
+              onPressed: () async {
+                await showRewardQrSheet(
+                  context,
+                  tokenCanje: owned!.tokenCanje,
+                  title: coupon.title,
+                  commerceName: place.name,
+                  expiresAt: owned!.expiresAt ?? coupon.expiresAt,
+                );
+                if (context.mounted) {
+                  onQrSheetClosed?.call();
+                }
+              },
               icon: const Icon(Icons.qr_code_2),
               label: const Text('Ver mi QR'),
+            ),
+          ] else if (showUnconfirmed) ...[
+            const SizedBox(height: 10),
+            Text(
+              'No se pudo confirmar si este cupón sigue disponible. Reintenta antes de mostrar el QR.',
+              style: mutedStyle,
+            ),
+            TextButton(
+              onPressed: onRetryMyCoupons,
+              child: const Text('Reintentar actualización'),
             ),
           ] else if (!redeemed && !expired && !notStarted) ...[
             const SizedBox(height: 12),

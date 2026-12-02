@@ -94,6 +94,13 @@ class CommercialPlace {
   /// Texto público para distinguir registros distintos que comparten nombre.
   String? get publicLocationHint => address ?? municipality;
 
+  /// Punto confirmado y no ambiguo registrado en `public.domicilios`.
+  /// Nunca usa coordenadas heredadas (`legacy`).
+  CommercialPoint? get confirmedPoint =>
+      source == CommercialLocationSource.registered ? point : null;
+
+  bool get hasConfirmedLocation => confirmedPoint != null;
+
   String get locationLabel => switch (source) {
     CommercialLocationSource.registered => 'Punto registrado por el comercio',
     CommercialLocationSource.legacy => 'Coordenadas del registro comercial',
