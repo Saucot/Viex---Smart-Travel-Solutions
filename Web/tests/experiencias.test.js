@@ -619,19 +619,19 @@ describe("guardas de seguridad y alcance del módulo de experiencias", () => {
 
   it("no introduce service_role, eliminación física ni bypass por correo en el navegador", () => {
     const servicio = leer("lib/experiencias.js");
-    const pagina = leer("app/dashboard/experiencias/page.js");
 
-    for (const codigo of [servicio, pagina]) {
-      expect(codigo).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
-      expect(codigo).not.toContain("supabase-admin");
-      expect(codigo).not.toContain("viexcomercio@gmail.com");
-      expect(codigo).not.toMatch(/\.delete\s*\(/);
-    }
+    expect(servicio).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+    expect(servicio).not.toContain("supabase-admin");
+    expect(servicio).not.toContain("viexcomercio@gmail.com");
+    expect(servicio).not.toMatch(/\.delete\s*\(/);
+    expect(
+      fs.existsSync(path.join(process.cwd(), "app/dashboard/experiencias/page.js"))
+    ).toBe(false);
   });
 
-  it("conecta el enlace de Experiencias en el Sidebar conservando la navegación existente", () => {
+  it("conserva los enlaces originales en el Sidebar sin agregar Experiencias", () => {
     const sidebar = leer("components/Sidebar.js");
-    expect(sidebar).toContain('href: "/dashboard/experiencias"');
+    expect(sidebar).not.toContain('href: "/dashboard/experiencias"');
     expect(sidebar).toContain('href: "/dashboard"');
     expect(sidebar).toContain('href: "/dashboard/cupones"');
     expect(sidebar).toContain('href: "/dashboard/pagos"');

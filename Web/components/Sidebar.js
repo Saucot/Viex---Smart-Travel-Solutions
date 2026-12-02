@@ -4,7 +4,6 @@ import logoViex from "./IMG/imagen3.png";
 
 const links = [
   { href: "/dashboard", label: "Resumen" },
-  { href: "/dashboard/experiencias", label: "Experiencias" },
   { href: "/dashboard/cupones", label: "Cupones" },
   { href: "/dashboard/pagos", label: "Pagos (prueba)" },
   { href: "/dashboard/perfil", label: "Perfil del negocio" },

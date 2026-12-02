@@ -82,13 +82,17 @@ function crearMockSupabase({
     insertPayloads: [],
     updatePayloads: [],
     eqCalls: [],
+    comerciosOrCalls: [],
     tablas: [],
   };
 
   const construirBuilderComercios = () => {
     const builder = {
       select: vi.fn(() => builder),
-      or: vi.fn(() => builder),
+      or: vi.fn((expr) => {
+        registros.comerciosOrCalls.push(expr);
+        return builder;
+      }),
       order: vi.fn(async () => comerciosResult),
     };
     return builder;
@@ -660,16 +664,19 @@ describe("10. Compatibilidad con permisos M03 y guardas de seguridad", () => {
     expect(res.error.mensaje).toContain("Activo/Inactivo");
   });
 
-  it("garantiza que el módulo cliente no usa service_role, bypass por correo ni escrituras directas en tablas restringidas", () => {
+  it("garantiza que el módulo cliente no usa service_role, bypass por correo en la UI ni escrituras directas en tablas restringidas", () => {
     const leer = (ruta) => fs.readFileSync(path.join(process.cwd(), ruta), "utf8");
     const servicio = leer("lib/cupones-canje.js");
-    const lector = leer("components/LectorQrCanje.js");
     const pagina = leer("app/dashboard/cupones/page.js");
 
-    for (const codigo of [servicio, lector, pagina]) {
+    expect(fs.existsSync(path.join(process.cwd(), "components/LectorQrCanje.js"))).toBe(false);
+    expect(pagina).not.toContain("LectorQrCanje");
+    expect(pagina).not.toContain("viexcomercio@gmail.com");
+    expect(pagina).toContain("Administrar comercio:");
+
+    for (const codigo of [servicio, pagina]) {
       expect(codigo).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
       expect(codigo).not.toContain("supabase-admin");
-      expect(codigo).not.toContain("viexcomercio@gmail.com");
       expect(codigo).not.toMatch(/\.from\(\s*["']canjes_cupones["']\s*\)/);
       expect(codigo).not.toMatch(/\.from\(\s*["']usuarios_cupones["']\s*\)/);
       expect(codigo).not.toMatch(/\.rpc\(\s*["']obtener_cupon["']/);
@@ -678,5 +685,169 @@ describe("10. Compatibilidad con permisos M03 y guardas de seguridad", () => {
     expect(servicio).toContain('"canjear_cupon"');
     expect(servicio).toContain('"estadisticas_cupones_comercio"');
     expect(pagina).not.toMatch(/usuario_id:\s*userId/);
+  });
+});
+
+describe("11. Modo administrativo efectivo en cupones tras C76", () => {
+  it("carga comercios de terceros devueltos por RLS para viexcomercio@gmail.com con esAdmin: true sin aplicar .or()", async () => {
+    const { supabase, registros } = crearMockSupabase({
+      user: { id: USER_ID, email: "viexcomercio@gmail.com" },
+      comerciosResult: { data: [COMERCIO_PROPIO, COMERCIO_AJENO], error: null },
+    });
+
+    const res = await cargarComerciosUsuarioCupones(supabase);
+    expect(res.ok).toBe(true);
+    expect(res.esAdmin).toBe(true);
+    expect(res.comercios).toEqual([COMERCIO_PROPIO, COMERCIO_AJENO]);
+    expect(registros.comerciosOrCalls).toEqual([]);
+  });
+
+  it("permite operar datos, cupones, acertijos y canje en comercio de tercero cuando esAdmin: true", async () => {
+    const cuponTercero = {
+      id: CUPON_ID,
+      comercio_id: COMERCIO_AJENO_ID,
+      titulo: "Promo tercero",
+      codigo_qr: "VIEX-123",
+      acertijo_id: ACERTIJO_ID,
+      activo: true,
+    };
+    const acertijoTercero = {
+      id: ACERTIJO_ID,
+      comercio_id: COMERCIO_AJENO_ID,
+      pregunta: "¿Qué es?",
+      respuesta_correcta: "Sol",
+      activo: true,
+    };
+
+    const { supabase, registros } = crearMockSupabase({
+      user: { id: USER_ID, email: "viexcomercio@gmail.com" },
+      cuponesListResult: { data: [cuponTercero], error: null },
+      acertijosListResult: { data: [acertijoTercero], error: null },
+      insertCuponResult: { data: cuponTercero, error: null },
+      updateCuponResult: { data: { ...cuponTercero, activo: false }, error: null },
+      deleteCuponResult: { data: { id: CUPON_ID }, error: null },
+      insertAcertijoResult: { data: acertijoTercero, error: null },
+      updateAcertijoResult: { data: { ...acertijoTercero, activo: false }, error: null },
+    });
+
+    const datos = await cargarDatosCuponesComercio(supabase, {
+      comercio: COMERCIO_AJENO,
+      userId: USER_ID,
+      esAdmin: true,
+    });
+    expect(datos.ok).toBe(true);
+    expect(datos.cupones).toEqual([cuponTercero]);
+
+    const canje = await canjearCuponIndividual(supabase, {
+      comercio: COMERCIO_AJENO,
+      userId: USER_ID,
+      esAdmin: true,
+      tokenEntrada: TOKEN_CANJE_VALIDO,
+    });
+    expect(canje.ok).toBe(true);
+    expect(registros.rpcCalls).toContainEqual({
+      nombre: "canjear_cupon",
+      params: { p_token_canje: TOKEN_CANJE_VALIDO, p_comercio_id: COMERCIO_AJENO_ID },
+    });
+
+    expect(
+      (
+        await crearAcertijoComercio(supabase, {
+          comercio: COMERCIO_AJENO,
+          userId: USER_ID,
+          esAdmin: true,
+          pregunta: "¿Qué es?",
+          respuestaCorrecta: "Sol",
+        })
+      ).ok
+    ).toBe(true);
+
+    expect(
+      (
+        await alternarEstadoAcertijoComercio(supabase, {
+          comercio: COMERCIO_AJENO,
+          userId: USER_ID,
+          esAdmin: true,
+          acertijoId: ACERTIJO_ID,
+          estadoActual: true,
+        })
+      ).ok
+    ).toBe(true);
+
+    expect(
+      (
+        await crearCuponComercio(supabase, {
+          comercio: COMERCIO_AJENO,
+          userId: USER_ID,
+          esAdmin: true,
+          titulo: "Promo tercero",
+        })
+      ).ok
+    ).toBe(true);
+
+    expect(
+      (
+        await alternarEstadoCuponComercio(supabase, {
+          comercio: COMERCIO_AJENO,
+          userId: USER_ID,
+          esAdmin: true,
+          cuponId: CUPON_ID,
+          estadoActual: true,
+        })
+      ).ok
+    ).toBe(true);
+
+    expect(
+      (
+        await borrarCuponComercio(supabase, {
+          comercio: COMERCIO_AJENO,
+          userId: USER_ID,
+          esAdmin: true,
+          cuponId: CUPON_ID,
+        })
+      ).ok
+    ).toBe(true);
+  });
+
+  it("respeta rechazos RLS (42501 / CANJE_NO_AUTORIZADO) incluso cuando esAdmin: true", async () => {
+    const { supabase } = crearMockSupabase({
+      user: { id: USER_ID, email: "viexcomercio@gmail.com" },
+      rpcCanjeHandler: () => ({
+        data: null,
+        error: { code: "42501", message: "permission denied for function canjear_cupon" },
+      }),
+    });
+
+    const res = await canjearCuponIndividual(supabase, {
+      comercio: COMERCIO_AJENO,
+      userId: USER_ID,
+      esAdmin: true,
+      tokenEntrada: TOKEN_CANJE_VALIDO,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(res.error.codigo).toBe("CANJE_NO_AUTORIZADO");
+  });
+
+  it("conserva filtro .or() y rechazo M03 estricto para usuarios comerciales normales", async () => {
+    const { supabase, registros } = crearMockSupabase({
+      user: { id: USER_ID, email: "comercio@viex.mx" },
+      comerciosResult: { data: [COMERCIO_PROPIO, COMERCIO_AJENO, COMERCIO_CONFLICTO], error: null },
+    });
+
+    const resCarga = await cargarComerciosUsuarioCupones(supabase);
+    expect(resCarga.ok).toBe(true);
+    expect(resCarga.esAdmin).toBe(false);
+    expect(resCarga.comercios).toEqual([COMERCIO_PROPIO]);
+    expect(registros.comerciosOrCalls).toEqual([`usuario_id.eq.${USER_ID},auth_id.eq.${USER_ID}`]);
+
+    const resAjeno = await canjearCuponIndividual(supabase, {
+      comercio: COMERCIO_AJENO,
+      userId: USER_ID,
+      esAdmin: false,
+      tokenEntrada: TOKEN_CANJE_VALIDO,
+    });
+    expect(resAjeno.ok).toBe(false);
+    expect(resAjeno.error.tipo).toBe("no_autorizado");
   });
 });

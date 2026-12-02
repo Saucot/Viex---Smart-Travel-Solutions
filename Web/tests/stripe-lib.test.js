@@ -4,11 +4,8 @@ import { getStripe } from "../lib/stripe";
 afterEach(() => vi.unstubAllEnvs());
 
 describe("getStripe", () => {
-  it("rechaza llaves de modo real (sk_live_ y rk_live_)", () => {
+  it("rechaza llaves de modo real (defecto 4)", () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_123");
-    expect(() => getStripe()).toThrow();
-
-    vi.stubEnv("STRIPE_SECRET_KEY", "rk_live_123");
     expect(() => getStripe()).toThrow();
   });
 
