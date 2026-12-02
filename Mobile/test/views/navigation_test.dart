@@ -24,7 +24,8 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.text('Iniciar Sesión'));
     await tester.pumpAndSettle();
-    expect(find.text('Iniciar sesión con correo'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Iniciar sesión'), findsOneWidget);
+    expect(find.text('Continuar con Google'), findsOneWidget);
     expect(find.text('Ver demostración sin iniciar sesión'), findsOneWidget);
   });
 

@@ -98,6 +98,11 @@ class AuthController extends ChangeNotifier {
     );
   }
 
+  Future<RegistrationResult> signInWithGoogle() => _authenticate(
+    _service.signInWithGoogle,
+    nullResult: RegistrationResult.discarded,
+  );
+
   Future<RegistrationResult> signUp({
     required String email,
     required String password,
@@ -158,8 +163,9 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<RegistrationResult> _authenticate(
-    Future<AuthUser?> Function() submit,
-  ) async {
+    Future<AuthUser?> Function() submit, {
+    RegistrationResult nullResult = RegistrationResult.confirmationPending,
+  }) async {
     if (_disposed || _authenticationPending || isLoading) {
       return RegistrationResult.discarded;
     }
@@ -184,7 +190,7 @@ class AuthController extends ChangeNotifier {
         _status = AuthStatus.unauthenticated;
         notifyListeners();
         return _isCurrent(version)
-            ? RegistrationResult.confirmationPending
+            ? nullResult
             : RegistrationResult.discarded;
       }
       await _loadProfile(user, version);

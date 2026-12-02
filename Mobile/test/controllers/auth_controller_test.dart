@@ -459,4 +459,50 @@ void main() {
       expect(separate.profile, isNull);
     },
   );
+
+  test('signInWithGoogle confirma perfil propio y entrega token', () async {
+    expect(await controller.signInWithGoogle(), RegistrationResult.authenticated);
+    expect(service.googleLoginCalls, 1);
+    expect(controller.status, AuthStatus.authenticated);
+    expect(controller.confirmedProfile?.id, testProfileId);
+    expect(await controller.validAccessToken(), 'test-only-access-token');
+  });
+
+  test('cancelar Google deja estado limpio sin error ni perfil', () async {
+    service.googleLogin = () async => null;
+    expect(await controller.signInWithGoogle(), RegistrationResult.discarded);
+    expect(controller.status, AuthStatus.unauthenticated);
+    expect(controller.message, isNull);
+    expect(controller.confirmedProfile, isNull);
+    expect(service.profileRequests, isEmpty);
+  });
+
+  test('Google sin perfil propio bloquea acceso y permite reintentar', () async {
+    service
+      ..googleLogin = (() async => testAuthUser)
+      ..fetchProfile = ((_) async => null);
+    expect(await controller.signInWithGoogle(), RegistrationResult.failed);
+    expect(controller.status, AuthStatus.profileMissing);
+    expect(controller.canRetryProfile, isTrue);
+    expect(await controller.validAccessToken(), isNull);
+    service.fetchProfile = (id) async =>
+        UserProfile.fromJson(profileFixture(authId: id));
+    await controller.retryProfile();
+    expect(controller.confirmedProfile?.authId, testAuthId);
+    expect(service.googleLoginCalls, 1);
+  });
+
+  test('Google bloquea doble envío y descarta respuesta tardía tras logout', () async {
+    final pending = Completer<AuthUser?>();
+    service.googleLogin = () => pending.future;
+    final first = controller.signInWithGoogle();
+    expect(await controller.signInWithGoogle(), RegistrationResult.discarded);
+    expect(service.googleLoginCalls, 1);
+    await controller.signOut();
+    pending.complete(testAuthUser);
+    expect(await first, RegistrationResult.discarded);
+    expect(controller.status, AuthStatus.unauthenticated);
+    expect(controller.confirmedProfile, isNull);
+    expect(service.profileRequests, isEmpty);
+  });
 }

@@ -21,17 +21,28 @@ class _SignInViewState extends State<SignInView> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  bool _showPassword = false;
 
   static const _configurationError = AuthServiceException(
     AuthFailure.configuration,
   );
+  static const _googleConfigurationError = AuthServiceException(
+    AuthFailure.googleConfiguration,
+  );
 
   // El controlador conserva el diagnóstico técnico; solo se adapta su presentación.
-  String? get _travelerMessage =>
-      widget.controller.message == _configurationError.message
-      ? 'El inicio de sesión no está disponible en este momento. '
-            'Inténtalo más tarde.'
-      : widget.controller.message;
+  String? get _travelerMessage {
+    final message = widget.controller.message;
+    if (message == _configurationError.message) {
+      return 'El inicio de sesión no está disponible en este momento. '
+          'Inténtalo más tarde.';
+    }
+    if (message == _googleConfigurationError.message) {
+      return 'El acceso con Google no está disponible en este momento. '
+          'Puedes iniciar sesión con correo o intentarlo más tarde.';
+    }
+    return message;
+  }
 
   @override
   void dispose() {
@@ -48,14 +59,54 @@ class _SignInViewState extends State<SignInView> {
       email: _email.text,
       password: _password.text,
     );
-    if (kDebugMode &&
-        widget.controller.message == _configurationError.message) {
-      // Diagnóstico fijo, sin valores de configuración, identidad ni credenciales.
-      debugPrint('VIEX Auth [configuration]: ${_configurationError.message}');
-    }
+    _logConfigurationDiagnostic();
     if (!mounted) return;
     _password.clear();
+    _showPassword = false;
     _openAfterAuthentication();
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (widget.controller.isLoading) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Términos y condiciones'),
+        content: const Text(
+          'Al continuar con Google, si aún no tienes una cuenta en VIEX '
+          'se creará una con tu correo. Confirma que aceptas los Términos y '
+          'condiciones para continuar.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Aceptar y continuar'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted || widget.controller.isLoading) return;
+    FocusScope.of(context).unfocus();
+    await widget.controller.signInWithGoogle();
+    _logConfigurationDiagnostic();
+    if (!mounted) return;
+    _password.clear();
+    _showPassword = false;
+    _openAfterAuthentication();
+  }
+
+  void _logConfigurationDiagnostic() {
+    if (!kDebugMode) return;
+    final message = widget.controller.message;
+    if (message == _configurationError.message ||
+        message == _googleConfigurationError.message) {
+      // Diagnóstico fijo, sin valores de configuración, identidad ni credenciales.
+      debugPrint('VIEX Auth [configuration]: $message');
+    }
   }
 
   void _openAfterAuthentication() {
@@ -100,6 +151,7 @@ class _SignInViewState extends State<SignInView> {
                         icon: Icons.mail_outline,
                         iconAsset: 'assets/figma/icon_correo.png',
                         keyboardType: TextInputType.emailAddress,
+                        enabled: !widget.controller.isLoading,
                         controller: _email,
                         validator: (s) => s != null && s.contains('@')
                             ? null
@@ -111,7 +163,17 @@ class _SignInViewState extends State<SignInView> {
                         hint: 'Contraseña',
                         icon: Icons.lock_outline,
                         iconAsset: 'assets/figma/icon_contrasena.png',
-                        obscureText: true,
+                        obscureText: !_showPassword,
+                        enabled: !widget.controller.isLoading,
+                        suffixIcon: ViexPasswordVisibilityButton(
+                          show: _showPassword,
+                          label: 'contraseña',
+                          onPressed: widget.controller.isLoading
+                              ? null
+                              : () => setState(
+                                  () => _showPassword = !_showPassword,
+                                ),
+                        ),
                         controller: _password,
                         validator: (s) => s != null && s.isNotEmpty
                             ? null
@@ -123,16 +185,28 @@ class _SignInViewState extends State<SignInView> {
                         child: Text(
                           widget.controller.isLoading
                               ? 'Iniciando sesión…'
-                              : 'Iniciar sesión con correo',
+                              : 'Iniciar sesión',
                         ),
+                      ),
+                      const SizedBox(height: 16),
+                      const ViexAuthDivider(),
+                      const SizedBox(height: 16),
+                      ViexGoogleButton(
+                        label: 'Continuar con Google',
+                        onPressed: widget.controller.isLoading
+                            ? null
+                            : _signInWithGoogle,
                       ),
                       if (widget.controller.isLoading)
                         const Center(child: CircularProgressIndicator()),
                       if (_travelerMessage != null)
-                        Text(
-                          _travelerMessage!,
-                          textAlign: TextAlign.center,
-                          key: const Key('auth-message'),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _travelerMessage!,
+                            textAlign: TextAlign.center,
+                            key: const Key('auth-message'),
+                          ),
                         ),
                       if (widget.controller.canRetryProfile)
                         TextButton(

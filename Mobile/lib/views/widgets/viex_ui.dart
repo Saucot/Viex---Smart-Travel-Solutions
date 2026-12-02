@@ -201,3 +201,91 @@ class ViexExperienceImage extends StatelessWidget {
     );
   }
 }
+
+class ViexPasswordVisibilityButton extends StatelessWidget {
+  const ViexPasswordVisibilityButton({
+    super.key,
+    required this.show,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final bool show;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: '${show ? 'Ocultar' : 'Mostrar'} $label',
+      onPressed: onPressed,
+      icon: Icon(show ? Icons.visibility_off : Icons.visibility),
+    );
+  }
+}
+
+class ViexAuthDivider extends StatelessWidget {
+  const ViexAuthDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      children: [
+        Expanded(child: Divider(color: ViexPalette.lightGrey)),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: Text('o', style: TextStyle(color: ViexPalette.muted)),
+        ),
+        Expanded(child: Divider(color: ViexPalette.lightGrey)),
+      ],
+    );
+  }
+}
+
+class ViexGoogleButton extends StatelessWidget {
+  const ViexGoogleButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        backgroundColor: Colors.white,
+        foregroundColor: ViexPalette.ink,
+        side: const BorderSide(color: ViexPalette.controlOutline),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ExcludeSemantics(
+            child: Image.asset(
+              'assets/figma/google.png',
+              width: 22,
+              height: 22,
+              errorBuilder: (_, _, _) => const Icon(
+                Icons.account_circle_outlined,
+                size: 22,
+                color: ViexPalette.blueDeep,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(label, textAlign: TextAlign.center),
+          ),
+        ],
+      ),
+    );
+  }
+}

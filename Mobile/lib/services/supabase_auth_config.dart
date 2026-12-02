@@ -3,23 +3,40 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'google_identity_provider.dart';
 import 'supabase_auth_service.dart';
 import 'supabase_session_storage.dart';
 
 /// Configuración pública: estos valores son extraíbles del APK, no son secretos.
 class SupabaseAuthConfig {
-  const SupabaseAuthConfig({required this.url, required this.publicKey});
+  const SupabaseAuthConfig({
+    required this.url,
+    required this.publicKey,
+    this.googleWebClientId = '',
+  });
 
   factory SupabaseAuthConfig.fromEnvironment() {
     const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
     return const SupabaseAuthConfig(
       url: String.fromEnvironment('SUPABASE_URL'),
       publicKey: key != '' ? key : String.fromEnvironment('SUPABASE_ANON_KEY'),
+      googleWebClientId: String.fromEnvironment('GOOGLE_WEB_CLIENT_ID'),
     );
   }
 
   final String url;
   final String publicKey;
+  final String googleWebClientId;
+
+  bool get hasValidGoogleWebClientId {
+    const suffix = '.apps.googleusercontent.com';
+    return googleWebClientId.isNotEmpty &&
+        googleWebClientId.trim() == googleWebClientId &&
+        !RegExp(r'\s').hasMatch(googleWebClientId) &&
+        !googleWebClientId.startsWith('GOCSPX-') &&
+        googleWebClientId.endsWith(suffix) &&
+        googleWebClientId.length > suffix.length;
+  }
 
   bool get isValid {
     final uri = Uri.tryParse(url);
@@ -61,6 +78,7 @@ const viexAuthOptions = FlutterAuthClientOptions(
 Future<AuthService> initializeViexAuth(
   SupabaseAuthConfig config, {
   http.Client? httpClient,
+  GoogleIdentityProvider? googleIdentityProvider,
 }) async {
   if (!config.isValid) return const UnavailableAuthService();
   try {
@@ -76,7 +94,18 @@ Future<AuthService> initializeViexAuth(
       httpClient: httpClient,
       debug: false,
     );
-    return SupabaseAuthService(supabase.client, storage);
+    final googleProvider =
+        googleIdentityProvider ??
+        (config.hasValidGoogleWebClientId
+            ? NativeGoogleIdentityProvider(
+                serverClientId: config.googleWebClientId,
+              )
+            : const UnavailableGoogleIdentityProvider());
+    return SupabaseAuthService(
+      supabase.client,
+      storage,
+      googleProvider,
+    );
   } catch (_) {
     // No imprimir la configuración ni excepciones que puedan contener claves.
     return const UnavailableAuthService();

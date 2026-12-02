@@ -48,7 +48,13 @@ En **Iniciar sesión**, selecciona **Ver demostración sin iniciar sesión**. Pu
 flutter run -d "<ID_ANDROID>" "--dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO_MAPBOX>" "--dart-define=SUPABASE_URL=<URL_BASE_HTTPS>" "--dart-define=SUPABASE_PUBLISHABLE_KEY=<CLAVE_PUBLICA_SUPABASE>"
 ```
 
-Usa la URL base HTTPS del proyecto autorizado, sin rutas de API, parámetros ni fragmentos. La [configuración de Auth](lib/services/supabase_auth_config.dart) admite también la clave pública legacy `anon`. Para usarla, sustituye el argumento de clave publicable por `"--dart-define=SUPABASE_ANON_KEY=<CLAVE_PUBLICA_ANON>"`. Si se suministran ambas, tiene prioridad `SUPABASE_PUBLISHABLE_KEY`. Para habilitar el optimizador, el origen de la URL debe coincidir con el proyecto de su [servicio HTTP](lib/services/budget_optimizer_service.dart).
+Para habilitar también el acceso nativo con Google en Android, añade opcionalmente el identificador público del cliente OAuth Web de Google Cloud:
+
+```powershell
+flutter run -d "<ID_ANDROID>" "--dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO_MAPBOX>" "--dart-define=SUPABASE_URL=<URL_BASE_HTTPS>" "--dart-define=SUPABASE_PUBLISHABLE_KEY=<CLAVE_PUBLICA_SUPABASE>" "--dart-define=GOOGLE_WEB_CLIENT_ID=<CLIENT_ID_WEB_GOOGLE>"
+```
+
+La ausencia de `GOOGLE_WEB_CLIENT_ID` no bloquea el arranque ni el inicio de sesión por correo. Usa la URL base HTTPS del proyecto autorizado, sin rutas de API, parámetros ni fragmentos. La [configuración de Auth](lib/services/supabase_auth_config.dart) admite también la clave pública legacy `anon`. Para usarla, sustituye el argumento de clave publicable por `"--dart-define=SUPABASE_ANON_KEY=<CLAVE_PUBLICA_ANON>"`. Si se suministran ambas, tiene prioridad `SUPABASE_PUBLISHABLE_KEY`. Para habilitar el optimizador, el origen de la URL debe coincidir con el proyecto de su [servicio HTTP](lib/services/budget_optimizer_service.dart).
 
 Inicia sesión desde la aplicación con una cuenta autorizada que tenga perfil propio. Si Auth acepta la cuenta pero falta el perfil, Flutter informa ese estado y ofrece un reintento. En la rama de registro, el SDK restaura la sesión local y la valida con Supabase antes de mostrar el perfil. Cerrar sesión elimina la sesión guardada. Las claves públicas de cliente y el token público de Mapbox pueden extraerse del APK. Mantén fuera del APK y de Git las contraseñas, el JWT de sesión, las claves `service_role` y cualquier otra credencial privada. [Decisión de restauración](../docs/development/decisions.md#d-013--restauración-local-de-la-sesión-auth)
 
@@ -137,10 +143,10 @@ flutter build apk --debug "--dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO_MAPBOX>"
 **Inicio de sesión y servicios Supabase**
 
 ```powershell
-flutter build apk --debug "--dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO_MAPBOX>" "--dart-define=SUPABASE_URL=<URL_BASE_HTTPS>" "--dart-define=SUPABASE_PUBLISHABLE_KEY=<CLAVE_PUBLICA_SUPABASE>"
+flutter build apk --debug "--dart-define=ACCESS_TOKEN=<TOKEN_PUBLICO_MAPBOX>" "--dart-define=SUPABASE_URL=<URL_BASE_HTTPS>" "--dart-define=SUPABASE_PUBLISHABLE_KEY=<CLAVE_PUBLICA_SUPABASE>" "--dart-define=GOOGLE_WEB_CLIENT_ID=<CLIENT_ID_WEB_GOOGLE>"
 ```
 
-Si el proyecto usa una clave pública legacy, reemplaza el argumento de clave publicable por `"--dart-define=SUPABASE_ANON_KEY=<CLAVE_PUBLICA_ANON>"`. La cuenta inicia sesión desde la aplicación después de instalarla.
+El parámetro `GOOGLE_WEB_CLIENT_ID` es opcional si solo se probará correo y contraseña. Si el proyecto usa una clave pública legacy, reemplaza el argumento de clave publicable por `"--dart-define=SUPABASE_ANON_KEY=<CLAVE_PUBLICA_ANON>"`. La cuenta inicia sesión desde la aplicación después de instalarla.
 
 Ambos comandos generan `build/app/outputs/flutter-apk/app-debug.apk` y una compilación posterior puede sobrescribir ese archivo. Es un APK de desarrollo con firma debug. La identidad y la firma de distribución siguen pendientes.
 
