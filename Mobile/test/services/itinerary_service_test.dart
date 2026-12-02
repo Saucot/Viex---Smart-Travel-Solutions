@@ -59,6 +59,7 @@ void main() {
     service = SupabaseItineraryService(
       supabaseClient: client,
       authService: auth,
+      clock: () => DateTime(2026, 11, 30, 12),
     );
     addTearDown(() async {
       await client.dispose();
@@ -165,6 +166,7 @@ void main() {
       supabaseClient: client,
       authService: auth,
       dataTimeout: const Duration(milliseconds: 100),
+      clock: () => DateTime(2026, 11, 30, 12),
     );
     await expectLater(
       fast.createDraft(profile, draft),
@@ -571,6 +573,172 @@ void main() {
       );
     },
   );
+
+  test('createDraft rechaza fecha de inicio pasada según hora local sin HTTP', () async {
+    await signIn();
+    final lateService = SupabaseItineraryService(
+      supabaseClient: client,
+      authService: auth,
+      clock: () => DateTime(2026, 12, 1, 23, 30),
+    );
+    await expectLater(
+      lateService.createDraft(profile, draft),
+      throwsA(failure(ItineraryFailure.invalidDates)),
+    );
+    expect(
+      requests.where((r) => r.url.path.endsWith('/itinerarios')),
+      isEmpty,
+    );
+  });
+
+  test('deleteOwnItineraries envía DELETE filtrado por usuario y confirma IDs', () async {
+    await signIn();
+    http.Request? captured;
+    fetchItineraries = (request) async {
+      captured = request;
+      return response([
+        {'id': ownItineraryId},
+        {'id': secondItineraryId},
+      ]);
+    };
+    final deleted = await service.deleteOwnItineraries(profile, [
+      ownItineraryId,
+      secondItineraryId,
+      ownItineraryId,
+    ]);
+    expect(deleted, [ownItineraryId, secondItineraryId]);
+    expect(captured, isNotNull);
+    expect(captured!.method, 'DELETE');
+    expect(captured!.url.queryParameters['usuario_id'], 'eq.$testProfileId');
+    expect(
+      captured!.url.queryParameters['id'],
+      'in.("$ownItineraryId","$secondItineraryId")',
+    );
+    expect(captured!.url.queryParameters['select'], 'id');
+    expect(
+      captured!.headers['Authorization'],
+      'Bearer ${client.auth.currentSession!.accessToken}',
+    );
+  });
+
+  test('deleteOwnItineraries valida sesión, UUIDs y lista no vacía sin HTTP', () async {
+    await expectLater(
+      service.deleteOwnItineraries(profile, [ownItineraryId]),
+      throwsA(failure(ItineraryFailure.session)),
+    );
+    await signIn();
+    await expectLater(
+      service.deleteOwnItineraries(profile, const []),
+      throwsA(failure(ItineraryFailure.requestRejected)),
+    );
+    await expectLater(
+      service.deleteOwnItineraries(profile, const ['no-es-uuid']),
+      throwsA(failure(ItineraryFailure.requestRejected)),
+    );
+    expect(
+      requests.where((r) => r.url.path.endsWith('/itinerarios')),
+      isEmpty,
+    );
+  });
+
+  test('deleteOwnItineraries tipa RLS 42501, sesión PGRST301, vacío e ID ajeno', () async {
+    await signIn();
+    fetchItineraries = (_) async =>
+        response({'code': '42501', 'message': 'detalle privado'}, 403);
+    await expectLater(
+      service.deleteOwnItineraries(profile, [ownItineraryId]),
+      throwsA(
+        failure(ItineraryFailure.forbidden).having(
+          (e) => e.toString(),
+          'sin detalle privado',
+          isNot(contains('detalle privado')),
+        ),
+      ),
+    );
+
+    fetchItineraries = (_) async =>
+        response({'code': 'PGRST301', 'message': 'jwt expired'}, 401);
+    await expectLater(
+      service.deleteOwnItineraries(profile, [ownItineraryId]),
+      throwsA(failure(ItineraryFailure.session)),
+    );
+
+    fetchItineraries = (_) async => response([]);
+    await expectLater(
+      service.deleteOwnItineraries(profile, [ownItineraryId]),
+      throwsA(failure(ItineraryFailure.notFound)),
+    );
+
+    fetchItineraries = (_) async => response([
+      {'id': secondItineraryId},
+    ]);
+    await expectLater(
+      service.deleteOwnItineraries(profile, [ownItineraryId]),
+      throwsA(failure(ItineraryFailure.invalidResponse)),
+    );
+
+    fetchItineraries = (_) async => response([
+      {'id': ownItineraryId},
+    ]);
+    expect(
+      await service.deleteOwnItineraries(profile, [
+        ownItineraryId,
+        secondItineraryId,
+      ]),
+      [ownItineraryId],
+    );
+
+    fetchItineraries = (_) async => response([
+      {'id': ownItineraryId},
+      {'id': ownItineraryId},
+    ]);
+    await expectLater(
+      service.deleteOwnItineraries(profile, [
+        ownItineraryId,
+        secondItineraryId,
+      ]),
+      throwsA(failure(ItineraryFailure.invalidResponse)),
+    );
+  });
+
+  test('deleteOwnItineraries maneja errores de red, timeout y logout en vuelo', () async {
+    await signIn();
+    fetchItineraries = (_) async => throw http.ClientException('detalle privado');
+    await expectLater(
+      service.deleteOwnItineraries(profile, [ownItineraryId]),
+      throwsA(failure(ItineraryFailure.network)),
+    );
+
+    final pendingTimeout = Completer<http.Response>();
+    fetchItineraries = (_) => pendingTimeout.future;
+    final fast = SupabaseItineraryService(
+      supabaseClient: client,
+      authService: auth,
+      dataTimeout: const Duration(milliseconds: 100),
+      clock: () => DateTime(2026, 11, 30, 12),
+    );
+    await expectLater(
+      fast.deleteOwnItineraries(profile, [ownItineraryId]),
+      throwsA(failure(ItineraryFailure.network)),
+    );
+    pendingTimeout.complete(response([{'id': ownItineraryId}]));
+
+    final pendingLogout = Completer<http.Response>();
+    final started = Completer<void>();
+    fetchItineraries = (_) {
+      started.complete();
+      return pendingLogout.future;
+    };
+    final result = service.deleteOwnItineraries(profile, [ownItineraryId]);
+    final assertion = expectLater(
+      result,
+      throwsA(failure(ItineraryFailure.session)),
+    );
+    await started.future;
+    await auth.signOut();
+    pendingLogout.complete(response([{'id': ownItineraryId}]));
+    await assertion;
+  });
 }
 
 http.Response response(Object value, [int status = 200]) => http.Response(

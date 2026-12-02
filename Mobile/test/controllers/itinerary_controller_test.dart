@@ -7,6 +7,8 @@ import 'package:http/testing.dart';
 import 'package:viex/controllers/auth_controller.dart';
 import 'package:viex/controllers/budget_controller.dart';
 import 'package:viex/controllers/itinerary_controller.dart';
+import 'package:viex/models/device_location.dart';
+import 'package:viex/models/itinerary_draft.dart';
 import 'package:viex/models/user_itinerary.dart';
 import 'package:viex/models/user_profile.dart';
 import 'package:viex/services/budget_optimizer_service.dart';
@@ -15,6 +17,7 @@ import 'package:viex/services/supabase_auth_service.dart';
 
 import '../fixtures/auth_fixture.dart';
 import '../fixtures/budget_simulation_fixture.dart';
+import '../fixtures/device_location_fixture.dart';
 import '../fixtures/itinerary_fixture.dart';
 
 void main() {
@@ -363,6 +366,251 @@ void main() {
       expect(controller.canSimulate, isTrue);
       expect(controller.message, isNotNull);
       expect(controller.canLoad, isTrue);
+    },
+  );
+
+  test(
+    'eliminar un itinerario no activo conserva el activo y su simulación',
+    () async {
+      final first = own();
+      final second = own(id: secondItineraryId);
+      final mock = MockClient(
+        (_) async => http.Response(
+          jsonEncode(simulationFixture()..['itinerario_id'] = ownItineraryId),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        ),
+      );
+      final optimizer = BudgetOptimizerService(client: mock);
+      final separateBudget = BudgetController(
+        optimizerService: optimizer,
+        accessTokenProvider: () async => 'test-only-token',
+      );
+      final separate = ItineraryController(
+        authController: auth,
+        budgetController: separateBudget,
+        itineraryService: service,
+      );
+      addTearDown(() {
+        separate.dispose();
+        separateBudget.dispose();
+        optimizer.close();
+        mock.close();
+      });
+
+      service.fetch = () async => [first, second];
+      await signIn();
+      await separate.load();
+      separate.selectItinerary(first.id);
+      separateBudget.updateBudget('100');
+      await separateBudget.requestSimulation();
+      expect(separateBudget.simulation, isNotNull);
+
+      final result = await separate.deleteItineraries([second.id]);
+      expect(result.allDeleted, isTrue);
+      expect(service.deleteCalls, 1);
+      expect(separate.itineraries.map((r) => r.id), [first.id]);
+      expect(separate.selected?.id, first.id);
+      expect(separateBudget.selectedItineraryId, first.id);
+      expect(separateBudget.simulation, isNotNull);
+    },
+  );
+
+  test(
+    'eliminar el itinerario activo selecciona el siguiente, descarta simulación y pasa a vacío al borrar todos',
+    () async {
+      final first = own();
+      final second = own(id: secondItineraryId);
+      final mock = MockClient(
+        (_) async => http.Response(
+          jsonEncode(simulationFixture()..['itinerario_id'] = ownItineraryId),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        ),
+      );
+      final optimizer = BudgetOptimizerService(client: mock);
+      final separateBudget = BudgetController(
+        optimizerService: optimizer,
+        accessTokenProvider: () async => 'test-only-token',
+      );
+      final separate = ItineraryController(
+        authController: auth,
+        budgetController: separateBudget,
+        itineraryService: service,
+      );
+      addTearDown(() {
+        separate.dispose();
+        separateBudget.dispose();
+        optimizer.close();
+        mock.close();
+      });
+
+      service.fetch = () async => [first, second];
+      await signIn();
+      await separate.load();
+      separate.selectItinerary(first.id);
+      separateBudget.updateBudget('100');
+      await separateBudget.requestSimulation();
+      expect(separateBudget.simulation, isNotNull);
+
+      final deleteFirst = await separate.deleteItineraries([first.id]);
+      expect(deleteFirst.allDeleted, isTrue);
+      expect(separate.itineraries.map((r) => r.id), [second.id]);
+      expect(separate.selected?.id, second.id);
+      expect(separateBudget.selectedItineraryId, second.id);
+      expect(separateBudget.simulation, isNull);
+
+      final deleteLast = await separate.deleteItineraries([second.id]);
+      expect(deleteLast.allDeleted, isTrue);
+      expect(separate.itineraries, isEmpty);
+      expect(separate.status, ItineraryStatus.empty);
+      expect(separate.selected, isNull);
+      expect(separateBudget.selectedItineraryId, isNull);
+    },
+  );
+
+  test(
+    'eliminar un itinerario recién generado o borrador limpia el estado de creación',
+    () async {
+      final now = DateTime.utc(2026, 11, 30, 12, 0, 15);
+      final gps = FakeDeviceLocationService()
+        ..result = DeviceLocation(
+          latitude: 25.54,
+          longitude: -103.42,
+          horizontalAccuracy: 18,
+          timestamp: now.subtract(const Duration(seconds: 5)),
+          accuracyStatus: DeviceLocationAccuracy.precise,
+        );
+      var row = UserItinerary.fromJson(
+        itineraryFixture(generated: false)..['estado'] = 'planeado',
+      );
+      service.insertDraft = (_, _) async => ownItineraryId;
+      service.findDraft = (_, _) async => row;
+      service.invokeGeneration = (_, _, _) async {
+        row = own(generated: true);
+      };
+      final separate = ItineraryController(
+        authController: auth,
+        budgetController: budget,
+        itineraryService: service,
+        locationService: gps,
+        clock: () => now,
+      );
+      addTearDown(separate.dispose);
+
+      await signIn();
+      await separate.submitDraft(
+        ItineraryDraft(
+          name: 'Viaje generado',
+          start: DateTime(2026, 11, 30),
+          end: DateTime(2026, 11, 30),
+          budgetCents: 10000,
+          interests: const ['Cultura'],
+        ),
+      );
+      expect(separate.creation, ItineraryCreationStatus.ready);
+      expect(separate.generated?.id, ownItineraryId);
+
+      final result = await separate.deleteItineraries([ownItineraryId]);
+      expect(result.allDeleted, isTrue);
+      expect(separate.generated, isNull);
+      expect(separate.draftId, isNull);
+      expect(separate.creation, ItineraryCreationStatus.initial);
+    },
+  );
+
+  test('doble invocación concurrente de deleteItineraries evita duplicados', () async {
+    final pending = Completer<List<String>>();
+    service.fetch = () async => [own(), own(id: secondItineraryId)];
+    service.removeItineraries = (_, _) => pending.future;
+    await signIn();
+    await controller.load();
+
+    final firstCall = controller.deleteItineraries([ownItineraryId]);
+    expect(controller.isDeleting, isTrue);
+    final secondCall = await controller.deleteItineraries([secondItineraryId]);
+    expect(secondCall.blocked, isTrue);
+    expect(service.deleteCalls, 1);
+
+    pending.complete([ownItineraryId]);
+    final firstResult = await firstCall;
+    expect(firstResult.allDeleted, isTrue);
+    expect(controller.isDeleting, isFalse);
+    expect(controller.itineraries.map((r) => r.id), [secondItineraryId]);
+  });
+
+  test(
+    'error del Backend y eliminación parcial conservan el estado real y exponen error seguro',
+    () async {
+      final first = own();
+      final second = own(id: secondItineraryId);
+      service.fetch = () async => [first, second];
+      await signIn();
+      await controller.load();
+      controller.selectItinerary(first.id);
+
+      for (final kind in [
+        ItineraryFailure.forbidden,
+        ItineraryFailure.network,
+      ]) {
+        service.removeItineraries = (_, _) async =>
+            throw ItineraryServiceException(kind);
+        final failed = await controller.deleteItineraries([first.id, second.id]);
+        expect(failed.allDeleted, isFalse);
+        expect(failed.deletedIds, isEmpty);
+        expect(controller.isDeleting, isFalse);
+        expect(controller.deleteError, isNotNull);
+        expect(controller.itineraries.length, 2);
+        expect(controller.selected?.id, first.id);
+      }
+
+      service.removeItineraries = (_, _) async => [second.id];
+      final partial = await controller.deleteItineraries([first.id, second.id]);
+      expect(partial.allDeleted, isFalse);
+      expect(partial.deletedIds, [second.id]);
+      expect(controller.deleteError, contains('1 de 2'));
+      expect(controller.itineraries.map((r) => r.id), [first.id]);
+      expect(controller.selected?.id, first.id);
+    },
+  );
+
+  test(
+    'cambio de usuario y cierre de sesión protegen la sesión B durante y fuera de eliminación',
+    () async {
+      final pending = Completer<List<String>>();
+      service.fetch = () async => [own()];
+      service.removeItineraries = (_, _) => pending.future;
+      await signIn();
+      await controller.load();
+
+      // Rechaza ID que no pertenece al perfil actual sin llamar al servicio.
+      final foreignAttempt = await controller.deleteItineraries([
+        secondItineraryId,
+      ]);
+      expect(foreignAttempt.blocked, isTrue);
+      expect(service.deleteCalls, 0);
+
+      // Cambio de usuario con eliminación en vuelo descarta la respuesta tardía.
+      final inFlight = controller.deleteItineraries([ownItineraryId]);
+      await settle();
+      authService.emit(const AuthUser(id: otherAuthId));
+      await settle();
+      service.fetch = () async => [
+        own(id: secondItineraryId, owner: otherProfileId),
+      ];
+      await controller.load();
+      pending.complete([ownItineraryId]);
+      final result = await inFlight;
+      expect(result.blocked, isTrue);
+      expect(controller.isDeleting, isFalse);
+      expect(controller.deleteError, isNull);
+      expect(controller.itineraries.single.id, secondItineraryId);
+      expect(controller.itineraries.single.ownerProfileId, otherProfileId);
+
+      // Cierre de sesión limpia cualquier estado de borrado.
+      await auth.signOut();
+      expect(controller.itineraries, isEmpty);
+      expect(controller.canDelete, isFalse);
     },
   );
 }

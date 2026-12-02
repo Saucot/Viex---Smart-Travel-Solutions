@@ -42,11 +42,13 @@ Map<String, dynamic> itineraryFixture({
 
 class FakeItineraryService implements ItineraryService {
   int calls = 0;
+  int deleteCalls = 0;
   final List<ItineraryGenerationOrigin> origins = [];
   Future<String> Function(UserProfile, ItineraryDraft)? insertDraft;
   Future<UserItinerary?> Function(UserProfile, String)? findDraft;
   Future<void> Function(UserProfile, String, ItineraryGenerationOrigin)?
   invokeGeneration;
+  Future<List<String>> Function(UserProfile, List<String>)? removeItineraries;
 
   @override
   bool get supportsGeneration => true;
@@ -67,6 +69,19 @@ class FakeItineraryService implements ItineraryService {
   }) {
     origins.add(origin);
     return invokeGeneration!(profile, id, origin);
+  }
+
+  @override
+  Future<List<String>> deleteOwnItineraries(
+    UserProfile profile,
+    Iterable<String> ids,
+  ) {
+    deleteCalls++;
+    final list = ids.toList(growable: false);
+    if (removeItineraries == null) {
+      return Future.value(list);
+    }
+    return removeItineraries!(profile, list);
   }
 
   Future<List<UserItinerary>> Function()? fetch;

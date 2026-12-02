@@ -3,14 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:viex/controllers/auth_controller.dart';
+import 'package:viex/controllers/budget_controller.dart';
 import 'package:viex/controllers/itinerary_controller.dart';
 import 'package:viex/main.dart';
 import 'package:viex/models/itinerary_draft.dart';
 import 'package:viex/models/user_itinerary.dart';
 import 'package:viex/models/user_profile.dart';
 import 'package:viex/services/itinerary_service.dart';
+import 'package:viex/views/widgets/viex_ui.dart';
 
 import '../fixtures/auth_fixture.dart';
+import '../fixtures/device_location_fixture.dart';
 import '../fixtures/itinerary_fixture.dart';
 import '../fixtures/map_itinerary_fixture.dart';
 
@@ -995,4 +999,409 @@ void main() {
     expect(rig.itineraries.selected, same(rig.source));
     expect(rig.service.calls, 1);
   });
+
+  testWidgets(
+    'selectores de fecha usan hoy local, exigen fin >= inicio, validan cambio de día y conservan históricos',
+    (tester) async {
+      var localClock = DateTime(2026, 12, 1, 23, 30);
+      final authService = FakeAuthService()..user = testAuthUser;
+      final auth = AuthController(authService);
+      final budget = BudgetController();
+      final location = FakeDeviceLocationService();
+      final historical = UserItinerary.fromJson(
+        itineraryFixture(id: ownItineraryId, name: 'Viaje histórico 2024')
+          ..['fecha_inicio'] = '2024-05-01'
+          ..['fecha_fin'] = '2024-05-03',
+      );
+      var inserts = 0;
+      final service = FakeItineraryService();
+      service.fetch = () async => [historical];
+      service.insertDraft = (_, _) async {
+        inserts++;
+        return secondItineraryId;
+      };
+      final controller = ItineraryController(
+        authController: auth,
+        budgetController: budget,
+        itineraryService: service,
+        locationService: location,
+        clock: () => localClock,
+      );
+      final router = buildViexRouter(
+        authController: auth,
+        budgetController: budget,
+        itineraryController: controller,
+        clock: () => localClock,
+      );
+      addTearDown(() async {
+        router.dispose();
+        controller.dispose();
+        budget.dispose();
+        auth.dispose();
+        await authService.close();
+      });
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      router.go('/itinerarios');
+      await tester.pumpAndSettle();
+
+      // Itinerarios históricos con fechas pasadas siguen visibles y seleccionables.
+      expect(find.text('Viaje histórico 2024'), findsWidgets);
+      expect(find.textContaining('1/5/2024 – 3/5/2024'), findsWidgets);
+
+      await tap(tester, find.text('Crear itinerario'));
+      await tester.enterText(find.byType(TextFormField).at(0), 'Nuevo viaje');
+      await tap(tester, find.text('Cultura'));
+      await tester.enterText(find.byType(TextFormField).at(1), '400');
+
+      // El selector de Inicio tiene como fecha mínima el día local (2026-12-01).
+      await tap(tester, find.textContaining('Inicio').first);
+      var picker = tester.widget<CalendarDatePicker>(
+        find.byType(CalendarDatePicker),
+      );
+      expect(picker.firstDate, DateTime(2026, 12, 1));
+      final startDay = DateTime(2026, 12, 1);
+      picker.onDateChanged(startDay);
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Aceptar'));
+
+      // El selector de Finalización exige >= fecha de inicio seleccionada.
+      await tap(tester, find.textContaining('Finalización').first);
+      picker = tester.widget<CalendarDatePicker>(
+        find.byType(CalendarDatePicker),
+      );
+      expect(picker.firstDate, startDay);
+      picker.onDateChanged(startDay);
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Aceptar'));
+
+      await tap(tester, find.text('Revisar preferencias'));
+      expect(find.text('Resumen del viaje'), findsOneWidget);
+
+      // Si el dispositivo cambia de día antes de generar, se bloquea GPS e INSERT.
+      localClock = DateTime(2026, 12, 2, 0, 5);
+      await tap(tester, find.widgetWithText(FilledButton, 'Generar itinerario'));
+      expect(find.text('Planifica tu viaje'), findsOneWidget);
+      expect(
+        find.text('La fecha de inicio debe ser hoy o posterior'),
+        findsOneWidget,
+      );
+      expect(location.reads, 0);
+      expect(inserts, 0);
+    },
+  );
+
+  testWidgets(
+    'pulsación prolongada fuera del modal no activa selección; en el modal permite seleccionar, cancelar y eliminar múltiples viajes',
+    (tester) async {
+      const thirdId = '77777777-7777-4777-8777-777777777777';
+      final first = UserItinerary.fromJson(
+        itineraryFixture(id: ownItineraryId, name: 'Viaje Alfa'),
+      );
+      final second = UserItinerary.fromJson(
+        itineraryFixture(id: secondItineraryId, name: 'Viaje Beta'),
+      );
+      final third = UserItinerary.fromJson(
+        itineraryFixture(id: thirdId, name: 'Viaje Gamma'),
+      );
+      final rig = MapTestRig();
+      final deletedBatches = <List<String>>[];
+      rig.service.fetch = () async => [first, second, third];
+      rig.service.removeItineraries = (_, ids) async {
+        deletedBatches.add(ids);
+        return ids;
+      };
+      rig.authService.emit(testAuthUser);
+      await mount(tester, rig, location: '/itinerarios');
+
+      // Selecciona Viaje Alfa como activo.
+      await tap(tester, find.byKey(const Key('select-itinerary-$ownItineraryId')));
+      expect(rig.itineraries.selected?.id, ownItineraryId);
+
+      // Pulsación prolongada fuera del modal no activa modo selección.
+      await tester.longPress(
+        find.byKey(const Key('select-itinerary-$ownItineraryId')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('selected-itineraries-count')), findsNothing);
+      expect(find.byKey(const Key('delete-selected-itineraries')), findsNothing);
+
+      // Abrir modal «Todos los viajes».
+      await tap(tester, find.byKey(const Key('open-all-trips')));
+      expect(find.text('Todos los viajes'), findsOneWidget);
+
+      // Navegación habitual cuando no está activo el modo de selección.
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$secondItineraryId')),
+        ),
+      );
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(rig.itineraries.selected?.id, secondItineraryId);
+
+      // Reabrir modal y activar selección múltiple con pulsación prolongada.
+      await tap(tester, find.byKey(const Key('open-all-trips')));
+      await tester.longPress(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$ownItineraryId')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 seleccionado'), findsOneWidget);
+      expect(find.byKey(const Key('delete-selected-itineraries')), findsOneWidget);
+
+      // Resaltado visual del ítem seleccionado.
+      final selectedCard = tester.widget<Card>(
+        find
+            .ancestor(
+              of: find.descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byKey(const Key('select-itinerary-$ownItineraryId')),
+              ),
+              matching: find.byType(Card),
+            )
+            .first,
+      );
+      expect(selectedCard.color, ViexPalette.sky);
+
+      // Pulsaciones normales seleccionan y deseleccionan otros itinerarios.
+      final thirdTile = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byKey(const Key('select-itinerary-$thirdId')),
+      );
+      await tap(tester, thirdTile);
+      expect(find.text('2 seleccionados'), findsOneWidget);
+      await tap(tester, thirdTile);
+      expect(find.text('1 seleccionado'), findsOneWidget);
+
+      // Cancelar sale del modo selección y restaura navegación normal.
+      await tap(tester, find.byKey(const Key('cancel-itinerary-selection')));
+      expect(find.byKey(const Key('selected-itineraries-count')), findsNothing);
+      await tap(tester, thirdTile);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(rig.itineraries.selected?.id, thirdId);
+
+      // Seleccionar Viaje Alfa y Viaje Gamma (incluido el activo), cancelar diálogo y luego confirmar.
+      await tap(tester, find.byKey(const Key('open-all-trips')));
+      await tester.longPress(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$ownItineraryId')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, thirdTile);
+      expect(find.text('2 seleccionados'), findsOneWidget);
+
+      // Cancelar el diálogo de confirmación no llama al servicio.
+      await tap(tester, find.byKey(const Key('delete-selected-itineraries')));
+      expect(find.text('¿Eliminar 2 itinerarios?'), findsOneWidget);
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Cancelar'),
+        ),
+      );
+      expect(deletedBatches, isEmpty);
+
+      // Confirmar eliminación borra realmente vía servicio, actualiza lista, contador y activo.
+      await tap(tester, find.byKey(const Key('delete-selected-itineraries')));
+      await tap(tester, find.byKey(const Key('confirm-delete-itineraries')));
+      expect(deletedBatches.single, containsAll([ownItineraryId, thirdId]));
+      expect(rig.itineraries.itineraries.map((r) => r.id), [secondItineraryId]);
+      expect(rig.itineraries.selected?.id, secondItineraryId);
+      expect(find.byKey(const Key('selected-itineraries-count')), findsNothing);
+      expect(find.text('1 viaje · Mantén presionado para seleccionar'), findsOneWidget);
+
+      await tap(tester, find.byTooltip('Cerrar'));
+      expect(find.text('Ver todos los viajes (1)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'error del Backend y operación duplicada en modal conservan itinerarios reales',
+    (tester) async {
+      final first = UserItinerary.fromJson(
+        itineraryFixture(id: ownItineraryId, name: 'Viaje Alfa'),
+      );
+      final second = UserItinerary.fromJson(
+        itineraryFixture(id: secondItineraryId, name: 'Viaje Beta'),
+      );
+      final rig = MapTestRig();
+      final pending = Completer<List<String>>();
+      rig.service.fetch = () async => [first, second];
+      rig.service.removeItineraries = (_, _) => pending.future;
+      rig.authService.emit(testAuthUser);
+      await mount(tester, rig, location: '/itinerarios');
+
+      await tap(tester, find.byKey(const Key('open-all-trips')));
+      await tester.longPress(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$ownItineraryId')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tap(tester, find.byKey(const Key('delete-selected-itineraries')));
+      await tester.tap(find.byKey(const Key('confirm-delete-itineraries')));
+      await tester.pump();
+      await tester.pump();
+
+      // Durante la operación en curso, el botón Eliminar está deshabilitado y no duplica llamadas.
+      final deleteButton = tester.widget<FilledButton>(
+        find.byKey(const Key('delete-selected-itineraries')),
+      );
+      expect(deleteButton.onPressed, isNull);
+      expect(rig.service.deleteCalls, 1);
+
+      pending.completeError(
+        const ItineraryServiceException(ItineraryFailure.forbidden),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('itinerary-delete-error')), findsOneWidget);
+      expect(
+        find.text('Tu sesión no tiene autorización para eliminar itinerarios.'),
+        findsOneWidget,
+      );
+      expect(rig.itineraries.itineraries.length, 2);
+      expect(find.text('1 seleccionado'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'aislamiento entre usuarios en modal y diseño sin desbordes a 150% en pantalla estrecha',
+    (tester) async {
+      final first = UserItinerary.fromJson(
+        itineraryFixture(id: ownItineraryId, name: 'Viaje de cuenta A'),
+      );
+      final second = UserItinerary.fromJson(
+        itineraryFixture(
+          id: secondItineraryId,
+          name: 'Segundo viaje con título extenso para prueba accesible',
+        ),
+      );
+      final rig = MapTestRig();
+      rig.authService.fetchProfile = (id) async => UserProfile.fromJson(
+        profileFixture(authId: id)
+          ..['id'] = id == testAuthId ? testProfileId : otherProfileId,
+      );
+      rig.service.fetch = () async => [first, second];
+      rig.authService.emit(testAuthUser);
+
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await mount(
+        tester,
+        rig,
+        location: '/itinerarios',
+        size: const Size(320, 640),
+      );
+
+      await tap(tester, find.byKey(const Key('open-all-trips')));
+      await tester.longPress(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$ownItineraryId')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 seleccionado'), findsOneWidget);
+      expect(find.byKey(const Key('delete-selected-itineraries')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Cambio de cuenta con el modal abierto bloquea datos de A.
+      rig.service.fetch = () async => [
+        UserItinerary.fromJson(
+          itineraryFixture(
+            id: secondItineraryId,
+            owner: otherProfileId,
+            name: 'Viaje de cuenta B',
+          ),
+        ),
+      ];
+      rig.authService.emit(const AuthUser(id: otherAuthId));
+      await tester.pumpAndSettle();
+      expect(find.text('La sesión cambió.'), findsOneWidget);
+      expect(find.text('Viaje de cuenta A'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'eliminación parcial en modal actualiza solo confirmados, cambia activo y conserva pendiente marcado',
+    (tester) async {
+      const thirdId = '77777777-7777-4777-8777-777777777777';
+      final first = UserItinerary.fromJson(
+        itineraryFixture(id: ownItineraryId, name: 'Viaje Alfa'),
+      );
+      final second = UserItinerary.fromJson(
+        itineraryFixture(id: secondItineraryId, name: 'Viaje Beta'),
+      );
+      final third = UserItinerary.fromJson(
+        itineraryFixture(id: thirdId, name: 'Viaje Gamma'),
+      );
+      final rig = MapTestRig();
+      rig.service.fetch = () async => [first, second, third];
+      rig.service.removeItineraries = (_, _) async => [ownItineraryId];
+      rig.authService.emit(testAuthUser);
+      await mount(tester, rig, location: '/itinerarios');
+
+      await tap(tester, find.byKey(const Key('select-itinerary-$ownItineraryId')));
+      expect(rig.itineraries.selected?.id, ownItineraryId);
+
+      await tap(tester, find.byKey(const Key('open-all-trips')));
+      await tester.longPress(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$ownItineraryId')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$secondItineraryId')),
+        ),
+      );
+      expect(find.text('2 seleccionados'), findsOneWidget);
+
+      await tap(tester, find.byKey(const Key('delete-selected-itineraries')));
+      await tap(tester, find.byKey(const Key('confirm-delete-itineraries')));
+
+      expect(rig.itineraries.itineraries.map((r) => r.id), [
+        secondItineraryId,
+        thirdId,
+      ]);
+      expect(rig.itineraries.selected?.id, secondItineraryId);
+      expect(find.text('1 seleccionado'), findsOneWidget);
+      expect(find.byKey(const Key('itinerary-delete-error')), findsOneWidget);
+      expect(find.textContaining('1 de 2'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$ownItineraryId')),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('select-itinerary-$secondItineraryId')),
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, find.byKey(const Key('cancel-itinerary-selection')));
+      await tap(tester, find.byTooltip('Cerrar'));
+      expect(find.text('Ver todos los viajes (2)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -570,4 +570,27 @@ void main() {
     expect(controller.canStartAnother, isTrue);
     expect(inserts, 1);
   });
+
+  test(
+    'fecha de inicio anterior al día local bloquea GPS, INSERT y Gemini',
+    () async {
+      final pastDraft = ItineraryDraft(
+        name: 'Viaje vencido',
+        start: DateTime(2026, 11, 29),
+        end: DateTime(2026, 11, 30),
+        budgetCents: 17550,
+        interests: const ['Cultura'],
+      );
+      await controller.submitDraft(pastDraft);
+      expect(controller.creation, ItineraryCreationStatus.failed);
+      expect(
+        controller.creationMessage,
+        const ItineraryServiceException(ItineraryFailure.invalidDates).message,
+      );
+      expect(controller.canEditRequest, isTrue);
+      expect(locationService.reads, 0);
+      expect(inserts, 0);
+      expect(generatedIds, isEmpty);
+    },
+  );
 }

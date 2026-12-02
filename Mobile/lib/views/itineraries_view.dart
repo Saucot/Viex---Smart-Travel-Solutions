@@ -294,6 +294,23 @@ class _ItinerariesViewState extends State<ItinerariesView> {
     final hasRows = _controller.itineraries.isNotEmpty;
     final loading =
         status == ItineraryStatus.initial || status == ItineraryStatus.loading;
+    final refreshButton = TextButton.icon(
+      key: const Key('load-itineraries'),
+      onPressed: _controller.canLoad
+          ? () => _controller.load(
+              selectSingle:
+                  widget.focusItineraryId == null || _focusResolved,
+            )
+          : null,
+      icon: const Icon(Icons.refresh, size: 18),
+      label: Text(
+        _controller.message == null
+            ? 'Actualizar viajes'
+            : 'Reintentar consulta',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -322,25 +339,16 @@ class _ItinerariesViewState extends State<ItinerariesView> {
               'No tienes itinerarios disponibles. Crea tu primer viaje para empezar.',
             ),
           ),
-        if (hasRows) TravelPicker(controller: _controller, profileId: owner),
-        if (!loading || hasRows)
+        if (hasRows)
+          TravelPicker(
+            controller: _controller,
+            profileId: owner,
+            trailingAction: refreshButton,
+          ),
+        if (!hasRows && !loading)
           Align(
             alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              key: const Key('load-itineraries'),
-              onPressed: _controller.canLoad
-                  ? () => _controller.load(
-                      selectSingle:
-                          widget.focusItineraryId == null || _focusResolved,
-                    )
-                  : null,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: Text(
-                _controller.message == null
-                    ? 'Actualizar viajes'
-                    : 'Reintentar consulta',
-              ),
-            ),
+            child: refreshButton,
           ),
       ],
     );
