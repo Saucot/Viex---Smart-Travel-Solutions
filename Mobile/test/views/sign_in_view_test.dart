@@ -12,14 +12,20 @@ import 'package:viex/views/welcome_view.dart';
 import '../fixtures/auth_fixture.dart';
 
 void main() {
+  final submitButton = find.widgetWithText(FilledButton, 'Iniciar sesión');
+
   Future<GoRouter> openLogin(
     WidgetTester tester, {
     AuthService? service,
+    Size size = const Size(430, 1100),
+    double scale = 1,
   }) async {
-    tester.view.physicalSize = const Size(430, 1100);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = scale;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
       MyApp(authService: service ?? const UnavailableAuthService()),
     );
@@ -38,7 +44,7 @@ void main() {
       find.byType(TextFormField).at(1),
       'test-only-password',
     );
-    await tester.ensureVisible(find.text('Iniciar sesión con correo'));
+    await tester.ensureVisible(submitButton);
   }
 
   FakeAuthService fake() {
@@ -74,7 +80,7 @@ void main() {
     final service = fake()..login = () => pending.future;
     await openLogin(tester, service: service);
     await fillForm(tester);
-    await tester.tap(find.text('Iniciar sesión con correo'));
+    await tester.tap(submitButton);
     await tester.pump();
     expect(service.currentUser, isNull);
     expect(find.text('Cerrar sesión'), findsNothing);
@@ -90,7 +96,7 @@ void main() {
     service.fetchProfile = (_) => pending.future;
     final router = await openLogin(tester, service: service);
     await fillForm(tester);
-    await tester.tap(find.text('Iniciar sesión con correo'));
+    await tester.tap(submitButton);
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(router.routeInformationProvider.value.uri.path, '/iniciar-sesion');
@@ -114,7 +120,7 @@ void main() {
     final service = fake()..fetchProfile = (_) async => null;
     final router = await openLogin(tester, service: service);
     await fillForm(tester);
-    await tester.tap(find.text('Iniciar sesión con correo'));
+    await tester.tap(submitButton);
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, '/iniciar-sesion');
     expect(find.textContaining('no hay un perfil propio'), findsOneWidget);
@@ -139,7 +145,7 @@ void main() {
     try {
       final router = await openLogin(tester);
       await fillForm(tester);
-      await tester.tap(find.text('Iniciar sesión con correo'));
+      await tester.tap(submitButton);
       await tester.pumpAndSettle();
       expect(
         find.text(
@@ -189,7 +195,7 @@ void main() {
         ..login = () async => throw AuthServiceException(failure);
       final router = await openLogin(tester, service: service);
       await fillForm(tester);
-      await tester.tap(find.text('Iniciar sesión con correo'));
+      await tester.tap(submitButton);
       await tester.pumpAndSettle();
       expect(find.text(AuthServiceException(failure).message), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/iniciar-sesion');
@@ -203,7 +209,7 @@ void main() {
   ) async {
     final service = fake();
     await openLogin(tester, service: service);
-    await tester.tap(find.text('Iniciar sesión con correo'));
+    await tester.tap(submitButton);
     await tester.pumpAndSettle();
     expect(service.loginCalls, 0);
     expect(find.text('Ingresa un correo válido'), findsOneWidget);
@@ -233,7 +239,7 @@ void main() {
       final service = fake()..login = () => pending.future;
       final router = await openLogin(tester, service: service);
       await fillForm(tester);
-      await tester.tap(find.text('Iniciar sesión con correo'));
+      await tester.tap(submitButton);
       await tester.pump();
       router.go('/bienvenida');
       await tester.pump();
@@ -244,4 +250,92 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('permite mostrar y ocultar la contraseña en inicio de sesión', (
+    tester,
+  ) async {
+    await openLogin(tester, service: fake());
+    final passwordField = find.byType(TextField).at(1);
+    expect(tester.widget<TextField>(passwordField).obscureText, isTrue);
+    await tester.tap(find.byTooltip('Mostrar contraseña'));
+    await tester.pump();
+    expect(tester.widget<TextField>(passwordField).obscureText, isFalse);
+    await tester.tap(find.byTooltip('Ocultar contraseña'));
+    await tester.pump();
+    expect(tester.widget<TextField>(passwordField).obscureText, isTrue);
+  });
+
+  testWidgets('Continuar con Google exige aceptar términos en diálogo antes de autenticar', (
+    tester,
+  ) async {
+    final service = fake();
+    final router = await openLogin(tester, service: service);
+    expect(find.text('o'), findsOneWidget);
+    final googleButton = find.text('Continuar con Google');
+    await tester.ensureVisible(googleButton);
+    await tester.tap(googleButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Términos y condiciones'), findsOneWidget);
+    expect(find.textContaining('se creará una con tu correo'), findsOneWidget);
+
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(service.googleLoginCalls, 0);
+    expect(router.routeInformationProvider.value.uri.path, '/iniciar-sesion');
+
+    await tester.tap(googleButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aceptar y continuar'));
+    await tester.pumpAndSettle();
+    expect(service.googleLoginCalls, 1);
+    expect(service.profileRequests, [testAuthId]);
+    expect(router.routeInformationProvider.value.uri.path, '/inicio');
+  });
+
+  testWidgets('cancelar selector de Google deja la vista limpia sin error', (
+    tester,
+  ) async {
+    final service = fake()..googleLogin = () async => null;
+    final router = await openLogin(tester, service: service);
+    await tester.ensureVisible(find.text('Continuar con Google'));
+    await tester.tap(find.text('Continuar con Google'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aceptar y continuar'));
+    await tester.pumpAndSettle();
+    expect(service.googleLoginCalls, 1);
+    expect(find.byKey(const Key('auth-message')), findsNothing);
+    expect(router.routeInformationProvider.value.uri.path, '/iniciar-sesion');
+  });
+
+  testWidgets('error de configuración Google oculta detalles técnicos al viajero', (
+    tester,
+  ) async {
+    final service = fake()
+      ..googleLogin = () async =>
+          throw const AuthServiceException(AuthFailure.googleConfiguration);
+    final router = await openLogin(tester, service: service);
+    await tester.ensureVisible(find.text('Continuar con Google'));
+    await tester.tap(find.text('Continuar con Google'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aceptar y continuar'));
+    await tester.pumpAndSettle();
+    final message = tester
+        .widget<Text>(find.byKey(const Key('auth-message')))
+        .data!;
+    expect(message, contains('Google no está disponible'));
+    expect(message, isNot(contains('GOOGLE_WEB_CLIENT_ID')));
+    expect(router.routeInformationProvider.value.uri.path, '/iniciar-sesion');
+  });
+
+  for (final size in [const Size(320, 640), const Size(360, 800)]) {
+    testWidgets('inicio de sesión con Google sin overflow a 150% en $size', (
+      tester,
+    ) async {
+      await openLogin(tester, service: fake(), size: size, scale: 1.5);
+      await tester.ensureVisible(find.text('Continuar con Google'));
+      await tester.pumpAndSettle();
+      expect(find.text('Continuar con Google').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

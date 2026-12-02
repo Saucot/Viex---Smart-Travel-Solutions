@@ -138,7 +138,7 @@ void main() {
       expect(router.state.uri.path, '/iniciar-sesion');
       await _enter(tester, 0, 'test@example.invalid');
       await _enter(tester, 1, _testPassword);
-      await _tap(tester, find.text('Iniciar sesión con correo'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Iniciar sesión'));
       expect(router.state.uri.path, '/explorar');
     },
   );
@@ -276,6 +276,67 @@ void main() {
       await tester.ensureVisible(_submit);
       await tester.pumpAndSettle();
       expect(_submit.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Registrarse con Google exige aceptar términos y vuelve a sección previa', (
+    tester,
+  ) async {
+    final service = FakeAuthService();
+    final router = await _mount(tester, service, path: '/explorar');
+    router.push('/registro');
+    await tester.pumpAndSettle();
+    expect(find.text('o'), findsOneWidget);
+
+    final googleButton = find.text('Registrarse con Google');
+    await _tap(tester, googleButton);
+    expect(find.text('Acepta los términos para continuar.'), findsOneWidget);
+    expect(service.googleLoginCalls, 0);
+
+    await _acceptTerms(tester);
+    await _tap(tester, googleButton);
+    expect(service.googleLoginCalls, 1);
+    expect(service.profileRequests, [testAuthId]);
+    expect(router.state.uri.path, '/explorar');
+  });
+
+  testWidgets('Registrarse con Google maneja cancelación limpia y perfil ausente', (
+    tester,
+  ) async {
+    final service = FakeAuthService()..googleLogin = () async => null;
+    final router = await _mount(tester, service);
+    await _acceptTerms(tester);
+    final googleButton = find.text('Registrarse con Google');
+    await _tap(tester, googleButton);
+    expect(service.googleLoginCalls, 1);
+    expect(find.byKey(const Key('registration-message')), findsNothing);
+    expect(router.state.uri.path, '/registro');
+
+    service
+      ..googleLogin = (() async => testAuthUser)
+      ..fetchProfile = ((_) async => null);
+    await _tap(tester, googleButton);
+    expect(find.textContaining('no hay un perfil propio'), findsOneWidget);
+    expect(router.state.uri.path, '/registro');
+
+    service.fetchProfile = (id) async =>
+        UserProfile.fromJson(profileFixture(authId: id));
+    await _tap(tester, find.text('Reintentar consulta del perfil'));
+    expect(router.state.uri.path, '/inicio');
+    expect(service.googleLoginCalls, 2);
+  });
+
+  for (final size in [const Size(320, 640), const Size(360, 800)]) {
+    testWidgets('registro con Google sin overflow a 150% en $size', (
+      tester,
+    ) async {
+      final service = FakeAuthService();
+      await _mount(tester, service, size: size, scale: 1.5);
+      final googleButton = find.text('Registrarse con Google');
+      await tester.ensureVisible(googleButton);
+      await tester.pumpAndSettle();
+      expect(googleButton.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

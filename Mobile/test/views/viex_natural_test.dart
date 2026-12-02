@@ -75,10 +75,10 @@ void main() {
         find.byType(TextFormField).at(1),
         'test-only-password',
       );
-      await _tap(tester, find.text('Iniciar sesión con correo'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Iniciar sesión'));
       expect(service.loginCalls, 1);
       expect(service.profileRequests, [testAuthId]);
-      expect(find.text('Iniciar sesión con correo'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Iniciar sesión'), findsNothing);
       expect(
         router.routerDelegate.currentConfiguration.last.matchedLocation,
         '/explorar',

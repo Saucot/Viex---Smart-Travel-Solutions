@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 import 'package:viex/models/user_profile.dart' show AuthUser;
+import 'package:viex/services/google_identity_provider.dart';
 import 'package:viex/services/supabase_auth_config.dart';
 import 'package:viex/services/supabase_auth_service.dart';
 
@@ -529,6 +530,176 @@ void main() {
       clientWith((_) async => jsonResponse({})),
     );
     await expectLater(login(service), throwsA(failure(AuthFailure.session)));
+  });
+
+  test('sha256Hex coincide con vectores NIST y generateRawNonce usa Base64URL', () {
+    expect(
+      sha256Hex(''),
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    );
+    expect(
+      sha256Hex('abc'),
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+    expect(
+      sha256Hex('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq'),
+      '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
+    );
+    final rawNonce = generateRawNonce();
+    expect(rawNonce, hasLength(43));
+    expect(rawNonce, isNot(contains('=')));
+    expect(RegExp(r'^[A-Za-z0-9\-_]+$').hasMatch(rawNonce), isTrue);
+  });
+
+  test('configuración valida GOOGLE_WEB_CLIENT_ID sin bloquear el acceso por correo', () {
+    bool validGoogle(String clientId) => SupabaseAuthConfig(
+      url: 'https://project.supabase.co',
+      publicKey: 'sb_publishable_test-only',
+      googleWebClientId: clientId,
+    ).hasValidGoogleWebClientId;
+
+    expect(validGoogle('123456-abc.apps.googleusercontent.com'), isTrue);
+    for (final invalid in [
+      '',
+      ' ',
+      '.apps.googleusercontent.com',
+      ' 123.apps.googleusercontent.com ',
+      '123 456.apps.googleusercontent.com',
+      'GOCSPX-123.apps.googleusercontent.com',
+      'client-id-sin-sufijo',
+    ]) {
+      expect(validGoogle(invalid), isFalse);
+      expect(
+        SupabaseAuthConfig(
+          url: 'https://project.supabase.co',
+          publicKey: 'sb_publishable_test-only',
+          googleWebClientId: invalid,
+        ).isValid,
+        isTrue,
+      );
+    }
+  });
+
+  test('signInWithGoogle envía id_token, access_token y nonce y carga el perfil propio', () async {
+    final requests = <String>[];
+    final google = FakeGoogleIdentityProvider();
+    final client = clientWith((request) async {
+      requests.add('${request.method} ${request.url.path}');
+      if (request.url.path.endsWith('/token')) {
+        expect(request.method, 'POST');
+        expect(request.url.queryParameters['grant_type'], 'id_token');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['provider'], 'google');
+        expect(body['id_token'], FakeGoogleIdentityProvider.defaultCredentials.idToken);
+        expect(
+          body['access_token'],
+          FakeGoogleIdentityProvider.defaultCredentials.accessToken,
+        );
+        expect(body['nonce'], FakeGoogleIdentityProvider.defaultCredentials.nonce);
+        return jsonResponse(authResponseFixture());
+      }
+      return jsonResponse([profileFixture()]);
+    });
+    final service = SupabaseAuthService(client, null, google);
+    final user = await service.signInWithGoogle();
+    expect(user?.id, testAuthId);
+    expect(google.credentialCalls, 1);
+    expect((await service.getOwnProfile(testAuthId))?.id, testProfileId);
+    expect(await service.validAccessToken(), client.auth.currentSession!.accessToken);
+    expect(requests, ['POST /auth/v1/token', 'GET /rest/v1/usuarios']);
+  });
+
+  test('cancelar Google devuelve null sin llamar a Supabase ni crear sesión', () async {
+    var networkCalls = 0;
+    final google = FakeGoogleIdentityProvider()..request = () async => null;
+    final service = SupabaseAuthService(
+      clientWith((_) async {
+        networkCalls++;
+        return jsonResponse({});
+      }),
+      null,
+      google,
+    );
+    expect(await service.signInWithGoogle(), isNull);
+    expect(google.credentialCalls, 1);
+    expect(networkCalls, 0);
+    expect(service.currentUser, isNull);
+    expect(await service.validAccessToken(), isNull);
+  });
+
+  test('errores de configuración o Google no exponen secretos ni tokens', () async {
+    final unconfigured = SupabaseAuthService(
+      clientWith((_) async => jsonResponse({})),
+    );
+    await expectLater(
+      unconfigured.signInWithGoogle(),
+      throwsA(failure(AuthFailure.googleConfiguration)),
+    );
+
+    const unavailable = UnavailableAuthService();
+    await expectLater(
+      unavailable.signInWithGoogle(),
+      throwsA(failure(AuthFailure.configuration)),
+    );
+
+    final failingGoogle = FakeGoogleIdentityProvider()
+      ..request = () async => throw StateError('sensitive-google-token');
+    final service = SupabaseAuthService(
+      clientWith((_) async => jsonResponse({})),
+      null,
+      failingGoogle,
+    );
+    await expectLater(
+      service.signInWithGoogle(),
+      throwsA(
+        failure(AuthFailure.other).having(
+          (e) => e.toString(),
+          'sin datos del proveedor',
+          isNot(contains('sensitive-google-token')),
+        ),
+      ),
+    );
+  });
+
+  test('signOut cierra sesión local aunque falle el cierre de Google', () async {
+    final google = FakeGoogleIdentityProvider()
+      ..onSignOut = () async => throw StateError('google-signout-error');
+    final client = clientWith(
+      (r) async => r.url.path.endsWith('/token')
+          ? jsonResponse(authResponseFixture())
+          : jsonResponse({}),
+    );
+    final service = SupabaseAuthService(client, null, google);
+    await service.signInWithGoogle();
+    await service.signOut();
+    expect(google.signOutCalls, 1);
+    expect(service.currentUser, isNull);
+    expect(client.auth.currentSession, isNull);
+  });
+
+  test('logout durante selector Google pendiente aborta antes de enviar id_token', () async {
+    final pending = Completer<GoogleIdCredentials?>();
+    final started = Completer<void>();
+    var supabaseTokenCalls = 0;
+    final google = FakeGoogleIdentityProvider()
+      ..request = () {
+        started.complete();
+        return pending.future;
+      };
+    final client = clientWith((r) async {
+      if (r.url.path.endsWith('/token')) supabaseTokenCalls++;
+      return jsonResponse({});
+    });
+    final service = SupabaseAuthService(client, null, google);
+    final future = service.signInWithGoogle();
+    final assertion = expectLater(future, throwsA(failure(AuthFailure.session)));
+    await started.future;
+    final signingOut = service.signOut();
+    pending.complete(FakeGoogleIdentityProvider.defaultCredentials);
+    await assertion;
+    await signingOut;
+    expect(supabaseTokenCalls, 0);
+    expect(service.currentUser, isNull);
   });
 }
 

@@ -4,10 +4,12 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 
 import '../models/user_profile.dart';
+import 'google_identity_provider.dart';
 import 'supabase_session_storage.dart';
 
 enum AuthFailure {
   configuration,
+  googleConfiguration,
   credentials,
   emailUnconfirmed,
   invalidEmail,
@@ -15,6 +17,7 @@ enum AuthFailure {
   validation,
   rateLimited,
   unavailable,
+  googleAuth,
   network,
   session,
   sessionExpired,
@@ -33,6 +36,8 @@ class AuthServiceException implements Exception {
     AuthFailure.configuration =>
       'Falta configurar Supabase con una URL HTTPS y una clave pública cliente '
           '(SUPABASE_URL y SUPABASE_PUBLISHABLE_KEY o SUPABASE_ANON_KEY).',
+    AuthFailure.googleConfiguration =>
+      'Falta configurar el acceso con Google (GOOGLE_WEB_CLIENT_ID).',
     AuthFailure.credentials => 'Correo o contraseña incorrectos.',
     AuthFailure.emailUnconfirmed =>
       'Confirma tu correo electrónico antes de iniciar sesión.',
@@ -43,6 +48,8 @@ class AuthServiceException implements Exception {
     AuthFailure.rateLimited => 'Hay demasiadas solicitudes. Espera un momento antes de intentarlo de nuevo.',
     AuthFailure.unavailable =>
       'El servicio de autenticación no está disponible. Inténtalo más tarde.',
+    AuthFailure.googleAuth =>
+      'No se pudo completar el acceso con Google. Inténtalo de nuevo o usa tu correo.',
     AuthFailure.network => 'No se pudo conectar con Supabase. Revisa tu conexión e inténtalo de nuevo.',
     AuthFailure.session => 'La sesión no es válida. Inicia sesión de nuevo.',
     AuthFailure.sessionExpired => 'Tu sesión expiró. Inicia sesión de nuevo.',
@@ -61,6 +68,9 @@ abstract interface class AuthService {
   Stream<AuthUser?> get userChanges;
   Future<AuthUser?> restoreSession();
   Future<AuthUser> signIn({required String email, required String password});
+
+  /// Devuelve el usuario si se autenticó con Google, o null si canceló.
+  Future<AuthUser?> signInWithGoogle();
 
   /// Devuelve el usuario solo si ya hay sesión. Un resultado nulo requiere
   /// confirmar el correo o iniciar sesión tras una respuesta ambigua del alta.
@@ -93,6 +103,11 @@ class UnavailableAuthService implements AuthService {
   }
 
   @override
+  Future<AuthUser?> signInWithGoogle() async {
+    throw const AuthServiceException(AuthFailure.configuration);
+  }
+
+  @override
   Future<AuthUser?> signUp({
     required String email,
     required String password,
@@ -112,10 +127,16 @@ class UnavailableAuthService implements AuthService {
 
 /// El cliente SDK pertenece al punto de entrada, no a este adaptador.
 class SupabaseAuthService implements AuthService {
-  SupabaseAuthService(this._client, [this._sessionStorage]);
+  SupabaseAuthService(
+    this._client, [
+    this._sessionStorage,
+    GoogleIdentityProvider? googleProvider,
+  ]) : _googleProvider =
+           googleProvider ?? const UnavailableGoogleIdentityProvider();
 
   final SupabaseClient _client;
   final SupabaseSessionStorage? _sessionStorage;
+  final GoogleIdentityProvider _googleProvider;
   int _sessionVersion = 0;
   Completer<void>? _pendingAuthentication;
 
@@ -201,6 +222,24 @@ class SupabaseAuthService implements AuthService {
   }
 
   @override
+  Future<AuthUser?> signInWithGoogle() => _authenticateWithVersion(
+    (version) async {
+      final credentials = await _googleProvider.requestCredentials();
+      if (credentials == null) return null;
+      if (version != _sessionVersion) {
+        throw const AuthServiceException(AuthFailure.session);
+      }
+      return _client.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: credentials.idToken,
+        accessToken: credentials.accessToken,
+        nonce: credentials.nonce,
+      );
+    },
+    allowCancellation: true,
+  );
+
+  @override
   Future<AuthUser?> signUp({
     required String email,
     required String password,
@@ -218,6 +257,15 @@ class SupabaseAuthService implements AuthService {
   Future<AuthUser?> _authenticate(
     Future<AuthResponse> Function() request, {
     bool signingUp = false,
+  }) => _authenticateWithVersion(
+    (_) => request(),
+    signingUp: signingUp,
+  );
+
+  Future<AuthUser?> _authenticateWithVersion(
+    Future<AuthResponse?> Function(int version) request, {
+    bool signingUp = false,
+    bool allowCancellation = false,
   }) async {
     if (_pendingAuthentication != null) {
       throw const AuthServiceException(AuthFailure.other);
@@ -226,13 +274,19 @@ class SupabaseAuthService implements AuthService {
     _pendingAuthentication = pending;
     final version = ++_sessionVersion;
     try {
-      final response = await request();
-      final user = response.user;
+      final response = await request(version);
+      if (response == null && allowCancellation) {
+        if (version != _sessionVersion) {
+          throw const AuthServiceException(AuthFailure.session);
+        }
+        return null;
+      }
+      final user = response?.user;
       if (version != _sessionVersion || user == null) {
         throw const AuthServiceException(AuthFailure.session);
       }
-      if (signingUp && response.session == null) return null;
-      if (response.session?.user.id != user.id ||
+      if (signingUp && response!.session == null) return null;
+      if (response!.session?.user.id != user.id ||
           currentUser?.id != user.id ||
           await validAccessToken() == null) {
         throw const AuthServiceException(AuthFailure.session);
@@ -318,6 +372,9 @@ class SupabaseAuthService implements AuthService {
         // El SDK elimina primero la sesión en memoria, aun si falla la revocación.
         await _client.auth.signOut(scope: SignOutScope.local);
       } finally {
+        try {
+          await _googleProvider.signOut();
+        } catch (_) {}
         if (_sessionStorage case final storage?) {
           try {
             await storage.removePersistedSession();
@@ -364,6 +421,7 @@ AuthServiceException safeAuthException(
       case 'unexpected_failure':
       case 'signup_disabled':
       case 'email_provider_disabled':
+      case 'provider_disabled':
         return const AuthServiceException(AuthFailure.unavailable);
     }
     if (status == 429) {

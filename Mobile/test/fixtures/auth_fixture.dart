@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:viex/models/user_profile.dart';
+import 'package:viex/services/google_identity_provider.dart';
 import 'package:viex/services/supabase_auth_service.dart';
 
 const testAuthId = '11111111-1111-4111-8111-111111111111';
@@ -45,12 +46,14 @@ class FakeAuthService implements AuthService {
   final events = StreamController<AuthUser?>.broadcast(sync: true);
   AuthUser? user;
   int loginCalls = 0;
+  int googleLoginCalls = 0;
   int registrationCalls = 0;
   int logoutCalls = 0;
   int refreshCalls = 0;
   int restorationCalls = 0;
   final profileRequests = <String>[];
   Future<AuthUser> Function()? login;
+  Future<AuthUser?> Function()? googleLogin;
   Future<AuthUser?> Function()? register;
   Future<AuthUser?> Function()? restore;
   Future<UserProfile?> Function(String)? fetchProfile;
@@ -83,6 +86,14 @@ class FakeAuthService implements AuthService {
     loginCalls++;
     final result = await (login?.call() ?? Future.value(testAuthUser));
     emit(result);
+    return result;
+  }
+
+  @override
+  Future<AuthUser?> signInWithGoogle() async {
+    googleLoginCalls++;
+    final result = await (googleLogin?.call() ?? Future.value(testAuthUser));
+    if (result != null) emit(result);
     return result;
   }
 
@@ -126,4 +137,30 @@ class FakeAuthService implements AuthService {
   }
 
   Future<void> close() => events.close();
+}
+
+class FakeGoogleIdentityProvider implements GoogleIdentityProvider {
+  int credentialCalls = 0;
+  int signOutCalls = 0;
+  Future<GoogleIdCredentials?> Function()? request;
+  Future<void> Function()? onSignOut;
+
+  static const defaultCredentials = GoogleIdCredentials(
+    idToken: 'test-only-google-id-token',
+    accessToken: 'test-only-google-access-token',
+    nonce: 'test-only-google-raw-nonce',
+  );
+
+  @override
+  Future<GoogleIdCredentials?> requestCredentials() async {
+    credentialCalls++;
+    if (request != null) return request!();
+    return defaultCredentials;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
+    await onSignOut?.call();
+  }
 }

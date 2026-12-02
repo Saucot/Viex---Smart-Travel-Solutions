@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
+import '../services/supabase_auth_service.dart';
 import 'widgets/auth_navigation.dart';
 import 'widgets/natural_ui.dart';
 import 'widgets/viex_ui.dart';
@@ -34,6 +36,24 @@ class _SignUpViewState extends State<SignUpView> {
   String? _pendingEmail;
   int? _pendingRevision;
   static const _minimumPasswordLength = 8;
+  static const _configurationError = AuthServiceException(
+    AuthFailure.configuration,
+  );
+  static const _googleConfigurationError = AuthServiceException(
+    AuthFailure.googleConfiguration,
+  );
+
+  String? _travelerMessage(String? raw) {
+    if (raw == _configurationError.message) {
+      return 'El registro no está disponible en este momento. '
+          'Inténtalo más tarde.';
+    }
+    if (raw == _googleConfigurationError.message) {
+      return 'El acceso con Google no está disponible en este momento. '
+          'Puedes crear tu cuenta con correo o intentarlo más tarde.';
+    }
+    return raw;
+  }
 
   @override
   void dispose() {
@@ -91,7 +111,40 @@ class _SignUpViewState extends State<SignUpView> {
           _password.clear();
           _confirmation.clear();
         }
-        setState(() => _message = auth.message);
+        setState(() => _message = _travelerMessage(auth.message));
+      case RegistrationResult.discarded:
+        break;
+    }
+  }
+
+  Future<void> _registerWithGoogle() async {
+    final auth = widget.auth;
+    if (auth.isLoading || auth.user != null) return;
+    if (!_acceptedTerms) {
+      setState(() => _message = 'Acepta los términos para continuar.');
+      return;
+    }
+    setState(() => _message = null);
+    FocusScope.of(context).unfocus();
+    final result = await auth.signInWithGoogle();
+    if (kDebugMode &&
+        (auth.message == _configurationError.message ||
+            auth.message == _googleConfigurationError.message)) {
+      debugPrint('VIEX Auth [configuration]: ${auth.message}');
+    }
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    switch (result) {
+      case RegistrationResult.authenticated:
+        _password.clear();
+        _confirmation.clear();
+        _openHome();
+      case RegistrationResult.failed:
+        if (auth.user != null) {
+          _password.clear();
+          _confirmation.clear();
+        }
+        setState(() => _message = _travelerMessage(auth.message));
+      case RegistrationResult.confirmationPending:
       case RegistrationResult.discarded:
         break;
     }
@@ -145,16 +198,6 @@ class _SignUpViewState extends State<SignUpView> {
         child: const Text('Ir a iniciar sesión'),
       ),
     ],
-  );
-
-  Widget _visibilityButton({
-    required bool show,
-    required String label,
-    required VoidCallback? onPressed,
-  }) => IconButton(
-    tooltip: '${show ? 'Ocultar' : 'Mostrar'} $label',
-    onPressed: onPressed,
-    icon: Icon(show ? Icons.visibility_off : Icons.visibility),
   );
 
   @override
@@ -250,7 +293,7 @@ class _SignUpViewState extends State<SignUpView> {
             icon: Icons.lock_outline,
             enabled: enabled,
             obscureText: !_showPassword,
-            suffixIcon: _visibilityButton(
+            suffixIcon: ViexPasswordVisibilityButton(
               show: _showPassword,
               label: 'contraseña',
               onPressed: enabled
@@ -269,7 +312,7 @@ class _SignUpViewState extends State<SignUpView> {
             icon: Icons.lock_outline,
             enabled: enabled,
             obscureText: !_showConfirmation,
-            suffixIcon: _visibilityButton(
+            suffixIcon: ViexPasswordVisibilityButton(
               show: _showConfirmation,
               label: 'confirmación',
               onPressed: enabled
@@ -293,6 +336,13 @@ class _SignUpViewState extends State<SignUpView> {
           FilledButton(
             onPressed: enabled ? _register : null,
             child: Text(busy ? 'Registrando…' : 'Crear cuenta'),
+          ),
+          const SizedBox(height: 14),
+          const ViexAuthDivider(),
+          const SizedBox(height: 14),
+          ViexGoogleButton(
+            label: 'Registrarse con Google',
+            onPressed: enabled ? _registerWithGoogle : null,
           ),
           if (busy) const Center(child: CircularProgressIndicator()),
           if (_message case final String message)
