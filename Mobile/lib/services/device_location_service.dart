@@ -176,6 +176,7 @@ class GeolocatorDeviceLocationService implements DeviceLocationService {
         horizontalAccuracy: value.hasAccuracy ? value.accuracy : null,
         timestamp: value.timestamp,
         accuracyStatus: accessAccuracy,
+        isMocked: value.isMocked,
       );
     } on DeviceLocationException catch (error) {
       failure = error.kind;

@@ -9,12 +9,14 @@ Position positionFixture({
   double longitude = -103,
   double accuracy = 8,
   bool hasAccuracy = true,
+  bool isMocked = false,
   DateTime? timestamp,
 }) => Position(
   latitude: latitude,
   longitude: longitude,
   accuracy: accuracy,
   hasAccuracy: hasAccuracy,
+  isMocked: isMocked,
   timestamp: timestamp ?? DateTime.utc(2026, 10, 28, 12),
   altitude: 0,
   altitudeAccuracy: 0,
@@ -27,12 +29,14 @@ Position positionFixture({
 DeviceLocation locationFixture({
   DeviceLocationAccuracy accuracy = DeviceLocationAccuracy.precise,
   double? horizontalAccuracy = 8,
+  bool isMocked = false,
 }) => DeviceLocation(
   latitude: 25,
   longitude: -103,
   horizontalAccuracy: horizontalAccuracy,
   timestamp: DateTime.utc(2026, 10, 28, 12),
   accuracyStatus: accuracy,
+  isMocked: isMocked,
 );
 
 class FakeLocationProvider extends GeolocatorPlatform {

@@ -251,6 +251,11 @@ class _AccountDrawer extends StatelessWidget {
                           onTap: () => _open(context, '/perfil'),
                         ),
                         ListTile(
+                          leading: const Icon(Icons.confirmation_number_outlined),
+                          title: const Text('Mis cupones'),
+                          onTap: () => _open(context, '/mis-cupones'),
+                        ),
+                        ListTile(
                           leading: const Icon(Icons.palette_outlined),
                           title: const Text('Personalización cromática'),
                           onTap:

@@ -8,6 +8,7 @@ class DeviceLocation {
     required this.horizontalAccuracy,
     required DateTime timestamp,
     required this.accuracyStatus,
+    this.isMocked = false,
   }) : timestamp = timestamp.toUtc() {
     if (!latitude.isFinite ||
         latitude < -90 ||
@@ -28,4 +29,5 @@ class DeviceLocation {
   final double? horizontalAccuracy;
   final DateTime timestamp;
   final DeviceLocationAccuracy accuracyStatus;
+  final bool isMocked;
 }

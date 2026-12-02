@@ -89,10 +89,11 @@ class GpsController extends ChangeNotifier {
     if (!_disposed) _active = true;
   }
 
-  Future<bool> openSettings() async {
+  Future<bool> openSettings({DeviceLocationFailure? failureOverride}) async {
     if (_disposed || !_active || _busy) return false;
+    final effectiveFailure = failureOverride ?? _failure;
     try {
-      return _failure == DeviceLocationFailure.deniedForever
+      return effectiveFailure == DeviceLocationFailure.deniedForever
           ? await _service.openAppSettings()
           : await _service.openLocationSettings();
     } catch (_) {
